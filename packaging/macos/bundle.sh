@@ -5,20 +5,20 @@
 # will not survive rebuilds).
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 IDENTITY="${LODESTONE_SIGN_IDENTITY:-Lodestone Local Signing}"
 INSTALL=0
 case "${1:-}" in
     "") ;;
     --install) INSTALL=1 ;;
-    *) echo "usage: scripts/bundle.sh [--install]" >&2; exit 2 ;;
+    *) echo "usage: packaging/macos/bundle.sh [--install]" >&2; exit 2 ;;
 esac
-[[ $# -le 1 ]] || { echo "usage: scripts/bundle.sh [--install]" >&2; exit 2; }
+[[ $# -le 1 ]] || { echo "usage: packaging/macos/bundle.sh [--install]" >&2; exit 2; }
 
 valid_identities="$(security find-identity -v -p codesigning)"
 if [[ "$IDENTITY" != "-" ]] && ! grep -qF "$IDENTITY" <<<"$valid_identities"; then
     echo "error: signing identity '$IDENTITY' not found." >&2
-    echo "Run scripts/create-signing-identity.sh first (one-time)." >&2
+    echo "Run packaging/macos/create-signing-identity.sh first (one-time)." >&2
     echo "(If you already did and cancelled its trust prompt, run it again.)" >&2
     exit 1
 fi
@@ -60,5 +60,5 @@ if [[ $INSTALL -eq 1 ]]; then
     echo "Installed $DEST"
     echo "Next: open it, add your accounts, and see docs/smoke-test.md."
 else
-    echo "Next: scripts/bundle.sh --install to put it in ~/Applications."
+    echo "Next: packaging/macos/bundle.sh --install to put it in ~/Applications."
 fi

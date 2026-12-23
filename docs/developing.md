@@ -41,11 +41,11 @@ Needs the Xcode Command Line Tools (`xcode-select --install`) and
 One-time, create the stable local signing identity (macOS asks for your
 password once to trust it):
 
-    scripts/create-signing-identity.sh
+    packaging/macos/create-signing-identity.sh
 
 Then build, sign and install `~/Applications/Lodestone.app`:
 
-    scripts/bundle.sh --install
+    packaging/macos/bundle.sh --install
 
 Every build asks for permission to use the signing key ("codesign wants to
 sign using key …"). Click **Allow**, never **Always Allow**: a key that codesign
@@ -60,8 +60,8 @@ Identities created by older versions of the script let codesign use the key
 without asking. To remove that, delete the identity and create it again:
 
     security delete-identity -t -c "Lodestone Local Signing" ~/Library/Keychains/login.keychain-db
-    scripts/create-signing-identity.sh
-    scripts/bundle.sh --install
+    packaging/macos/create-signing-identity.sh
+    packaging/macos/bundle.sh --install
 
 The new identity has a different certificate, so macOS asks once per saved
 account for access to Lodestone's keychain item on the next launch (or re-add
@@ -107,8 +107,8 @@ By hand: [smoke-test.md](smoke-test.md).
 
 Raise `version` in `Cargo.toml`, then:
 
-    powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
-    powershell -ExecutionPolicy Bypass -File scripts\test-installer.ps1
+    powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1
+    powershell -ExecutionPolicy Bypass -File packaging\windows\test-installer.ps1
 
 The first makes `dist\lodestone-<version>-windows-x64.msi`; the top of the script says
 what it needs. The second installs, updates and removes a copy with another name, so

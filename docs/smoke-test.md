@@ -39,8 +39,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 
 | # | Check | Expected | Observed |
 |---|-------|----------|----------|
-| S1 | `scripts/create-signing-identity.sh`, then `security find-identity -v -p codesigning \| grep "Lodestone Local Signing"` | one line; running the script again exits 0 with no duplicate | |
-| S2 | `scripts/bundle.sh --install` (a "codesign wants to sign using key" prompt appears: click Allow, not Always Allow), then `codesign -dv ~/Applications/Lodestone.app 2>&1 \| grep 'Authority=Lodestone Local Signing'` | one matching line; a second `bundle.sh` asks for the key again (proves no always-allow ACL on the key) | |
+| S1 | `packaging/macos/create-signing-identity.sh`, then `security find-identity -v -p codesigning \| grep "Lodestone Local Signing"` | one line; running the script again exits 0 with no duplicate | |
+| S2 | `packaging/macos/bundle.sh --install` (a "codesign wants to sign using key" prompt appears: click Allow, not Always Allow), then `codesign -dv ~/Applications/Lodestone.app 2>&1 \| grep 'Authority=Lodestone Local Signing'` | one matching line; a second `bundle.sh` asks for the key again (proves no always-allow ACL on the key) | |
 | S3 | Keychain-prompt acceptance: open the app, add an account, quit. Change a UI string, rebuild with `--install` (the signing-key prompt is expected: click Allow, not Always Allow), relaunch | no keychain prompt when the app runs after the rebuild; the account is still listed | |
 
 ## macOS: checklist

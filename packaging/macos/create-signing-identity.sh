@@ -20,7 +20,7 @@ KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 valid_identities="$(security find-identity -v -p codesigning)"
 if grep -qF "$NAME" <<<"$valid_identities"; then
     echo "Identity '$NAME' already present; nothing to do."
-    echo "Next: scripts/bundle.sh --install (click \"Allow\", not \"Always Allow\")."
+    echo "Next: packaging/macos/bundle.sh --install (click \"Allow\", not \"Always Allow\")."
     echo "If it was created by an older version of this script, codesign may use"
     echo "its key without asking. To fix that, delete it and run this script again:"
     echo "    security delete-identity -t -c \"$NAME\" \"$KEYCHAIN\""
@@ -82,7 +82,7 @@ fi
 valid_identities="$(security find-identity -v -p codesigning)"
 if grep -qF "$NAME" <<<"$valid_identities"; then
     echo "Created identity '$NAME'."
-    echo "Next: scripts/bundle.sh --install"
+    echo "Next: packaging/macos/bundle.sh --install"
     echo "Each build asks for access to its key: click \"Allow\", not \"Always Allow\"."
 else
     echo "error: identity '$NAME' not listed as valid after trust." >&2

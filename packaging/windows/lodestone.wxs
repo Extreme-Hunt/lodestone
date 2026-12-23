@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Windows installer, built by scripts\package-windows.ps1.
+<!-- The Windows installer, built by packaging\windows\package.ps1.
 
      For the current user only, so it never needs an administrator: Lodestone's
      settings and logins belong to one user anyway. It uses the folder and Start
      menu entry of scripts\install-windows.ps1, so it takes over from that.
 
      Never change the UpgradeCode: a new version finds the old one by it.
-     Name and UpgradeCode are variables for scripts\test-installer.ps1 only. -->
+     Name and UpgradeCode are variables for packaging\windows\test-installer.ps1 only. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="$(var.Name)" Manufacturer="Extreme-Hunt" Version="$(var.Version)"
            UpgradeCode="$(var.UpgradeCode)" Scope="perUser" Compressed="yes" Language="1033">

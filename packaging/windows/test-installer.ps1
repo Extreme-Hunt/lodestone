@@ -1,7 +1,7 @@
 # Installs, updates and removes the Windows installer for real, under another
 # name and in another folder, so your own Lodestone isn't touched.
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\test-installer.ps1
+#   powershell -ExecutionPolicy Bypass -File packaging\windows\test-installer.ps1
 $ErrorActionPreference = 'Stop'
 
 $name = 'Lodestone Installer Test'
@@ -19,7 +19,7 @@ function Test-That($what, $ok) {
 }
 function New-Installer($version) {
     $out = Join-Path $work "$version.msi"
-    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'package-windows.ps1') `
+    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'package.ps1') `
         -Name $name -UpgradeCode $code -Version $version -Out $out | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Building installer $version failed." }
     $out
@@ -45,7 +45,7 @@ New-Item -ItemType Directory $work | Out-Null
 try {
     $old = New-Installer '0.0.1'
     $new = New-Installer '0.0.2'
-    $built = Join-Path (Split-Path $PSScriptRoot) 'target\installer\Lodestone.exe'
+    $built = Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'target\installer\Lodestone.exe'
     if ($env:CARGO_TARGET_DIR) { $built = Join-Path $env:CARGO_TARGET_DIR 'installer\Lodestone.exe' }
     $right = (Get-FileHash $built).Hash
 

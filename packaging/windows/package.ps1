@@ -1,13 +1,13 @@
 # Builds the Windows installer: dist\lodestone-<version>-windows-x64.msi
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+#   powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1
 #
 # Needs what scripts\install-windows.ps1 needs, and:
 #   dotnet tool install --global wix --version 5.0.2
 #   wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
 #   cargo install cargo-about --locked --features cli
 #
-# -Name, -UpgradeCode and -Version are for scripts\test-installer.ps1.
+# -Name, -UpgradeCode and -Version are for packaging\windows\test-installer.ps1.
 param(
     [string]$Name = 'Lodestone',
     [string]$UpgradeCode = 'DE3F9048-1D92-4C22-A315-1464F0014EA7',
@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $toolchain = 'stable-x86_64-pc-windows-gnu'
-$root = Split-Path $PSScriptRoot
+$root = Split-Path (Split-Path $PSScriptRoot)
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
 $files = Join-Path $target 'installer'
 

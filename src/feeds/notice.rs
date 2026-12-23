@@ -4,38 +4,92 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
+use super::servers::Servers;
+
 pub const MAX_BYTES: u64 = 64 * 1024;
 const MAX_MESSAGE: usize = 400;
 const HOUR: u64 = 60 * 60;
 const DAY: u64 = 24 * HOUR;
-/// How long after its time a notice still matters: work can run late.
-const AFTERWARDS: u64 = 2 * HOUR;
+/// Work can run late. After this the light no longer warns, when Lodestone
+/// didn't see the servers go down and come back.
+const PROBABLY_OVER: Duration = Duration::from_secs(HOUR / 2);
+/// And after this the notice goes too.
+const SURELY_OVER: Duration = Duration::from_secs(2 * HOUR);
+/// It can also start before its time.
+const EARLY: Duration = Duration::from_secs(HOUR / 4);
 
 /// What Jagex says about one game right now.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Notice {
     pub message: Option<String>,
-    /// When the message is about something that is over. Jagex can leave it
-    /// on for the rest of the day.
-    pub until: Option<SystemTime>,
+    /// To know when the message is about something that is over. Jagex can
+    /// leave it on for the rest of the day.
+    pub work: Option<Work>,
     /// Jagex's own launcher doesn't let you play now.
     pub offline: bool,
 }
 
-impl Notice {
-    /// Whether something with a time is still to come or going on.
-    pub fn is_announcement(&self, now: SystemTime) -> bool {
-        self.message.is_some() && self.until.is_some_and(|until| now < until)
-    }
+/// The work that a message announces.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Work {
+    pub at: SystemTime,
+    /// As planned.
+    pub done: SystemTime,
+}
 
+impl Notice {
     /// What to show at `now`, if anything.
     pub fn text(&self, now: SystemTime) -> Option<&str> {
         if self.offline {
             let unexplained = "Jagex has taken this game offline for now.";
             return Some(self.message.as_deref().unwrap_or(unexplained));
         }
-        let is_over = self.until.is_some_and(|until| until <= now);
+        let is_over = self.work.is_some_and(|work| work.done + SURELY_OVER <= now);
         self.message.as_deref().filter(|_| !is_over)
+    }
+
+    /// Whether announced work is still to come or going on.
+    pub fn is_announcement(&self, now: SystemTime) -> bool {
+        self.message.is_some()
+            && self
+                .work
+                .is_some_and(|work| now < work.done + PROBABLY_OVER)
+    }
+
+    /// Whether the servers can go down any moment.
+    pub fn is_near(&self, now: SystemTime) -> bool {
+        self.is_announcement(now) && self.work.is_some_and(|work| work.at <= now + EARLY)
+    }
+}
+
+/// Follows the servers of one game through the work in a notice.
+#[derive(Debug, Default)]
+pub struct Restart {
+    message: Option<String>,
+    were_down: bool,
+    are_back: bool,
+}
+
+impl Restart {
+    pub fn saw(&mut self, notice: &Notice, servers: Servers, now: SystemTime) {
+        if self.message != notice.message {
+            *self = Self {
+                message: notice.message.clone(),
+                ..Self::default()
+            };
+        }
+        let Some(work) = notice.work else { return };
+        match servers {
+            // Something else may be wrong hours before.
+            Servers::Offline => self.were_down |= work.at <= now + EARLY,
+            Servers::Online(_) => self.are_back |= self.were_down && work.at <= now,
+            Servers::Unknown => {}
+        }
+    }
+
+    /// Whether the servers went down and came back, so the notice is history.
+    pub fn is_over(&self, notice: &Notice) -> bool {
+        self.are_back && self.message == notice.message && !notice.offline
     }
 }
 
@@ -62,16 +116,16 @@ pub fn parse(bytes: &[u8], written: Option<&str>) -> Option<Notice> {
         .collect();
     let written = written.and_then(|date| httpdate::parse_http_date(date).ok());
     Some(Notice {
-        until: written.and_then(|written| end(&message, written)),
+        work: written.and_then(|written| work(&message, written)),
         message: (file.psa_enabled && !message.is_empty()).then_some(message),
         offline: file.play_disabled,
     })
 }
 
-/// When a message like "a quick reboot today at 11:30 UTC" is over, if it was
-/// written at `written`. `None` when the text isn't clear: then it stays for as
+/// When the work in a message like "a quick reboot today at 11:30 UTC" is, if
+/// that was written at `written`. `None` when the text isn't clear: then it stays for as
 /// long as Jagex leaves it on.
-fn end(message: &str, written: SystemTime) -> Option<SystemTime> {
+fn work(message: &str, written: SystemTime) -> Option<Work> {
     const OTHER_DAYS: [&str; 38] = [
         "mon",
         "monday",
@@ -147,8 +201,9 @@ fn end(message: &str, written: SystemTime) -> Option<SystemTime> {
         }
     }
     let written = written.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let end = written - written % DAY + time? + lasts + AFTERWARDS;
-    Some(UNIX_EPOCH + Duration::from_secs(end))
+    let at = UNIX_EPOCH + Duration::from_secs(written - written % DAY + time?);
+    let done = at + Duration::from_secs(lasts);
+    Some(Work { at, done })
 }
 
 /// Seconds since midnight for "11:30", "9.00" before "am", "9am" and "11:30utc".
@@ -185,7 +240,7 @@ mod tests {
     /// Hours and minutes after the start of that day.
     fn over(message: &str) -> Option<String> {
         let written = httpdate::parse_http_date(WRITTEN).unwrap();
-        let end = end(message, written)?;
+        let end = work(message, written)?.done + SURELY_OVER;
         let midnight = httpdate::parse_http_date("Wed, 23 Dec 2026 00:00:00 GMT").unwrap();
         let minutes = end.duration_since(midnight).unwrap().as_secs() / 60;
         Some(format!("{}:{:02}", minutes / 60, minutes % 60))
@@ -253,8 +308,12 @@ mod tests {
         let text = Some("Reboot at 11:30 UTC");
         assert_eq!(file(false).text(at("13:29:59")), text);
         assert_eq!(file(false).text(at("13:30:00")), None);
-        assert!(file(false).is_announcement(at("13:29:59")));
-        assert!(!file(false).is_announcement(at("13:30:00")));
+        assert!(file(false).is_announcement(at("10:00:00")));
+        assert!(file(false).is_announcement(at("11:59:59")));
+        assert!(!file(false).is_announcement(at("12:00:00")));
+        let near = ["11:14:59", "11:15:00", "11:59:59", "12:00:00"];
+        let near = near.map(|time| file(false).is_near(at(time)));
+        assert_eq!(near, [false, true, true, false]);
         assert_eq!(file(true).text(at("18:33:00")), text);
         let unknown = parse(br#"{"psaEnabled":true,"psaMessage":"At 11:30 UTC"}"#, None).unwrap();
         assert_eq!(unknown.text(at("18:33:00")), Some("At 11:30 UTC"));
@@ -263,7 +322,7 @@ mod tests {
     fn notice(message: Option<&str>, offline: bool) -> Option<Notice> {
         Some(Notice {
             message: message.map(str::to_owned),
-            until: None,
+            work: None,
             offline,
         })
     }
@@ -279,6 +338,49 @@ mod tests {
         assert_eq!(parse(off.as_bytes(), None), notice(None, false));
         let empty = r#"{"psaEnabled":true,"psaMessage":" 📢 "}"#;
         assert_eq!(parse(empty.as_bytes(), None), notice(None, false));
+    }
+
+    #[test]
+    fn a_restart_is_over_once_the_servers_are_back() {
+        const ON: Servers = Servers::Online(None);
+        const OFF: Servers = Servers::Offline;
+        let json = br#"{"psaEnabled":true,"psaMessage":"Reboot at 11:30 UTC"}"#;
+        let notice = parse(json, Some(WRITTEN)).unwrap();
+        let is_over = |seen: &[(&str, Servers)]| {
+            let mut restart = Restart::default();
+            for (time, servers) in seen {
+                let time = format!("Wed, 23 Dec 2026 {time}:00 GMT");
+                restart.saw(&notice, *servers, httpdate::parse_http_date(&time).unwrap());
+            }
+            restart
+        };
+        for (seen, over) in [
+            (&[("11:31", OFF), ("11:33", ON)][..], true),
+            // A little early.
+            (&[("11:20", OFF), ("11:30", ON)], true),
+            // Then it can go down again.
+            (&[("11:20", OFF), ("11:25", ON)], false),
+            // Something else.
+            (&[("10:30", OFF), ("11:35", ON)], false),
+            (&[("11:20", ON), ("11:35", ON)], false),
+            (&[("11:31", OFF)], false),
+            (&[("11:31", OFF), ("11:33", Servers::Unknown)], false),
+            (&[("11:31", Servers::Unknown), ("11:33", ON)], false),
+        ] {
+            assert_eq!(is_over(seen).is_over(&notice), over, "{seen:?}");
+        }
+
+        let mut restart = is_over(&[("11:31", OFF), ("11:33", ON)]);
+        let still_off = Notice {
+            offline: true,
+            ..notice.clone()
+        };
+        assert!(!restart.is_over(&still_off));
+        let mut another = notice.clone();
+        another.message = Some("Another at 11:30 UTC".into());
+        assert!(!restart.is_over(&another));
+        restart.saw(&another, ON, notice.work.unwrap().at);
+        assert!(!restart.is_over(&another));
     }
 
     #[test]

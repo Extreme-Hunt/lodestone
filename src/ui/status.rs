@@ -67,7 +67,9 @@ impl LodestoneApp {
             Some(Servers::Offline) => Light::Offline,
             Some(Servers::Unknown) => Light::Unknown,
             Some(Servers::Online(_))
-                if notice.is_some_and(|n| n.is_announcement(SystemTime::now())) =>
+                if notice.is_some_and(|n| {
+                    n.is_announcement(SystemTime::now()) && !self.is_restarted(game, n)
+                }) =>
             {
                 Light::Announced
             }

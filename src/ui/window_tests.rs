@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::accesskit::{Action, ActionRequest, Role};
 use eframe::egui::{Key, Vec2, vec2};
@@ -761,6 +761,31 @@ fn the_light_shows_whether_the_servers_work() {
     assert!(open(&[]).sees(online));
     *web.notice.lock().unwrap() = r#"{"playDisabled":true,"psaEnabled":false}"#.into();
     assert!(open(&[]).sees("Old School servers: Offline"));
+}
+
+#[test]
+fn after_a_restart_the_light_is_green_and_the_notice_gone() {
+    let web = FakeWeb::default();
+    let now = SystemTime::now();
+    let written = httpdate::fmt_http_date(now);
+    // "Wed, 23 Dec 2026 10:00:58 GMT"
+    let time = &written[17..22];
+    *web.notice.lock().unwrap() =
+        format!(r#"{{"psaEnabled":true,"psaMessage":"Reboot today at {time} UTC."}}"#);
+    *web.written.lock().unwrap() = Some(written.clone());
+    let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
+    let ask_again = |w: &mut Window| {
+        w.harness.state_mut().servers_asked_at.clear();
+        w.settle();
+    };
+    ask_again(&mut w);
+    assert!(w.sees("Update announced") && w.sees("Reboot today"));
+    *w.web.silent.lock().unwrap() = vec!["oldschool"];
+    ask_again(&mut w);
+    assert!(w.sees("Old School servers: Offline") && w.sees("Reboot today"));
+    w.web.silent.lock().unwrap().clear();
+    ask_again(&mut w);
+    assert!(w.sees("Old School servers: Online") && !w.sees("Reboot today"));
 }
 
 #[test]

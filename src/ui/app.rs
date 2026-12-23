@@ -20,7 +20,7 @@ use crate::auth::api::Character;
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Got, Loader, Want};
 use crate::feeds::news::Post;
-use crate::feeds::notice::Notice;
+use crate::feeds::notice::{Notice, Restart};
 use crate::feeds::servers::Servers;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
 use crate::preferences::{Background, Chosen, Preferences};
@@ -31,6 +31,8 @@ const MESSAGE_SECONDS: f64 = 7.0;
 const OPENING: Duration = Duration::from_secs(10);
 const NOTICE_SECONDS: f64 = 5.0 * 60.0;
 const SERVERS_SECONDS: f64 = 2.0 * 60.0;
+/// Around announced work: a restart can take only a minute.
+const SERVERS_SOON_SECONDS: f64 = 30.0;
 /// The feeds ask not to be read more often.
 const NEWS_SECONDS: f64 = 30.0 * 60.0;
 /// Below this the news gets two columns and the play panel is narrower.
@@ -171,7 +173,8 @@ pub struct LodestoneApp {
     pub(super) notices: BTreeMap<Game, Notice>,
     notices_asked_at: Option<f64>,
     pub(super) servers: BTreeMap<Game, Servers>,
-    servers_asked_at: BTreeMap<Game, f64>,
+    pub(super) servers_asked_at: BTreeMap<Game, f64>,
+    restarts: BTreeMap<Game, Restart>,
     wall: Option<(Background, TextureHandle)>,
     /// The background that is being loaded, and what to go back to.
     pub(super) wall_wanted: Option<Background>,
@@ -223,6 +226,7 @@ impl LodestoneApp {
             notices_asked_at: None,
             servers: BTreeMap::new(),
             servers_asked_at: BTreeMap::new(),
+            restarts: BTreeMap::new(),
             wall: None,
             wall_wanted: None,
             copying_wall: false,
@@ -406,6 +410,10 @@ impl LodestoneApp {
                         _ => Servers::Unknown,
                     };
                     self.servers.insert(game, servers);
+                    if let Some(notice) = self.notices.get(&game) {
+                        let restart = self.restarts.entry(game).or_default();
+                        restart.saw(notice, servers, SystemTime::now());
+                    }
                 }
                 Want::Picture(url) => {
                     let ready = picture(got, "news");
@@ -546,13 +554,21 @@ impl LodestoneApp {
         }
         for game in [Game::OldSchool, Game::RuneScape] {
             let on_screen = self.prefs.simple_view || game == self.prefs.game;
+            if !on_screen {
+                continue;
+            }
+            let every = if self.expects_restart(game) {
+                SERVERS_SOON_SECONDS
+            } else {
+                SERVERS_SECONDS
+            };
             let asked_at = self.servers_asked_at.get(&game);
-            if on_screen && asked_at.is_none_or(|t| due(*t, SERVERS_SECONDS)) {
+            if asked_at.is_none_or(|t| due(*t, every)) {
                 self.servers_asked_at.insert(game, now);
                 self.loader.ask(Want::Servers(game));
             }
+            ctx.request_repaint_after(Duration::from_secs_f64(every));
         }
-        ctx.request_repaint_after(Duration::from_secs_f64(SERVERS_SECONDS));
         if self.prefs.show_notices {
             if self.notices_asked_at.is_none_or(|t| due(t, NOTICE_SECONDS)) {
                 self.notices_asked_at = Some(now);
@@ -581,6 +597,19 @@ impl LodestoneApp {
             .retain(|_, picture| !matches!(picture, Picture::Failed));
     }
 
+    /// Whether the work in this notice of the game was seen to be over.
+    pub(super) fn is_restarted(&self, game: Game, notice: &Notice) -> bool {
+        self.restarts
+            .get(&game)
+            .is_some_and(|restart| restart.is_over(notice))
+    }
+
+    fn expects_restart(&self, game: Game) -> bool {
+        self.notices.get(&game).is_some_and(|notice| {
+            notice.is_near(SystemTime::now()) && !self.is_restarted(game, notice)
+        })
+    }
+
     /// What to say about the games on screen: that of the tab, or all of them
     /// in the simple view.
     pub(super) fn notices(&self) -> Vec<(Game, String)> {
@@ -588,6 +617,7 @@ impl LodestoneApp {
         self.notices
             .iter()
             .filter(|(game, _)| self.prefs.simple_view || **game == self.prefs.game)
+            .filter(|(game, notice)| !self.is_restarted(**game, notice))
             .filter_map(|(game, notice)| Some((*game, notice.text(now)?.to_owned())))
             .filter(|(game, text)| self.prefs.closed_notices.get(game) != Some(text))
             .collect()

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Build Lodestone and install it for the current user. No root needed. Run it
-# again to update.
+# Install Lodestone for the current user. No root needed. Run it again to update.
 #   scripts/install-linux.sh               build and install
 #   scripts/install-linux.sh --uninstall   remove the program only
+# In the .tar.gz from GitHub this is install.sh, with the finished program next
+# to it, and nothing is built.
 set -euo pipefail
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
 BIN="$HOME/.local/bin/lodestone"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -35,28 +37,42 @@ Removing the accounts in Lodestone before uninstalling also signs them out.
 EOF
         exit 0
         ;;
-    *) echo "usage: scripts/install-linux.sh [--uninstall]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--uninstall]" >&2; exit 2 ;;
 esac
 
 fail() { echo "error: $*" >&2; exit 1; }
 
-[[ "$(uname -m)" == x86_64 ]] || fail "Lodestone on Linux needs an x86-64 computer."
-command -v cargo >/dev/null || fail "Rust is not installed. Get it from https://rustup.rs"
-# The window loads this one while starting, so the build doesn't miss it.
+# The window loads this one while starting, so nothing else misses it.
 has_xkb() { grep -q 'libxkbcommon-x11\.so\.0' <<<"$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p)"; }
-if ! command -v cc >/dev/null || ! pkg-config --exists webkit2gtk-4.1 gtk+-3.0 2>/dev/null || ! has_xkb; then
-    fail "missing libraries. Install them first:
+
+[[ "$(uname -m)" == x86_64 ]] || fail "Lodestone on Linux needs an x86-64 computer."
+if [[ -f "$HERE/lodestone" ]]; then
+    PROGRAM="$HERE/lodestone"
+    PICTURE="$HERE/lodestone.png"
+    missing="$(ldd "$PROGRAM" 2>&1 | grep 'not found' || true)"
+    [[ -z "$missing" ]] && has_xkb || fail "missing libraries. Install them first:
+  Debian, Ubuntu: use the .deb instead
+  Fedora:         sudo dnf install webkit2gtk4.1 gtk3 libxkbcommon-x11
+  Arch:           sudo pacman -S webkit2gtk-4.1 gtk3 libxkbcommon-x11
+$missing"
+else
+    command -v cargo >/dev/null || fail "Rust is not installed. Get it from https://rustup.rs"
+    if ! command -v cc >/dev/null || ! pkg-config --exists webkit2gtk-4.1 gtk+-3.0 2>/dev/null || ! has_xkb; then
+        fail "missing libraries. Install them first:
   Debian, Ubuntu: sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-x11-0
   Fedora:         sudo dnf install gcc pkgconf webkit2gtk4.1-devel gtk3-devel libxkbcommon-x11
   Arch:           sudo pacman -S base-devel webkit2gtk-4.1 gtk3 libxkbcommon-x11"
+    fi
+
+    cd "$HERE/.."
+    cargo build --release --locked
+    PROGRAM="${CARGO_TARGET_DIR:-target}/release/lodestone"
+    PICTURE=assets/icon/AppIcon.png
 fi
 
-cd "$(dirname "$0")/.."
-cargo build --release --locked
-
-install -Dm755 "${CARGO_TARGET_DIR:-target}/release/lodestone" "$BIN.new"
+install -Dm755 "$PROGRAM" "$BIN.new"
 mv -f "$BIN.new" "$BIN"   # also works while Lodestone is open
-install -Dm644 assets/icon/AppIcon.png "$ICON"
+install -Dm644 "$PICTURE" "$ICON"
 mkdir -p "$(dirname "$ENTRY")"
 cat > "$ENTRY" <<EOF
 [Desktop Entry]

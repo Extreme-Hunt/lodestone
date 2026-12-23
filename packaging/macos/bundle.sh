@@ -34,6 +34,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/lodestone "$APP/Contents/MacOS/lodestone"
 sed "s/@VERSION@/$VERSION/g" assets/Info.plist > "$APP/Contents/Info.plist"
 cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# From package.sh.
+if [[ -n "${LODESTONE_LICENCES:-}" ]]; then
+    cp "$LODESTONE_LICENCES" "$APP/Contents/Resources/Licences.html"
+fi
 
 if [[ "$IDENTITY" != "-" ]]; then
     echo "macOS will ask to use the '$IDENTITY' key: click \"Allow\", not \"Always Allow\"."

@@ -59,19 +59,7 @@ try {
     Copy-Item (Join-Path $target 'release\WebView2Loader.dll') $files -Force
 
     $licences = Join-Path $files 'Licences.html'
-    cargo about generate --locked --fail -c packaging\licences\about.toml -o $licences packaging\licences\page.hbs
-    if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Collecting the licences failed.' }
-    $utf8 = New-Object Text.UTF8Encoding $false
-    $text = [IO.File]::ReadAllText($licences, $utf8)
-    # What cargo-about can't find: files inside a crate or the program with a licence of their own.
-    foreach ($file in 'LICENSE', 'assets\fonts\Cabin-OFL.txt', 'assets\fonts\Cinzel-OFL.txt', 'packaging\licences\Hack.txt',
-        'packaging\licences\EmojiIcons.txt', 'packaging\licences\WebView2Loader.txt') {
-        $mark = '@' + ([IO.Path]::GetFileNameWithoutExtension($file) -replace '-OFL').ToUpper() + '@'
-        if (-not $text.Contains($mark)) { Stop-WithMessage "page.hbs has no $mark." }
-        $licence = [IO.File]::ReadAllText((Join-Path $root $file), $utf8)
-        $text = $text.Replace($mark, [Net.WebUtility]::HtmlEncode($licence))
-    }
-    [IO.File]::WriteAllText($licences, $text, $utf8)
+    & (Join-Path $root 'packaging\licences\collect.ps1') -Target x86_64-pc-windows-gnu -Out $licences
 
     wix build packaging\windows\lodestone.wxs -arch x64 -pdbtype none `
         -ext WixToolset.UI.wixext/5.0.2 -ext WixToolset.Util.wixext/5.0.2 `

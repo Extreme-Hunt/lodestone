@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lodestone
+Comment=Launcher for your Jagex accounts
+Exec=lodestone
+Icon=lodestone
+Categories=Game;
+StartupWMClass=lodestone

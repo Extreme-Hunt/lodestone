@@ -1,8 +1,9 @@
-//! Download, verify and atomically install RuneScape from the list that Jagex
-//! publishes for macOS (an app folder) and Windows (one program).
+//! Download, verify and install a game client from the list that Jagex
+//! publishes for macOS (an app folder) and Windows (a program, perhaps with a
+//! library).
 //!
 //! Trust chain: every piece is pinned by a SHA-256 digest from the metafile
-//! (over TLS), the assembled game must pass the strict Jagex code-signature
+//! (over TLS), the assembled game must pass the strict code-signature
 //! check, and only then does it replace the current install.
 
 use std::fs;
@@ -27,19 +28,39 @@ const MAX_PIECE_DECOMPRESSED: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL: u64 = 200 * 1024 * 1024;
 const PIECE_HEADER_LEN: usize = 6;
 
-/// What differs per system.
+/// An app folder, program or library.
 #[derive(Clone, Copy)]
-pub struct Layout {
-    /// The app folder or program that Jagex's list holds, and nothing else.
-    pub entry: &'static str,
-    pub manifest_url: &'static str,
-    /// Whether the entry is signed by Jagex.
+pub struct Part {
+    pub name: &'static str,
+    /// Whether it is signed by its maker.
     pub verify: fn(&Path) -> Result<(), VerifyError>,
 }
 
-impl Layout {
+impl Part {
     fn old(&self, install_dir: &Path) -> PathBuf {
-        install_dir.join(format!("{}.old", self.entry))
+        install_dir.join(format!("{}.old", self.name))
+    }
+}
+
+/// What differs per game and system.
+#[derive(Clone, Copy)]
+pub struct Layout {
+    /// What Jagex's list holds, and nothing else.
+    pub parts: &'static [Part],
+    pub manifest_url: &'static str,
+}
+
+impl Layout {
+    fn verify(&self, dir: &Path) -> Result<(), VerifyError> {
+        let mut parts = self.parts.iter();
+        parts.try_for_each(|part| (part.verify)(&dir.join(part.name)))
+    }
+
+    /// Where a file from Jagex's list goes: one of the parts or inside it.
+    fn place(&self, name: &str) -> Result<PathBuf, Rs3Error> {
+        let top = name.split('/').next();
+        let part = self.parts.iter().find(|part| Some(part.name) == top);
+        safe_relative_path(name, part.map_or("", |part| part.name))
     }
 }
 
@@ -140,9 +161,10 @@ pub fn decode_piece(raw: &[u8], digest: &[u8; 32]) -> Result<Vec<u8>, Rs3Error> 
 /// `entry` itself or something under it: only normal components, no `.`/`..`/
 /// empty segments and no absolute paths.
 pub fn safe_relative_path(name: &str, entry: &str) -> Result<PathBuf, Rs3Error> {
-    let under_entry = name
-        .strip_prefix(entry)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    let under_entry = !entry.is_empty()
+        && name
+            .strip_prefix(entry)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
     let bad = |s: &str| matches!(s, "" | "." | "..") || s.contains(['\0', '\\', ':']);
     if !under_entry || name.split('/').any(bad) {
         let shown: String = name
@@ -161,7 +183,7 @@ fn total_size(meta: &Metafile) -> Result<u64, Rs3Error> {
         total = total
             .checked_add(f.size)
             .filter(|t| *t <= MAX_TOTAL)
-            .ok_or_else(|| Rs3Error::TooLarge("RS3 install".into()))?;
+            .ok_or_else(|| Rs3Error::TooLarge("the game".into()))?;
     }
     Ok(total)
 }
@@ -170,7 +192,7 @@ fn total_size(meta: &Metafile) -> Result<u64, Rs3Error> {
 /// Regular files only; existing paths and symlinks are never followed.
 pub fn assemble(
     meta: &Metafile,
-    entry: &str,
+    layout: &Layout,
     pieces: &[Vec<u8>],
     dest: &Path,
 ) -> Result<(), Rs3Error> {
@@ -183,7 +205,7 @@ pub fn assemble(
     let paths = meta
         .files
         .iter()
-        .map(|f| safe_relative_path(&f.name, entry))
+        .map(|f| layout.place(&f.name))
         .collect::<Result<Vec<_>, _>>()?;
     let data = pieces.concat();
     let mut offset = 0usize;
@@ -238,9 +260,8 @@ pub fn ensure_installed(
     if !is_hex_id(&prod.id) {
         return Err(Rs3Error::Malformed("production id is not hex".into()));
     }
-    let current = install_dir.join(layout.entry);
     // A damaged copy is downloaded again.
-    if installed_id == Some(prod.id.as_str()) && (layout.verify)(&current).is_ok() {
+    if installed_id == Some(prod.id.as_str()) && layout.verify(install_dir).is_ok() {
         return Ok(InstallOutcome::UpToDate);
     }
 
@@ -325,8 +346,8 @@ fn stage_and_swap(
         fs::remove_dir_all(staging)?;
     }
     fs::create_dir_all(staging)?;
-    assemble(meta, layout.entry, &pieces, staging)?;
-    (layout.verify)(&staging.join(layout.entry))?;
+    assemble(meta, layout, &pieces, staging)?;
+    layout.verify(staging)?;
 
     swap_into_place(layout, staging, install_dir)?;
     let _ = fs::remove_dir_all(staging);
@@ -346,38 +367,58 @@ fn swap_with(
     install_dir: &Path,
     rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), Rs3Error> {
-    let current = install_dir.join(layout.entry);
-    let old = layout.old(install_dir);
-    remove(&old)?;
-    let had_current = current.exists();
-    if had_current {
-        rename(&current, &old)?;
+    for part in layout.parts {
+        remove(&part.old(install_dir))?;
     }
-    if let Err(e) = rename(&staging.join(layout.entry), &current) {
-        if had_current && let Err(r) = rename(&old, &current) {
-            return Err(Rs3Error::RestoreFailed {
-                update: e.to_string(),
-                restore: r.to_string(),
+    let mut undo = vec![];
+    let result = layout.parts.iter().try_for_each(|part| {
+        let current = install_dir.join(part.name);
+        if current.exists() {
+            let old = part.old(install_dir);
+            rename(&current, &old)?;
+            undo.push((current.clone(), Some(old)));
+        }
+        rename(&staging.join(part.name), &current)?;
+        if undo.last().is_none_or(|(path, _)| *path != current) {
+            undo.push((current, None));
+        }
+        Ok::<_, std::io::Error>(())
+    });
+    if let Err(e) = result {
+        for (current, old) in undo.into_iter().rev() {
+            let back = remove(&current).and_then(|()| match old {
+                Some(old) => rename(&old, &current),
+                None => Ok(()),
             });
+            if let Err(r) = back {
+                return Err(Rs3Error::RestoreFailed {
+                    update: e.to_string(),
+                    restore: r.to_string(),
+                });
+            }
         }
         return Err(e.into());
     }
     // Windows keeps a game that is still running; the next update removes it.
-    let _ = remove(&old);
+    for part in layout.parts {
+        let _ = remove(&part.old(install_dir));
+    }
     Ok(())
 }
 
-/// A crash between the two renames leaves only `.old`; put it back.
+/// A crash between two renames can leave only `.old`; put it back.
 fn recover_interrupted_swap(layout: &Layout, install_dir: &Path) {
-    let current = install_dir.join(layout.entry);
-    let old = layout.old(install_dir);
-    if !current.exists() && old.exists() {
-        let _ = fs::rename(&old, &current);
+    for part in layout.parts {
+        let current = install_dir.join(part.name);
+        let old = part.old(install_dir);
+        if !current.exists() && old.exists() {
+            let _ = fs::rename(&old, &current);
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -395,25 +436,49 @@ mod tests {
     const MANIFEST_URL: &str =
         "https://jagex.akamaized.net/direct6/runescape-mac/runescape-mac.json";
 
+    fn refuse(app: &Path) -> Result<(), VerifyError> {
+        Err(VerifyError::BadSignature {
+            app: app.into(),
+            detail: "test".into(),
+        })
+    }
+
     const LAYOUT: Layout = Layout {
-        entry: "RuneScape.app",
+        parts: &[Part {
+            name: "RuneScape.app",
+            verify: refuse,
+        }],
         manifest_url: MANIFEST_URL,
-        verify: |app| {
-            Err(VerifyError::BadSignature {
-                app: app.into(),
-                detail: "test".into(),
-            })
-        },
     };
 
     /// Accepts only a game made by `dir_with(…, "old")`.
     const OLD_IS_SIGNED: Layout = Layout {
-        verify: |app| match fs::read(app.join("marker")) {
-            Ok(marker) if marker == b"old" => Ok(()),
-            _ => (LAYOUT.verify)(app),
-        },
+        parts: &[Part {
+            name: "RuneScape.app",
+            verify: |app| match fs::read(app.join("marker")) {
+                Ok(marker) if marker == b"old" => Ok(()),
+                _ => refuse(app),
+            },
+        }],
         ..LAYOUT
     };
+
+    /// Installs today's version and finds nothing to do the second time.
+    pub fn live(installer: &dyn Rs3Installer, wanted: &[&str]) {
+        let dir = tempfile::tempdir().unwrap();
+        let out = installer.ensure(dir.path(), None, &|_| {}).unwrap();
+        let InstallOutcome::Installed { id, .. } = out else {
+            panic!("{out:?}");
+        };
+        let files = fs::read_dir(dir.path()).unwrap();
+        let mut files: Vec<_> = files.map(|f| f.unwrap().file_name()).collect();
+        files.sort();
+        let mut wanted = wanted.to_vec();
+        wanted.sort();
+        assert_eq!(files, wanted);
+        let again = installer.ensure(dir.path(), Some(&id), &|_| {}).unwrap();
+        assert_eq!(again, InstallOutcome::UpToDate);
+    }
 
     fn gz(data: &[u8]) -> Vec<u8> {
         let mut e = GzEncoder::new(Vec::new(), Compression::default());
@@ -513,7 +578,7 @@ mod tests {
         // File 1 spans the two pieces.
         assemble(
             &meta2(),
-            LAYOUT.entry,
+            &LAYOUT,
             &[b"abc".to_vec(), b"defghi".to_vec()],
             tmp.path(),
         )
@@ -537,12 +602,12 @@ mod tests {
         let dest = tmp.path().join("d");
         fs::create_dir(&dest).unwrap();
         assert!(matches!(
-            assemble(&meta2(), LAYOUT.entry, &[b"abc".to_vec()], &dest),
+            assemble(&meta2(), &LAYOUT, &[b"abc".to_vec()], &dest),
             Err(Rs3Error::SizeMismatch { .. })
         ));
         let mut m = meta2();
         m.files[1].name = "RuneScape.app/../../evil".into();
-        assert!(assemble(&m, LAYOUT.entry, &[b"abcdefghi".to_vec()], &dest).is_err());
+        assert!(assemble(&m, &LAYOUT, &[b"abcdefghi".to_vec()], &dest).is_err());
         assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
@@ -560,7 +625,7 @@ mod tests {
             dest.join("RuneScape.app/Contents/MacOS/RuneScape"),
         )
         .unwrap();
-        assert!(assemble(&meta2(), LAYOUT.entry, &[b"abcdefghi".to_vec()], &dest).is_err());
+        assert!(assemble(&meta2(), &LAYOUT, &[b"abcdefghi".to_vec()], &dest).is_err());
         assert_eq!(fs::read(&outside).unwrap(), b"keep");
     }
 
@@ -853,8 +918,10 @@ mod tests {
     #[test]
     fn a_single_program_installs_and_updates() {
         let layout = Layout {
-            entry: "RuneScape.exe",
-            verify: |_| Ok(()),
+            parts: &[Part {
+                name: "RuneScape.exe",
+                verify: |_| Ok(()),
+            }],
             ..LAYOUT
         };
         let game = |content: &[u8]| {
@@ -873,6 +940,79 @@ mod tests {
             ensure_installed(&synthetic(), &layout, tmp.path(), None, &|_| {}),
             Err(Rs3Error::UnsafePath(_))
         ));
+    }
+
+    /// A program with a library, as Old School has on Windows.
+    const TWO: Layout = Layout {
+        parts: &[
+            Part {
+                name: "game.exe",
+                verify: |_| Ok(()),
+            },
+            Part {
+                name: "library.dll",
+                verify: |file| match fs::read(file) {
+                    Ok(bytes) if bytes != b"bad" => Ok(()),
+                    _ => refuse(file),
+                },
+            },
+        ],
+        ..LAYOUT
+    };
+
+    #[test]
+    fn a_library_is_checked_and_replaced_together_with_its_program() {
+        let game = |library: &[u8]| {
+            let content = [b"program", library].concat();
+            let size = library.len();
+            synthetic_from(&content, |_, meta| {
+                meta["files"] = json!([
+                    {"name": "game.exe", "size": 7, "attr": 5},
+                    {"name": "library.dll", "size": size, "attr": 5},
+                ]);
+            })
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let install = |library| ensure_installed(&game(library), &TWO, tmp.path(), None, &|_| {});
+        let library = || fs::read(tmp.path().join("library.dll")).unwrap();
+        for version in [b"one".as_slice(), b"two"] {
+            install(version).unwrap();
+            assert_eq!(library(), version);
+            assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+        }
+        assert!(matches!(install(b"bad"), Err(Rs3Error::Verify(_))));
+        assert_eq!(library(), b"two");
+        fs::remove_file(tmp.path().join("library.dll")).unwrap();
+        assert!(TWO.verify(tmp.path()).is_err());
+    }
+
+    #[test]
+    fn a_failure_halfway_brings_every_part_back() {
+        for (had_install, fails_at) in [(true, 2), (true, 3), (true, 4), (false, 2)] {
+            let tmp = tempfile::tempdir().unwrap();
+            let staging = tmp.path().join(".staging-ab");
+            fs::create_dir(&staging).unwrap();
+            for part in TWO.parts {
+                fs::write(staging.join(part.name), "new").unwrap();
+                if had_install {
+                    fs::write(tmp.path().join(part.name), "old").unwrap();
+                }
+            }
+            let n = std::cell::Cell::new(0);
+            let rename = |a: &Path, b: &Path| {
+                n.set(n.get() + 1);
+                if n.get() == fails_at {
+                    return Err(std::io::Error::other("boom"));
+                }
+                fs::rename(a, b)
+            };
+            swap_with(&TWO, &staging, tmp.path(), &rename).unwrap_err();
+            for part in TWO.parts {
+                let found = fs::read(tmp.path().join(part.name)).ok();
+                assert_eq!(found, had_install.then(|| b"old".to_vec()), "{fails_at}");
+                assert!(!part.old(tmp.path()).exists());
+            }
+        }
     }
 
     #[test]

@@ -24,8 +24,8 @@ use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::clients::managed::ManagedLauncher;
-use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout};
-use crate::clients::{Launcher, Rs3Installer};
+use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
+use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::store::SecretStore;
 
 pub const STORE_MESSAGE: &str =
@@ -36,9 +36,34 @@ pub const RS3_ENTRY: &str = "RuneScape.exe";
 pub const RS3_DOWNLOAD_SIZE: &str = "~6 MB";
 
 const RS3: Layout = Layout {
-    entry: RS3_ENTRY,
+    parts: &[Part {
+        name: RS3_ENTRY,
+        verify: verify::verify_jagex,
+    }],
     manifest_url: "https://jagex.akamaized.net/direct6/runescape-win/runescape-win.json",
-    verify: verify::verify_rs3,
+};
+
+/// Jagex's own client, next to RuneLite.
+pub const OLD_SCHOOL: Option<Program> = Some(Program {
+    entry: OLD_SCHOOL_ENTRY,
+    download_size: "~20 MB",
+});
+const OLD_SCHOOL_ENTRY: &str = "osclient.exe";
+/// The client loads it from its own folder.
+const DISCORD_LIBRARY: &str = "discord_game_sdk.dll";
+
+const OLD_SCHOOL_LAYOUT: Layout = Layout {
+    parts: &[
+        Part {
+            name: OLD_SCHOOL_ENTRY,
+            verify: verify::verify_jagex,
+        },
+        Part {
+            name: DISCORD_LIBRARY,
+            verify: verify::verify_discord,
+        },
+    ],
+    manifest_url: "https://jagex.akamaized.net/direct6/osrs-win/osrs-win.json",
 };
 
 /// Java and RuneScape are ordinary programs here: nothing beyond the shared
@@ -190,6 +215,7 @@ pub fn system_launcher() -> Box<dyn Launcher> {
     Box::new(ManagedLauncher::new(
         data_dir().join("runelite"),
         launch::start_rs3,
+        launch::start_old_school,
     ))
 }
 
@@ -198,6 +224,13 @@ pub fn rs3_installer() -> Box<dyn Rs3Installer> {
         fetch: HttpFetch::new(),
         layout: RS3,
     })
+}
+
+pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
+    Some(Box::new(FetchInstaller {
+        fetch: HttpFetch::new(),
+        layout: OLD_SCHOOL_LAYOUT,
+    }))
 }
 
 #[cfg(test)]
@@ -222,22 +255,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "downloads ~6 MB from Jagex's CDN"]
-    fn live_rs3_install_verifies() {
-        let dir = tempfile::tempdir().unwrap();
-        let out = rs3_installer().ensure(dir.path(), None, &|_| {}).unwrap();
-        let id = match out {
-            crate::clients::rs3::install::InstallOutcome::Installed { id, .. } => id,
-            other => panic!("{other:?}"),
-        };
-        verify::verify_rs3(&dir.path().join(RS3_ENTRY)).unwrap();
-        // Nothing to do the second time.
-        let again = rs3_installer()
-            .ensure(dir.path(), Some(&id), &|_| {})
-            .unwrap();
-        assert_eq!(
-            again,
-            crate::clients::rs3::install::InstallOutcome::UpToDate
-        );
+    #[ignore = "downloads ~26 MB from Jagex's CDN"]
+    fn live_installs_verify() {
+        use crate::clients::rs3::install::tests::live;
+        live(rs3_installer().as_ref(), &[RS3_ENTRY]);
+        let old_school = old_school_installer().unwrap();
+        live(old_school.as_ref(), &[OLD_SCHOOL_ENTRY, DISCORD_LIBRARY]);
     }
 }

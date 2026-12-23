@@ -10,6 +10,7 @@ use eframe::egui::{
 use super::app::{LodestoneApp, Start, StartState, Task};
 use super::order::Order;
 use super::{theme, widgets};
+use crate::clients::Client;
 use crate::controller::Command;
 use crate::feeds::Game;
 use crate::settings::AccountEntry;
@@ -19,11 +20,6 @@ const ROW: f32 = 54.0;
 /// Fits "Starting…", so nothing moves when the text changes.
 const BUTTON: egui::Vec2 = vec2(120.0, 40.0);
 const GRIP: f32 = 44.0;
-/// What each button starts, and its name in the list of running games.
-const CLIENTS: [(Game, &str); 2] = [
-    (Game::OldSchool, "RuneLite"),
-    (Game::RuneScape, "RuneScape"),
-];
 
 impl LodestoneApp {
     pub(super) fn simple_view(&mut self, ui: &mut Ui) {
@@ -93,9 +89,9 @@ impl LodestoneApp {
         }
         for character in &account.characters {
             let name = character.name();
-            let running: Vec<_> = CLIENTS
+            let running: Vec<_> = Client::ALL
                 .iter()
-                .map(|(_, client)| *client)
+                .map(|client| client.name())
                 .filter(|client| {
                     let this = |g: &super::app::RunningGame| {
                         g.character_id == character.account_id && g.client == *client
@@ -106,7 +102,8 @@ impl LodestoneApp {
             let detail = (!running.is_empty()).then(|| format!("{} running", running.join(", ")));
             row(ui, name, detail.as_deref(), |ui| {
                 // From the right.
-                for (game, client) in CLIENTS.into_iter().rev() {
+                for game in [Game::RuneScape, Game::OldSchool] {
+                    let client = self.prefs.client(game).name();
                     let start = Start {
                         game,
                         sub: account.sub.clone(),

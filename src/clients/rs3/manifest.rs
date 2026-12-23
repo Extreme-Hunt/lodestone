@@ -1,4 +1,4 @@
-//! Decoding of Jagex's three-document RS3 manifest chain.
+//! Decoding of Jagex's three-document manifest chain.
 //! Documents are JWT-shaped; the signature is not checked because integrity
 //! comes from piece digests plus the code-signature check after assembly.
 

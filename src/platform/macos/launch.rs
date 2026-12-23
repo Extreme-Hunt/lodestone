@@ -5,9 +5,10 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::consts::{RS3_EXE, RUNELITE_BUNDLE_ID, RUNELITE_EXE};
+use super::consts::{OLD_SCHOOL_EXE, RS3_EXE, RUNELITE_BUNDLE_ID, RUNELITE_EXE};
 use super::verify::{
-    check_runelite_launcher_settings, check_runelite_vmargs, verify_rs3, verify_runelite,
+    check_runelite_launcher_settings, check_runelite_vmargs, verify_old_school, verify_rs3,
+    verify_runelite,
 };
 use crate::auth::consts::RS3_CONFIG_URI;
 use crate::clients::launch::{
@@ -20,6 +21,9 @@ use crate::verify::VerifyError;
 /// macOS Java derives `user.home` from NSHomeDirectory(), which ignores `HOME`
 /// but honours this variable.
 pub const HOME_OVERRIDE: &str = "CFFIXED_USER_HOME";
+
+/// Present once Rosetta is installed.
+const ROSETTA: &str = "/Library/Apple/usr/libexec/oah/libRosettaRuntime";
 
 /// The real launcher.
 pub struct SystemLauncher;
@@ -59,6 +63,23 @@ impl Launcher for SystemLauncher {
         launch_rs3(app, id, wrapper)
     }
 
+    fn old_school(
+        &self,
+        app: &Path,
+        id: &LaunchIdentity,
+        wrapper: &Wrapper,
+    ) -> Result<Running, LaunchError> {
+        if !app.join(OLD_SCHOOL_EXE).is_file() {
+            return Err(LaunchError::OldSchoolNotInstalled);
+        }
+        verify_old_school(app)?;
+        // Jagex only makes it for Intel.
+        if cfg!(target_arch = "aarch64") && !Path::new(ROSETTA).exists() {
+            return Err(LaunchError::NeedsRosetta);
+        }
+        spawn_detached(wrapper.around(old_school_command(app, id)))
+    }
+
     fn find_runelite(&self, app_override: Option<&Path>) -> Option<PathBuf> {
         find_runelite(app_override).ok()
     }
@@ -83,6 +104,13 @@ pub fn rs3_command(app: &Path, id: &LaunchIdentity) -> Command {
     // Only RuneLite gets one.
     cmd.env_remove(HOME_OVERRIDE);
     cmd.args(["--configURI", RS3_CONFIG_URI]);
+    cmd
+}
+
+/// It knows where its game is, so it gets nothing but the login.
+fn old_school_command(app: &Path, id: &LaunchIdentity) -> Command {
+    let mut cmd = base_command(app.join(OLD_SCHOOL_EXE), id);
+    cmd.env_remove(HOME_OVERRIDE);
     cmd
 }
 
@@ -219,6 +247,17 @@ mod tests {
             env_of(&cmd, "CFFIXED_USER_HOME"),
             Some(Some("/h/rl".into()))
         );
+    }
+
+    #[test]
+    fn old_school_gets_the_login_and_no_arguments() {
+        let cmd = old_school_command(Path::new("/g/osclient.app"), &id());
+        assert!(cmd.get_program().to_string_lossy().ends_with("/osclient"));
+        assert_eq!(cmd.get_args().count(), 0);
+        assert_eq!(env_of(&cmd, "JX_SESSION_ID"), Some(Some("sess-123".into())));
+        assert_eq!(env_of(&cmd, HOME_OVERRIDE), Some(None));
+        let missing = SystemLauncher.old_school(Path::new("/none"), &id(), &Wrapper::default());
+        assert!(matches!(missing, Err(LaunchError::OldSchoolNotInstalled)));
     }
 
     #[test]

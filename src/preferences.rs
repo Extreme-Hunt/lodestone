@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::clients::Client;
 use crate::feeds::Game;
 use crate::{files, platform};
 
@@ -62,10 +63,12 @@ pub struct Preferences {
     pub background: Background,
     /// The name of the picture behind `Background::Own`.
     pub own_picture: Option<String>,
+    /// Jagex's own client for Old School, instead of RuneLite.
+    pub official_old_school: bool,
     /// Started instead of the official RuneLite.
     pub runelite_jar: Option<PathBuf>,
     /// What the user wants around a game, as they wrote it (`clients::wrapper`).
-    pub launch_commands: BTreeMap<Game, String>,
+    pub launch_commands: BTreeMap<Client, String>,
 }
 
 impl Default for Preferences {
@@ -81,6 +84,7 @@ impl Default for Preferences {
             news_count: 6,
             background: Background::default(),
             own_picture: None,
+            official_old_school: false,
             runelite_jar: None,
             launch_commands: BTreeMap::new(),
         }
@@ -88,6 +92,17 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    /// What starts for a game. Dragonwilds is Steam's.
+    pub fn client(&self, game: Game) -> Client {
+        match game {
+            Game::OldSchool if self.official_old_school && platform::OLD_SCHOOL.is_some() => {
+                Client::OldSchool
+            }
+            Game::OldSchool => Client::RuneLite,
+            _ => Client::RuneScape,
+        }
+    }
+
     /// Nothing here is worth an error at start: a file that can't be read
     /// gives the defaults.
     pub fn load(path: &Path) -> Self {
@@ -124,7 +139,8 @@ mod tests {
             own_picture: Some("a.png".into()),
             show_notices: false,
             runelite_jar: Some("/a/b.jar".into()),
-            launch_commands: [(Game::RuneScape, "run %command%".into())].into(),
+            official_old_school: true,
+            launch_commands: Client::ALL.map(|c| (c, "run %command%".into())).into(),
             account_order: vec!["u2".into(), "u1".into()],
             ..Default::default()
         };
@@ -135,6 +151,17 @@ mod tests {
         p.chosen.insert(Game::OldSchool, chosen);
         p.save(&path).unwrap();
         assert_eq!(Preferences::load(&path), p);
+    }
+
+    #[test]
+    fn launch_commands_from_the_version_before_still_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        let text = r#"{"launch_commands":{"old_school":"a %command%","rune_scape":"b %command%"}}"#;
+        std::fs::write(&path, text).unwrap();
+        let commands = Preferences::load(&path).launch_commands;
+        assert_eq!(commands[&Client::RuneLite], "a %command%");
+        assert_eq!(commands[&Client::RuneScape], "b %command%");
     }
 
     #[test]

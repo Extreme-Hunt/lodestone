@@ -11,8 +11,9 @@ a window that Lodestone opens, and Jagex sees it as a sign-in by its own launche
 ## What it does
 
 - Keeps several Jagex accounts signed in, and starts games for different accounts one after another.
-- Starts **RuneLite** and **RuneScape 3**, and opens **Dragonwilds** in Steam. It downloads RuneLite and
-  RuneScape 3 from their makers, keeps them up to date and checks them before every start.
+- Starts **RuneLite**, the **official Old School client** (Windows and Mac) and **RuneScape 3**, and opens
+  **Dragonwilds** in Steam. It downloads them from their makers, keeps them up to date and checks them before every
+  start.
 - Gives each account its own RuneLite settings.
 - Shows whether the servers work, how many people are playing, the news, and maintenance notices.
 - Has a simple view, with only your characters and their buttons.
@@ -72,7 +73,8 @@ needs the ALSA library (`libasound2` or `alsa-lib`).
    update.
 
 After an update, macOS also asks once per account whether Lodestone may use its saved login: choose "Always Allow".
-Install [RuneLite](https://runelite.net) yourself; Lodestone finds it in Applications.
+Install [RuneLite](https://runelite.net) yourself; Lodestone finds it in Applications. Jagex only makes the official
+Old School client for Intel Macs. On Apple Silicon it needs Rosetta: `softwareupdate --install-rosetta` in Terminal.
 
 To build it yourself instead, see [Developing Lodestone](docs/developing.md#building).
 
@@ -93,6 +95,8 @@ The up and down keys work too, after a click on the dots.
 
 In **Settings**, under **Old School** and **RuneScape**:
 
+- **Game client** chooses between RuneLite and Jagex's official client for Old School (Windows and Mac). The same menu
+  is below Play. In the simple view, the button then says Old School instead of RuneLite.
 - **Configure RuneLite** opens RuneLite's own launch options for one account, such as memory, scale and safe mode.
 - **Your own RuneLite jar** starts a RuneLite that you built yourself (Windows and Linux). Lodestone can't check
   that file, and it gets your login, so only use one that you trust.
@@ -128,14 +132,14 @@ news. The games connect to their own servers.
 
 ## Where the games come from
 
-| | RuneLite | RuneScape 3 |
-|---|---|---|
-| Windows | RuneLite's official jar (GitHub) and a Java 17 (Adoptium), checked against their published checksums, about 48 MB | Jagex's own download, must be signed by Jagex Limited, about 6 MB |
-| Linux | The same | Jagex's AppImage, must be signed with Jagex's key, about 8 MB |
-| macOS | Your own RuneLite.app; choose it in Settings if it isn't found | Jagex's own download, must be signed by Jagex, about 15 MB |
+| | RuneLite | RuneScape 3 | Official Old School client |
+|---|---|---|---|
+| Windows | RuneLite's official jar (GitHub) and a Java 17 (Adoptium), checked against their published checksums, about 48 MB | Jagex's own download, must be signed by Jagex Limited, about 6 MB | The same, about 20 MB. It comes with a library that must be signed by Discord Inc. |
+| Linux | The same | Jagex's AppImage, must be signed with Jagex's key, about 8 MB | Jagex doesn't make it for Linux |
+| macOS | Your own RuneLite.app; choose it in Settings if it isn't found | Jagex's own download, must be signed by Jagex, about 15 MB | The same, about 20 MB |
 
 Every file is checked again before each launch. RuneLite is updated at most once
-a day, RS3 at every launch. A RuneLite you installed yourself on Windows or
+a day, Jagex's own clients at every launch. A RuneLite you installed yourself on Windows or
 Linux is left alone, but its settings in your home folder are shared with your
 first account.
 

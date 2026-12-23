@@ -15,6 +15,7 @@ use url::Url;
 
 use super::app::{Feed, LodestoneApp, Parts, Picture, SIMPLE_SIZE, START_SIZE as SIZE};
 use crate::auth::api::Character;
+use crate::clients::Client;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
 use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
@@ -199,6 +200,13 @@ impl Window {
     fn click(&mut self, name: &str) {
         self.harness.get_by_label(name).click();
         self.harness.run_steps(4);
+    }
+
+    /// For what may be further down on a page.
+    fn scroll_and_click(&mut self, name: &str) {
+        self.harness.get_by_label(name).scroll_to_me();
+        self.settle();
+        self.click(name);
     }
 
     fn press(&mut self, key: Key) {
@@ -831,7 +839,7 @@ fn a_launch_command_is_saved_and_used() {
     w.press(Key::Escape);
     let saved = |w: &Window| w.preferences().launch_commands;
     let run = "run --fast %command%";
-    assert_eq!(saved(&w), [(Game::OldSchool, run.to_owned())].into());
+    assert_eq!(saved(&w), [(Client::RuneLite, run.to_owned())].into());
     w.click("Play");
     let with = |text: &str| Command::LaunchRuneLite {
         sub: "a".into(),
@@ -850,13 +858,13 @@ fn a_launch_command_is_saved_and_used() {
     assert!(w.sees("Not saved. Add %command% where the game must start"));
     w.press(Key::Escape);
     assert!(w.sees("A launch command isn’t saved"));
-    assert_eq!(saved(&w)[&Game::OldSchool], run);
+    assert_eq!(saved(&w)[&Client::RuneLite], run);
     open_settings(&mut w, "Old School");
     assert!(w.sees("Not saved. Add %command%"));
     write(&mut w, field, "run %command%");
     assert!(!w.sees("Not saved"));
     w.press(Key::Tab);
-    assert_eq!(saved(&w)[&Game::OldSchool], "run %command%");
+    assert_eq!(saved(&w)[&Client::RuneLite], "run %command%");
 
     // Nothing in it means the game itself.
     w.harness.get_by_label(field).focus();
@@ -871,13 +879,68 @@ fn a_launch_command_is_saved_and_used() {
 fn a_damaged_launch_command_starts_nothing() {
     let mut w = Window::new().with_accounts();
     let commands = &mut w.harness.state_mut().prefs.launch_commands;
-    commands.insert(Game::OldSchool, "run".into());
+    commands.insert(Client::RuneLite, "run".into());
     w.click("Play");
     assert!(w.sees("The launch command in Settings can’t be used"));
     assert!(w.commands.try_recv().is_err());
     w.click("RuneScape");
     w.click("Play");
     assert!(w.commands.try_recv().is_ok());
+}
+
+#[test]
+#[cfg(not(target_os = "linux"))]
+fn the_official_old_school_client_can_be_chosen() {
+    let mut w = Window::new().with_accounts();
+    w.click("Game client: RuneLite");
+    w.click("Official client");
+    assert!(w.preferences().official_old_school);
+    assert!(!w.sees("Your own RuneLite"), "the menu closed");
+    w.click("Game client: Official client");
+    w.press(Key::Escape);
+    let launch = |wrapper| Command::LaunchOldSchool {
+        sub: "a".into(),
+        character_id: "a-Stonecutter".into(),
+        wrapper,
+    };
+    w.click("Play");
+    assert_eq!(w.commands.try_recv(), Ok(launch(Wrapper::default())));
+    w.tell([Event::Idle]);
+
+    open_settings(&mut w, "Old School");
+    w.click("Install the official Old School client");
+    assert_eq!(w.commands.try_recv(), Ok(Command::UpdateOldSchool));
+    w.tell([Event::Idle]);
+    write(&mut w, "Official client launch command", "run %command%");
+    w.press(Key::Escape);
+
+    // The simple view has no menu; it follows the settings.
+    w.click("Simple view");
+    w.click("Play Old School as Stonecutter");
+    let with_run = Wrapper::parse("run %command%").unwrap();
+    assert_eq!(w.commands.try_recv(), Ok(launch(with_run)));
+    w.tell([
+        Event::GameStarted {
+            character_id: "a-Stonecutter".into(),
+            id: 1,
+            character: "Stonecutter".into(),
+            client: "Old School",
+        },
+        Event::Idle,
+    ]);
+    assert!(w.sees("Old School running"));
+    open_settings(&mut w, "Old School");
+    w.scroll_and_click("Game client: Official client");
+    let choice = w
+        .harness
+        .get_by_role_and_label(Role::MenuItemRadio, "RuneLite");
+    choice.click();
+    w.harness.run_steps(4);
+    assert!(!w.preferences().official_old_school);
+    w.press(Key::Escape);
+    assert!(w.sees("Play RuneLite as Stonecutter"));
+    // What was started keeps its name.
+    assert!(w.sees("Old School running"));
 }
 
 #[test]
@@ -894,7 +957,7 @@ fn the_users_own_jar_is_used_until_they_go_back() {
     w.tell([Event::Idle]);
     open_settings(&mut w, "Old School");
     assert!(w.sees("without checking it"));
-    w.click("Use the official RuneLite");
+    w.scroll_and_click("Use the official RuneLite");
     assert_eq!(w.preferences().runelite_jar, None);
     w.press(Key::Escape);
     assert!(w.sees("Game client: RuneLite"));
@@ -1263,6 +1326,7 @@ fn pictures_of_every_state() {
         runelite_found: None,
         runelite_version: Some("2.7.6".into()),
         rs3_version: None,
+        old_school_version: Some("243.3".into()),
     };
 
     let mut w = window(SIZE);
@@ -1276,6 +1340,11 @@ fn pictures_of_every_state() {
     w.click("Character: Stonecutter, Main");
     shoot(&mut w, "characters");
     w.press(Key::Escape);
+    if crate::platform::OLD_SCHOOL.is_some() {
+        w.click("Game client: RuneLite");
+        shoot(&mut w, "clients");
+        w.press(Key::Escape);
+    }
     w.click("Accounts");
     shoot(&mut w, "accounts");
     w.click("Ironman: Manage");
@@ -1332,6 +1401,16 @@ fn pictures_of_every_state() {
     w.click("Simple view");
     w.harness.set_size(SIMPLE_SIZE);
     shoot(&mut w, "simple");
+    w.harness.state_mut().prefs.official_old_school = true;
+    shoot(&mut w, "simple-official");
+    open_settings(&mut w, "Old School");
+    if crate::platform::OLD_SCHOOL.is_some() {
+        w.scroll_and_click("Game client: Official client");
+        shoot(&mut w, "settings-client-menu");
+        w.press(Key::Escape);
+    }
+    w.press(Key::Escape);
+    w.harness.state_mut().prefs.official_old_school = false;
     let grip = w.harness.get_by_label("Move Main, 1 of 3").rect().center();
     w.harness.drag_at(grip);
     w.harness.run_steps(2);

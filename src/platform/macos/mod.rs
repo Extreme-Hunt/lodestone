@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use super::unix::open_with;
 pub use super::unix::{Family, create_file, create_private_dir, detach};
 use crate::auth::consts::STORE_SERVICE;
-use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout};
-use crate::clients::{Launcher, Rs3Installer};
+use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
+use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::store::SecretStore;
 
 pub const STORE_MESSAGE: &str = "Lodestone couldn't read its saved logins — allow access when macOS asks, or re-add the account";
@@ -23,9 +23,26 @@ pub const RS3_ENTRY: &str = "RuneScape.app";
 pub const RS3_DOWNLOAD_SIZE: &str = "~15 MB";
 
 const RS3: Layout = Layout {
-    entry: RS3_ENTRY,
+    parts: &[Part {
+        name: RS3_ENTRY,
+        verify: verify::verify_rs3,
+    }],
     manifest_url: consts::RS3_MANIFEST_URL,
-    verify: verify::verify_rs3,
+};
+
+/// Jagex's own client, next to RuneLite.
+pub const OLD_SCHOOL: Option<Program> = Some(Program {
+    entry: OLD_SCHOOL_ENTRY,
+    download_size: "~20 MB",
+});
+const OLD_SCHOOL_ENTRY: &str = "osclient.app";
+
+const OLD_SCHOOL_LAYOUT: Layout = Layout {
+    parts: &[Part {
+        name: OLD_SCHOOL_ENTRY,
+        verify: verify::verify_old_school,
+    }],
+    manifest_url: consts::OLD_SCHOOL_MANIFEST_URL,
 };
 
 #[cfg(test)]
@@ -78,6 +95,13 @@ pub fn rs3_installer() -> Box<dyn Rs3Installer> {
     })
 }
 
+pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
+    Some(Box::new(FetchInstaller {
+        fetch: HttpFetch::new(),
+        layout: OLD_SCHOOL_LAYOUT,
+    }))
+}
+
 /// Not asked here: RuneLite.app brings its own Java.
 pub fn java_can_read(_text: &str) -> bool {
     true
@@ -88,22 +112,13 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "downloads ~15 MB from Jagex's CDN"]
-    fn live_rs3_install_verifies() {
-        let dir = tempfile::tempdir().unwrap();
-        let out = rs3_installer().ensure(dir.path(), None, &|_| {}).unwrap();
-        let id = match out {
-            crate::clients::rs3::install::InstallOutcome::Installed { id, .. } => id,
-            other => panic!("{other:?}"),
-        };
-        verify::verify_rs3(&dir.path().join(RS3_ENTRY)).unwrap();
-        // Nothing to do the second time.
-        let again = rs3_installer()
-            .ensure(dir.path(), Some(&id), &|_| {})
-            .unwrap();
-        assert_eq!(
-            again,
-            crate::clients::rs3::install::InstallOutcome::UpToDate
+    #[ignore = "downloads ~35 MB from Jagex's CDN"]
+    fn live_installs_verify() {
+        use crate::clients::rs3::install::tests::live;
+        live(rs3_installer().as_ref(), &[RS3_ENTRY]);
+        live(
+            old_school_installer().unwrap().as_ref(),
+            &[OLD_SCHOOL_ENTRY],
         );
     }
 }

@@ -17,6 +17,7 @@ use url::Url;
 
 use super::{theme, widgets};
 use crate::auth::api::Character;
+use crate::clients::Client;
 use crate::clients::wrapper::{Wrapper, WrapperError};
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Got, Loader, Want};
@@ -63,6 +64,7 @@ pub(super) enum Task {
     Launch(Game),
     /// Shown in the settings.
     UpdateRs3,
+    UpdateOldSchool,
     /// Shown as a message.
     Other,
 }
@@ -160,6 +162,7 @@ pub struct LodestoneApp {
     pub(super) runelite_found: Option<PathBuf>,
     pub(super) runelite_version: Option<String>,
     pub(super) rs3_version: Option<String>,
+    pub(super) old_school_version: Option<String>,
     pub(super) running: Vec<RunningGame>,
 
     /// What the worker is busy with, until it reports `Idle`.
@@ -193,7 +196,7 @@ pub struct LodestoneApp {
 
     pub(super) dialog: Option<Dialog>,
     /// Launch commands that are being written, or can't be used as they are.
-    pub(super) drafts: BTreeMap<Game, Draft>,
+    pub(super) drafts: BTreeMap<Client, Draft>,
     /// What gets the keyboard back when the dialog closes, if it came from there.
     opened_from: Option<Id>,
     /// The keyboard goes to a dialog that just opened.
@@ -220,6 +223,7 @@ impl LodestoneApp {
             runelite_found: None,
             runelite_version: None,
             rs3_version: None,
+            old_school_version: None,
             running: vec![],
             // The worker reports the accounts, then `Idle`.
             task: Some(Task::Other),
@@ -334,11 +338,13 @@ impl LodestoneApp {
                 runelite_found,
                 runelite_version,
                 rs3_version,
+                old_school_version,
             } => {
                 self.runelite_app = runelite_app;
                 self.runelite_found = runelite_found;
                 self.runelite_version = runelite_version;
                 self.rs3_version = rs3_version;
+                self.old_school_version = old_school_version;
             }
             Event::Busy(text) => {
                 self.progress = None;
@@ -735,8 +741,9 @@ impl LodestoneApp {
         };
         let (sub, character_id) = (start.sub.clone(), start.character_id.clone());
         let game = start.game;
+        let client = self.prefs.client(game);
         // Only checked ones are saved, but the file can be changed by hand.
-        let wrapper = match Wrapper::parse(self.launch_command(game)) {
+        let wrapper = match Wrapper::parse(self.launch_command(client)) {
             Ok(wrapper) => wrapper,
             Err(e) => {
                 self.starts.pop_front();
@@ -745,14 +752,19 @@ impl LodestoneApp {
             }
         };
         self.task = Some(Task::Launch(game));
-        let command = match game {
-            Game::OldSchool => Command::LaunchRuneLite {
+        let command = match client {
+            Client::RuneLite => Command::LaunchRuneLite {
                 sub,
                 character_id,
                 jar: self.own_jar().map(PathBuf::from),
                 wrapper,
             },
-            _ => Command::LaunchRs3 {
+            Client::OldSchool => Command::LaunchOldSchool {
+                sub,
+                character_id,
+                wrapper,
+            },
+            Client::RuneScape => Command::LaunchRs3 {
                 sub,
                 character_id,
                 wrapper,
@@ -763,8 +775,8 @@ impl LodestoneApp {
         }
     }
 
-    pub(super) fn launch_command(&self, game: Game) -> &str {
-        let saved = self.prefs.launch_commands.get(&game);
+    pub(super) fn launch_command(&self, client: Client) -> &str {
+        let saved = self.prefs.launch_commands.get(&client);
         saved.map_or("", String::as_str)
     }
 
@@ -776,8 +788,8 @@ impl LodestoneApp {
 
     /// Keeps what was written when it can be used. Otherwise the last one
     /// stays in use, and the draft says what is wrong with it.
-    pub(super) fn save_launch_command(&mut self, game: Game) {
-        let Some(draft) = self.drafts.get_mut(&game) else {
+    pub(super) fn save_launch_command(&mut self, client: Client) {
+        let Some(draft) = self.drafts.get_mut(&client) else {
             return;
         };
         draft.error = Wrapper::parse(&draft.text).err();
@@ -785,14 +797,14 @@ impl LodestoneApp {
             return;
         }
         let text = draft.text.trim().to_owned();
-        self.drafts.remove(&game);
-        if text == self.launch_command(game) {
+        self.drafts.remove(&client);
+        if text == self.launch_command(client) {
             return;
         }
         if text.is_empty() {
-            self.prefs.launch_commands.remove(&game);
+            self.prefs.launch_commands.remove(&client);
         } else {
-            self.prefs.launch_commands.insert(game, text);
+            self.prefs.launch_commands.insert(client, text);
         }
         self.save_preferences();
     }

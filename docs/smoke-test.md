@@ -39,6 +39,9 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P27 | Choose your own RuneLite jar and press Play, then Use official and press Play | first your own RuneLite starts, logged in; then the official one | | |
 | P28 | Linux: launch command `gamemoderun mangohud %command%` for RuneLite and for RuneScape | both start with MangoHud; Running now goes away when the game closes | | |
 | P29 | Settings, Background: Official torches | the preview and the background load | | |
+| P30 | Windows, macOS: choose Official client below Play and press Play | "Downloading Old School (first time, ~20 MB)…", then it starts, logged in as the character | | |
+| P31 | Start the official client for a second character, while the first is open | record whether both run | | |
+| P32 | Simple view with the official client chosen | the button says Old School; "Old School running" shows below the name | | |
 
 ## macOS: setup checks
 

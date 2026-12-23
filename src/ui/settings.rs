@@ -10,9 +10,8 @@ use eframe::egui::{
 
 use super::app::{Dialog, Draft, LodestoneApp, Pick, Picture, Task};
 use super::{theme, widgets};
-use crate::clients::wrapper;
+use crate::clients::{Client, wrapper};
 use crate::controller::Command;
-use crate::feeds::Game;
 use crate::feeds::loader::Want;
 use crate::platform;
 use crate::preferences::{Background, NEWS_COUNTS};
@@ -166,8 +165,9 @@ impl LodestoneApp {
             });
         });
         if close || page != before {
-            self.save_launch_command(Game::OldSchool);
-            self.save_launch_command(Game::RuneScape);
+            for client in Client::ALL {
+                self.save_launch_command(client);
+            }
         }
         if !close {
             self.dialog = Some(Dialog::Settings(page));
@@ -316,6 +316,12 @@ impl LodestoneApp {
     }
 
     fn old_school(&mut self, ui: &mut Ui) {
+        if platform::OLD_SCHOOL.is_some() {
+            ui.label("Game client");
+            ui.add_space(6.0);
+            self.client_field(ui);
+            ui.add_space(14.0);
+        }
         if platform::CHOOSES_RUNELITE {
             self.runelite_choice(ui);
         } else {
@@ -324,6 +330,12 @@ impl LodestoneApp {
                 None => "Not installed yet. The first start downloads it.".into(),
             };
             entry(ui, "RuneLite", &detail, |_| {});
+        }
+        if platform::OLD_SCHOOL.is_some() {
+            let version = self.old_school_version.clone();
+            let name = "the official Old School client";
+            let update = (Task::UpdateOldSchool, Command::UpdateOldSchool);
+            self.official_client(ui, "Official client", name, version, update);
         }
         if !self.accounts.is_empty() {
             ui.add_space(10.0);
@@ -337,7 +349,10 @@ impl LodestoneApp {
         if !platform::CHOOSES_RUNELITE {
             self.runelite_jar(ui);
         }
-        self.launch_command_field(ui, Game::OldSchool, "RuneLite");
+        self.launch_command_field(ui, Client::RuneLite, "RuneLite");
+        if platform::OLD_SCHOOL.is_some() {
+            self.launch_command_field(ui, Client::OldSchool, "Official client");
+        }
     }
 
     fn runelite_jar(&mut self, ui: &mut Ui) {
@@ -378,24 +393,24 @@ impl LodestoneApp {
         ui.add_space(12.0);
     }
 
-    fn launch_command_field(&mut self, ui: &mut Ui, game: Game, client: &str) {
+    fn launch_command_field(&mut self, ui: &mut Ui, client: Client, name: &str) {
         let line = ui.available_rect_before_wrap();
         let stroke = Stroke::new(1.0, theme::HAIRLINE);
         ui.painter().hline(line.x_range(), line.top(), stroke);
         ui.add_space(10.0);
         ui.spacing_mut().item_spacing.y = 4.0;
-        let label = ui.label(format!("{client} launch command"));
+        let label = ui.label(format!("{name} launch command"));
         let small = |text: &str| RichText::new(text).size(14.0);
         let detail = "Starts the game through another program. %command% stands for the game. \
                       That program can use your login, so only add one that you trust.";
         ui.label(small(detail).color(theme::WEAK_TEXT));
         ui.add_space(4.0);
 
-        let mut text = match self.drafts.get(&game) {
+        let mut text = match self.drafts.get(&client) {
             Some(draft) => draft.text.clone(),
-            None => self.launch_command(game).to_owned(),
+            None => self.launch_command(client).to_owned(),
         };
-        let has_error = |app: &Self| app.drafts.get(&game).is_some_and(|d| d.error.is_some());
+        let has_error = |app: &Self| app.drafts.get(&client).is_some_and(|d| d.error.is_some());
         let stroke = if has_error(self) {
             theme::ERROR
         } else {
@@ -403,7 +418,7 @@ impl LodestoneApp {
         };
         let hint = RichText::new(wrapper::GAME).color(theme::WEAK_TEXT);
         let edit = egui::TextEdit::singleline(&mut text)
-            .id_salt(("launch command", game))
+            .id_salt(("launch command", client))
             .hint_text(hint)
             .char_limit(2000)
             .desired_width(f32::INFINITY)
@@ -418,14 +433,14 @@ impl LodestoneApp {
         widgets::focus_ring(ui, &field);
         if field.changed() {
             // Only takes an error away while typing, never adds one.
-            let error = self.drafts.remove(&game).and_then(|d| d.error);
+            let error = self.drafts.remove(&client).and_then(|d| d.error);
             let error = error.and_then(|_| wrapper::Wrapper::parse(&text).err());
-            self.drafts.insert(game, Draft { text, error });
+            self.drafts.insert(client, Draft { text, error });
         }
         if field.lost_focus() {
-            self.save_launch_command(game);
+            self.save_launch_command(client);
         }
-        if let Some(error) = self.drafts.get(&game).and_then(|d| d.error.as_ref()) {
+        if let Some(error) = self.drafts.get(&client).and_then(|d| d.error.as_ref()) {
             let text = format!("Not saved. {error}.");
             let shown = ui.label(small(&text).color(theme::ERROR));
             widgets::announce(&shown, Live::Polite);
@@ -485,27 +500,44 @@ impl LodestoneApp {
     }
 
     fn runescape(&mut self, ui: &mut Ui) {
-        let updating = self.task == Some(Task::UpdateRs3);
-        let detail = match (&self.rs3_version, self.progress) {
+        let version = self.rs3_version.clone();
+        let update = (Task::UpdateRs3, Command::UpdateRs3);
+        self.official_client(ui, "RuneScape client", "RuneScape", version, update);
+        advanced(ui);
+        self.launch_command_field(ui, Client::RuneScape, "RuneScape");
+    }
+
+    /// One that Jagex makes: its version, and a button to get the newest.
+    fn official_client(
+        &mut self,
+        ui: &mut Ui,
+        title: &str,
+        name: &str,
+        version: Option<String>,
+        (task, command): (Task, Command),
+    ) {
+        let updating = self.task == Some(task);
+        let detail = match (&version, self.progress) {
             (_, Some(p)) if updating => format!("Downloading {:.0}%", p * 100.0),
             _ if updating => "Checking for updates…".into(),
             (Some(v), _) => format!("Version {v}. Checked at every start."),
             (None, _) => "Not installed yet. The first start downloads it.".into(),
         };
-        let action = match self.rs3_version {
+        let action = match version {
             Some(_) => "Check for updates",
             None => "Install",
         };
-        entry(ui, "RuneScape client", &detail, |ui| {
+        let spoken = match version {
+            Some(_) => format!("Check for updates of {name}"),
+            None => format!("Install {name}"),
+        };
+        entry(ui, title, &detail, |ui| {
             ui.add_enabled_ui(self.can_act(), |ui| {
-                let name = format!("{action} RuneScape");
-                if widgets::button(ui, action, &name).clicked() {
-                    self.send(Task::UpdateRs3, Command::UpdateRs3);
+                if widgets::button(ui, action, &spoken).clicked() {
+                    self.send(task, command);
                 }
             });
         });
-        advanced(ui);
-        self.launch_command_field(ui, Game::RuneScape, "RuneScape");
     }
 
     fn about(&self, ui: &mut Ui) {

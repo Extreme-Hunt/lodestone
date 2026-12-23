@@ -1,4 +1,5 @@
-//! RS3: download from Jagex's CDN, verify, and install atomically.
+//! Jagex's own clients, for RS3 and for Old School: download from Jagex's CDN,
+//! verify, and install.
 
 pub mod install;
 pub mod manifest;
@@ -9,11 +10,11 @@ use crate::verify::VerifyError;
 pub enum Rs3Error {
     #[error("network error: {0}")]
     Http(String),
-    #[error("malformed RS3 manifest: {0}")]
+    #[error("malformed list of files: {0}")]
     Malformed(String),
     #[error("refusing non-HTTPS or invalid URL: {0}")]
     BadUrl(String),
-    #[error("unsafe path in RS3 manifest: {0}")]
+    #[error("unsafe path in the list of files: {0}")]
     UnsafePath(String),
     #[error("piece digest mismatch")]
     DigestMismatch,

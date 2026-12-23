@@ -1,6 +1,6 @@
 //! The background worker between the window and everything that blocks:
-//! sign-in, session checks, RS3 installs and launches. One thread processes
-//! `Command`s strictly in order, which also serialises RS3 installs.
+//! sign-in, session checks, installs and launches. One thread processes
+//! `Command`s strictly in order, which also serialises installs.
 //!
 //! `Event`s carry only plain user-facing text and non-secret data: every
 //! message is built from an error's `Display`, which never includes a secret
@@ -26,9 +26,9 @@ use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
 use crate::clients::runelite::RuneLiteError;
 use crate::clients::wrapper::Wrapper;
-use crate::clients::{Launcher, Rs3Installer, RuneLite, Step};
+use crate::clients::{Client, Launcher, Program, Rs3Installer, RuneLite, Step};
 use crate::ipc::{HelperRequest, HelperResponse, blocked_host_in, blocked_host_reason};
-use crate::platform::{LOGIN_START_MESSAGE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE};
+use crate::platform::{self, LOGIN_START_MESSAGE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE};
 use crate::settings::{AccountEntry, Settings, SettingsError};
 use crate::store::{SecretStore, StoreError};
 
@@ -53,11 +53,18 @@ pub enum Command {
         character_id: String,
         wrapper: Wrapper,
     },
+    /// Jagex's own client, instead of RuneLite.
+    LaunchOldSchool {
+        sub: String,
+        character_id: String,
+        wrapper: Wrapper,
+    },
     /// Opens RuneLite's own launch options for this account.
     ConfigureRuneLite {
         sub: String,
     },
     UpdateRs3,
+    UpdateOldSchool,
     SetRuneLiteHome {
         sub: String,
         path: PathBuf,
@@ -80,6 +87,7 @@ pub enum Event {
         /// The version of Lodestone's own copy, where it keeps one.
         runelite_version: Option<String>,
         rs3_version: Option<String>,
+        old_school_version: Option<String>,
     },
     Busy(String),
     Progress(f32),
@@ -103,10 +111,12 @@ pub struct Deps {
     pub api: Box<dyn AuthApi>,
     pub jwks: Box<dyn JwksSource + Send>,
     pub rs3: Box<dyn Rs3Installer>,
+    /// Where Jagex has a client for Old School.
+    pub old_school: Option<Box<dyn Rs3Installer>>,
     pub launcher: Box<dyn Launcher>,
     pub helper: HelperFn,
     pub settings_path: PathBuf,
-    /// Holds the RS3 install.
+    /// Holds the RS3 install, and a folder with the Old School one.
     pub rs3_dir: PathBuf,
     /// The user's home folder, where new accounts' RuneLite homes are chosen.
     pub home: PathBuf,
@@ -273,21 +283,23 @@ fn runelite_message(e: &RuneLiteError) -> String {
     }
 }
 
-fn rs3_message(e: &Rs3Error) -> String {
+fn install_message(game: &str, e: &Rs3Error) -> String {
     match e {
-        Rs3Error::Verify(_) => format!("Refusing to install RS3: {e}"),
+        Rs3Error::Verify(_) => format!("Refusing to install {game}: {e}"),
         Rs3Error::Http(_) => {
-            "Couldn't download RS3 — check your connection or try again later".into()
+            format!("Couldn't download {game} — check your connection or try again later")
         }
         Rs3Error::Io(_) => {
-            "Couldn't download or install RS3 — check your connection and free disk space".into()
+            format!(
+                "Couldn't download or install {game} — check your connection and free disk space"
+            )
         }
-        _ => format!("RS3 update failed: {e}"),
+        _ => format!("{game} update failed: {e}"),
     }
 }
 
-/// A short, user-facing class for why an RS3 update did not happen.
-fn rs3_reason(e: &Rs3Error) -> &'static str {
+/// A short, user-facing class for why an update did not happen.
+fn install_reason(e: &Rs3Error) -> &'static str {
     match e {
         Rs3Error::Http(_) => "network problem",
         Rs3Error::Malformed(_)
@@ -302,7 +314,37 @@ fn rs3_reason(e: &Rs3Error) -> &'static str {
 
 enum Game {
     RuneLite { jar: Option<PathBuf> },
+    Official(Official),
+}
+
+/// The clients that Jagex makes.
+#[derive(Clone, Copy)]
+enum Official {
     Rs3,
+    OldSchool,
+}
+
+impl Official {
+    fn name(self) -> &'static str {
+        match self {
+            Official::Rs3 => "RS3",
+            Official::OldSchool => "Old School",
+        }
+    }
+
+    fn program(self) -> Program {
+        match self {
+            Official::Rs3 => Program {
+                entry: RS3_ENTRY,
+                download_size: RS3_DOWNLOAD_SIZE,
+            },
+            // Without a client there is no installer either.
+            Official::OldSchool => platform::OLD_SCHOOL.unwrap_or(Program {
+                entry: "osclient",
+                download_size: "",
+            }),
+        }
+    }
 }
 
 impl Worker {
@@ -354,6 +396,7 @@ impl Worker {
                 .launcher
                 .find_runelite(settings.runelite_app.as_deref()),
             rs3_version: settings.rs3_installed_version.clone(),
+            old_school_version: settings.old_school_installed_version.clone(),
         });
     }
 
@@ -380,9 +423,18 @@ impl Worker {
                 sub,
                 character_id,
                 wrapper,
-            } => self.launch(&sub, &character_id, Game::Rs3, &wrapper),
+            } => self.launch(&sub, &character_id, Game::Official(Official::Rs3), &wrapper),
+            Command::LaunchOldSchool {
+                sub,
+                character_id,
+                wrapper,
+            } => {
+                let game = Game::Official(Official::OldSchool);
+                self.launch(&sub, &character_id, game, &wrapper)
+            }
             Command::ConfigureRuneLite { sub } => self.configure_runelite(&sub),
-            Command::UpdateRs3 => self.update_rs3(false).map(drop),
+            Command::UpdateRs3 => self.update(Official::Rs3, false).map(drop),
+            Command::UpdateOldSchool => self.update(Official::OldSchool, false).map(drop),
             Command::SetRuneLiteHome { sub, path } => self.set_runelite_home(&sub, path),
             Command::SetRuneLiteApp { path } => self.set_runelite_app(path),
         };
@@ -587,14 +639,16 @@ impl Worker {
                 }
                 result
             }
-            Game::Rs3 => {
-                if let Some(text) = self.update_rs3(true)? {
+            Game::Official(which) => {
+                if let Some(text) = self.update(*which, true)? {
                     note.replace(Some(text));
                 }
-                self.emit(Event::Busy(format!("Starting RS3 as {name}…")));
-                self.deps
-                    .launcher
-                    .rs3(&self.deps.rs3_dir.join(RS3_ENTRY), &id, wrapper)
+                self.emit(Event::Busy(format!("Starting {} as {name}…", which.name())));
+                let app = self.install_dir(*which).join(which.program().entry);
+                match which {
+                    Official::Rs3 => self.deps.launcher.rs3(&app, &id, wrapper),
+                    Official::OldSchool => self.deps.launcher.old_school(&app, &id, wrapper),
+                }
             }
         };
         let running = launched.map_err(|e| match (&e, wrapper.program()) {
@@ -604,10 +658,11 @@ impl Worker {
             _ => Shown(launch_message(&e)),
         })?;
         let client = match game {
-            Game::RuneLite { .. } => "RuneLite",
-            Game::Rs3 => "RuneScape",
+            Game::RuneLite { .. } => Client::RuneLite,
+            Game::Official(Official::Rs3) => Client::RuneScape,
+            Game::Official(Official::OldSchool) => Client::OldSchool,
         };
-        self.watch(running, &character, client);
+        self.watch(running, &character, client.name());
         // Repeated here, or it would be gone before anyone could read it.
         let note = note
             .into_inner()
@@ -616,52 +671,83 @@ impl Worker {
         Ok(())
     }
 
-    /// Installs or updates RS3 if needed and records what is installed.
+    fn install_dir(&self, which: Official) -> PathBuf {
+        match which {
+            Official::Rs3 => self.deps.rs3_dir.clone(),
+            Official::OldSchool => self.deps.rs3_dir.join("oldschool"),
+        }
+    }
+
+    /// Installs or updates one of Jagex's clients if needed and records what is installed.
     ///
     /// With `use_installed_on_failure` (launching), any update failure is not
     /// fatal when a copy is already installed: the launch goes on with it, and
-    /// `launch_rs3` verifies it before starting. That includes a downloaded
+    /// the launcher verifies it before starting. That includes a downloaded
     /// candidate failing verification, since a refused candidate is never
     /// installed. Only a missing installed copy makes the failure an error.
     /// Returns what the user should know about such a failure.
-    fn update_rs3(&self, use_installed_on_failure: bool) -> Result<Option<String>, Shown> {
+    fn update(
+        &self,
+        which: Official,
+        use_installed_on_failure: bool,
+    ) -> Result<Option<String>, Shown> {
+        let (name, program, dir) = (which.name(), which.program(), self.install_dir(which));
+        let installer = match which {
+            Official::Rs3 => self.deps.rs3.as_ref(),
+            Official::OldSchool => self.deps.old_school.as_deref().ok_or_else(|| {
+                Shown("Jagex has no Old School client for this system — use RuneLite".into())
+            })?,
+        };
         let mut settings = self.load()?;
-        let installed = self.deps.rs3_dir.join(RS3_ENTRY);
+        let installed = dir.join(program.entry);
         let first_time = !installed.exists();
         self.emit(Event::Busy(if first_time {
-            format!("Downloading RS3 (first time, {RS3_DOWNLOAD_SIZE})…")
+            format!(
+                "Downloading {name} (first time, {})…",
+                program.download_size
+            )
         } else {
-            "Checking for RS3 updates…".into()
+            format!("Checking for {name} updates…")
         }));
         let events = self.events.clone();
         let progress = move |p: f32| {
             events.send(Event::Progress(p));
         };
-        let result = self.deps.rs3.ensure(
-            &self.deps.rs3_dir,
-            settings.rs3_installed_id.as_deref(),
-            &progress,
-        );
+        let known = match which {
+            Official::Rs3 => &settings.rs3_installed_id,
+            Official::OldSchool => &settings.old_school_installed_id,
+        };
+        let result = installer.ensure(&dir, known.as_deref(), &progress);
         let outcome = match result {
             Ok(outcome) => outcome,
             Err(e) if use_installed_on_failure && installed.exists() => {
                 let note = format!(
-                    "Couldn't update RS3 ({}); using the installed version",
-                    rs3_reason(&e)
+                    "Couldn't update {name} ({}); using the installed version",
+                    install_reason(&e)
                 );
                 self.emit(Event::Info(note.clone()));
                 return Ok(Some(note));
             }
-            Err(e) => return Err(Shown(rs3_message(&e))),
+            Err(e) => return Err(Shown(install_message(name, &e))),
         };
         if let InstallOutcome::Installed { id, version } = &outcome {
-            settings.rs3_installed_id = Some(id.clone());
-            settings.rs3_installed_version = Some(version.clone());
+            let (known, shown) = match which {
+                Official::Rs3 => (
+                    &mut settings.rs3_installed_id,
+                    &mut settings.rs3_installed_version,
+                ),
+                Official::OldSchool => (
+                    &mut settings.old_school_installed_id,
+                    &mut settings.old_school_installed_version,
+                ),
+            };
+            *known = Some(id.clone());
+            *shown = Some(version.clone());
             self.save(&settings)?;
             self.publish(&settings);
-            self.emit(Event::Info(format!("RS3 updated to {version}")));
+            self.emit(Event::Info(format!("{name} updated to {version}")));
         } else {
-            self.emit(Event::Info("RS3 is up to date".into()));
+            self.emit(Event::Info(format!("{name} is up to date")));
         }
         Ok(None)
     }
@@ -717,7 +803,7 @@ mod tests {
         CONSENT_CLIENT_ID, LAUNCHER_CLIENT_ID, LAUNCHER_REDIRECT, PROFILES_DIR,
     };
     use crate::auth::test_support::{FakeApi, StaticJwks, sign};
-    use crate::clients::rs3::install::{Fetch, FetchInstaller, Layout};
+    use crate::clients::rs3::install::{Fetch, FetchInstaller, Layout, Part};
     use crate::secret::Secret;
     use crate::store::{AccountSecrets, MemoryStore};
     use crate::verify::VerifyError;
@@ -857,6 +943,17 @@ mod tests {
             self.extras.lock().unwrap().push((program, None));
             self.record("rs3", id)
         }
+        fn old_school(
+            &self,
+            app: &Path,
+            id: &LaunchIdentity,
+            wrapper: &Wrapper,
+        ) -> Result<Running, LaunchError> {
+            assert!(app.parent().unwrap().ends_with("rs3/oldschool"));
+            let program = wrapper.program().map(str::to_owned);
+            self.extras.lock().unwrap().push((program, None));
+            self.record("old school", id)
+        }
         /// Pretends an explicit choice is valid and nothing is auto-detected.
         fn find_runelite(&self, app: Option<&Path>) -> Option<PathBuf> {
             app.map(Path::to_path_buf)
@@ -922,6 +1019,7 @@ mod tests {
         store: Box<dyn SecretStore>,
         launcher: FakeLauncher,
         rs3: Box<dyn Rs3Installer>,
+        old_school: Option<Box<dyn Rs3Installer>>,
         helper: HelperFn,
         accounts: Vec<AccountEntry>,
         /// RuneLite profile folders (each with a `.runelite`) to create under
@@ -940,11 +1038,14 @@ mod tests {
                 rs3: Box::new(FetchInstaller {
                     fetch: FailFetch,
                     layout: Layout {
-                        entry: RS3_ENTRY,
+                        parts: &[Part {
+                            name: RS3_ENTRY,
+                            verify: |_| Ok(()),
+                        }],
                         manifest_url: "https://example.com/list.json",
-                        verify: |_| Ok(()),
                     },
                 }),
+                old_school: None,
                 helper: Box::new(|req| captured(req, "u1")),
                 accounts: vec![],
                 profiles: vec![],
@@ -1000,6 +1101,7 @@ mod tests {
                     api: Box::new(SharedApi(api.clone())),
                     jwks: Box::new(StaticJwks::fixture()),
                     rs3: self.rs3,
+                    old_school: self.old_school,
                     launcher: Box::new(self.launcher),
                     helper: self.helper,
                     settings_path: settings_path.clone(),
@@ -1065,6 +1167,7 @@ mod tests {
                 api: Box::new(s.api),
                 jwks: Box::new(StaticJwks::fixture()),
                 rs3: s.rs3,
+                old_school: None,
                 launcher: Box::new(s.launcher),
                 helper: s.helper,
                 settings_path: path,
@@ -1422,7 +1525,7 @@ mod tests {
                 .contains("install it in Applications or choose it in Settings")
         );
         assert!(
-            rs3_message(&Rs3Error::Io(std::io::Error::other("x")))
+            install_message("RS3", &Rs3Error::Io(std::io::Error::other("x")))
                 == "Couldn't download or install RS3 — check your connection and free disk space"
         );
     }
@@ -1571,6 +1674,34 @@ mod tests {
     }
 
     #[test]
+    fn the_official_old_school_client_installs_and_starts() {
+        let launch = || Command::LaunchOldSchool {
+            sub: "u1".into(),
+            character_id: "a1".into(),
+            wrapper: Wrapper::default(),
+        };
+        let mut s = Setup::new().with_account("session-1");
+        s.old_school = Some(Box::new(InstallsVersion));
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let events = h.run(launch());
+        assert!(errors(&events).is_empty(), "{events:?}");
+        assert!(events.contains(&Event::Info("Old School updated to 9.9".into())));
+        let started =
+            |e: &Event| matches!(e, Event::GameStarted { client, .. } if *client == "Old School");
+        assert!(events.iter().any(started), "{events:?}");
+        assert_eq!(launcher.launched.lock().unwrap()[0].0, "old school");
+        // RS3 has its own version.
+        let settings = h.settings();
+        assert_eq!(settings.old_school_installed_id.as_deref(), Some("ab12"));
+        assert_eq!(settings.rs3_installed_id, None);
+
+        // A system without that client.
+        let events = Setup::new().with_account("session-1").start().run(launch());
+        assert!(errors(&events)[0].contains("no Old School client"));
+    }
+
+    #[test]
     fn a_wrapper_that_cannot_start_is_named() {
         for (wrapper, wanted) in [
             ("runn %command%", "Couldn’t start “runn” — check the launch"),
@@ -1714,6 +1845,7 @@ mod tests {
             runelite_found: None,
             runelite_version: None,
             rs3_version: Some("9.9".into()),
+            old_school_version: None,
         }));
         assert!(events.contains(&Event::Info("RS3 updated to 9.9".into())));
         let settings = h.settings();

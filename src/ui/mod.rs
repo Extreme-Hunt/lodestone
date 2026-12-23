@@ -48,6 +48,7 @@ fn real_deps() -> Deps {
         api: Box::new(HttpAuthApi::new(crate::http::agent(), Endpoints::jagex())),
         jwks: Box::new(HttpJwks::new()),
         rs3: platform::rs3_installer(),
+        old_school: platform::old_school_installer(),
         launcher: platform::system_launcher(),
         helper: Box::new(move |req| match &exe {
             Ok(exe) => {

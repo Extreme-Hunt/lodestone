@@ -6,7 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::consts::{RS3_BUNDLE_ID, RS3_TEAM_ID, RUNELITE_BUNDLE_ID, RUNELITE_TEAM_ID};
+use super::consts::{
+    JAGEX_TEAM_ID, OLD_SCHOOL_BUNDLE_ID, RS3_BUNDLE_ID, RUNELITE_BUNDLE_ID, RUNELITE_TEAM_ID,
+};
 use crate::verify::VerifyError;
 use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFRelease, CFType, CFTypeRef, TCFType};
@@ -222,7 +224,16 @@ pub fn verify_runelite(app: &Path) -> Result<(), VerifyError> {
 pub fn verify_rs3(app: &Path) -> Result<(), VerifyError> {
     verify(
         app,
-        &requirement(RS3_BUNDLE_ID, RS3_TEAM_ID),
+        &requirement(RS3_BUNDLE_ID, JAGEX_TEAM_ID),
+        full_check(),
+        |_, _| false,
+    )
+}
+
+pub fn verify_old_school(app: &Path) -> Result<(), VerifyError> {
+    verify(
+        app,
+        &requirement(OLD_SCHOOL_BUNDLE_ID, JAGEX_TEAM_ID),
         full_check(),
         |_, _| false,
     )
@@ -441,7 +452,7 @@ mod tests {
             r#"identifier "net.runelite.launcher" and anchor apple generic and certificate leaf[subject.OU] = "3LYSNN53H8""#
         );
         assert_eq!(
-            requirement(RS3_BUNDLE_ID, RS3_TEAM_ID),
+            requirement(RS3_BUNDLE_ID, JAGEX_TEAM_ID),
             r#"identifier "com.jagex.RuneScape" and anchor apple generic and certificate leaf[subject.OU] = "UG2BR73SV5""#
         );
     }

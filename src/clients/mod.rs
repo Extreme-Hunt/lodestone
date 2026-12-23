@@ -10,6 +10,8 @@ pub mod wrapper;
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use launch::{LaunchError, LaunchIdentity, Running};
 use rs3::Rs3Error;
 use rs3::install::InstallOutcome;
@@ -21,6 +23,40 @@ pub enum Step {
     Downloading { bytes: u64 },
     Progress(f32),
     Note(String),
+}
+
+/// What can be started from Lodestone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Client {
+    // 0.2.3 named it after its game.
+    #[serde(rename = "runelite", alias = "old_school")]
+    RuneLite,
+    /// Jagex's own client for Old School.
+    #[serde(rename = "official_old_school")]
+    OldSchool,
+    RuneScape,
+}
+
+impl Client {
+    pub const ALL: [Client; 3] = [Client::RuneLite, Client::OldSchool, Client::RuneScape];
+
+    /// For buttons and the list of running games.
+    pub fn name(self) -> &'static str {
+        match self {
+            Client::RuneLite => "RuneLite",
+            Client::OldSchool => "Old School",
+            Client::RuneScape => "RuneScape",
+        }
+    }
+}
+
+/// A client that Jagex offers for download.
+#[derive(Debug, Clone, Copy)]
+pub struct Program {
+    /// The app folder or file to start.
+    pub entry: &'static str,
+    pub download_size: &'static str,
 }
 
 /// Which RuneLite to start, and how.
@@ -58,6 +94,13 @@ pub trait Launcher: Send {
         id: &LaunchIdentity,
         wrapper: &Wrapper,
     ) -> Result<Running, LaunchError>;
+    /// Jagex's own client for Old School.
+    fn old_school(
+        &self,
+        app: &Path,
+        id: &LaunchIdentity,
+        wrapper: &Wrapper,
+    ) -> Result<Running, LaunchError>;
     /// Where `runelite` would launch from, for display in Settings.
     fn find_runelite(&self, app_override: Option<&Path>) -> Option<PathBuf>;
     /// The version of Lodestone's own copy, if there is one.
@@ -66,7 +109,7 @@ pub trait Launcher: Send {
     }
 }
 
-/// Installs or updates RS3.
+/// Installs or updates one of Jagex's own clients.
 pub trait Rs3Installer: Send {
     fn ensure(
         &self,

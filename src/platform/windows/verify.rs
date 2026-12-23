@@ -26,15 +26,25 @@ use super::wide;
 use crate::verify::VerifyError;
 
 const JAGEX: &str = "Jagex Limited";
+const DISCORD: &str = "Discord Inc.";
 
-pub fn verify_rs3(exe: &Path) -> Result<(), VerifyError> {
-    open_checked(exe, JAGEX).map(drop)
+pub fn verify_jagex(exe: &Path) -> Result<(), VerifyError> {
+    open_jagex(exe).map(drop)
+}
+
+pub fn verify_discord(dll: &Path) -> Result<(), VerifyError> {
+    open_discord(dll).map(drop)
 }
 
 /// Checks `exe` and returns it held open: while the handle lives, nobody can
 /// change, replace or delete the file, so what was checked is what starts.
-pub fn open_rs3(exe: &Path) -> Result<File, VerifyError> {
+pub fn open_jagex(exe: &Path) -> Result<File, VerifyError> {
     open_checked(exe, JAGEX)
+}
+
+/// The same for the library by Discord that comes with Old School.
+pub fn open_discord(dll: &Path) -> Result<File, VerifyError> {
+    open_checked(dll, DISCORD)
 }
 
 fn bad(exe: &Path, detail: impl Into<String>) -> VerifyError {
@@ -166,7 +176,7 @@ mod tests {
             let d = detail(open_checked(&explorer(), other));
             assert!(d.starts_with("not signed by"), "{d}");
         }
-        assert!(verify_rs3(&explorer()).is_err());
+        assert!(verify_jagex(&explorer()).is_err());
     }
 
     #[test]
@@ -187,11 +197,11 @@ mod tests {
     fn unsigned_and_missing_files_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("RuneScape.exe");
-        assert!(verify_rs3(&exe).is_err());
+        assert!(verify_jagex(&exe).is_err());
         std::fs::write(&exe, b"MZ not a program").unwrap();
-        assert!(verify_rs3(&exe).is_err());
+        assert!(verify_jagex(&exe).is_err());
         // This test program itself is a real, unsigned one.
-        assert!(verify_rs3(&std::env::current_exe().unwrap()).is_err());
+        assert!(verify_jagex(&std::env::current_exe().unwrap()).is_err());
     }
 
     #[test]

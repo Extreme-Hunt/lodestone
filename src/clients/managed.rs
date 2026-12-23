@@ -11,21 +11,24 @@ use super::wrapper::Wrapper;
 use super::{Launcher, RuneLite, Step};
 use crate::platform;
 
-pub type StartRs3 = fn(&Path, &LaunchIdentity, &Wrapper) -> Result<Running, LaunchError>;
+/// Starts one of Jagex's own clients.
+pub type Start = fn(&Path, &LaunchIdentity, &Wrapper) -> Result<Running, LaunchError>;
 
 pub struct ManagedLauncher {
     dir: PathBuf,
     web: Box<dyn Web>,
-    start_rs3: StartRs3,
+    start_rs3: Start,
+    start_old_school: Start,
 }
 
 impl ManagedLauncher {
     /// `dir` is where RuneLite and its Java go.
-    pub fn new(dir: PathBuf, start_rs3: StartRs3) -> Self {
+    pub fn new(dir: PathBuf, start_rs3: Start, start_old_school: Start) -> Self {
         Self {
             dir,
             web: Box::new(HttpWeb::new()),
             start_rs3,
+            start_old_school,
         }
     }
 
@@ -90,6 +93,15 @@ impl Launcher for ManagedLauncher {
         (self.start_rs3)(app, id, wrapper)
     }
 
+    fn old_school(
+        &self,
+        app: &Path,
+        id: &LaunchIdentity,
+        wrapper: &Wrapper,
+    ) -> Result<Running, LaunchError> {
+        (self.start_old_school)(app, id, wrapper)
+    }
+
     fn find_runelite(&self, _app_override: Option<&Path>) -> Option<PathBuf> {
         None
     }
@@ -112,6 +124,7 @@ mod tests {
             dir: dir.path().join("runelite"),
             web: Box::new(published()),
             start_rs3: |_, _, _| unreachable!(),
+            start_old_school: |_, _, _| unreachable!(),
         };
         let home = dir.path().join("new home");
         let cmd = launcher.prepare(None, &home, Some(&id()), &|_| {}).unwrap();

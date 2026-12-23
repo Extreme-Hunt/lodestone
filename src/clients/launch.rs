@@ -56,6 +56,12 @@ pub enum LaunchError {
     RuneLite(#[from] RuneLiteError),
     #[error("RuneScape is not installed")]
     Rs3NotInstalled,
+    #[error("The official Old School client is not installed")]
+    OldSchoolNotInstalled,
+    #[error(
+        "The official client is made for Intel Macs and needs Apple’s Rosetta. Install that with this command in Terminal: softwareupdate --install-rosetta"
+    )]
+    NeedsRosetta,
     #[error("verification failed: {0}")]
     Verify(#[from] VerifyError),
     #[error("could not start the game: {0}")]

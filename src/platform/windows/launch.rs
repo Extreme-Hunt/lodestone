@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::verify::open_rs3;
+use super::DISCORD_LIBRARY;
+use super::verify::{open_discord, open_jagex};
 use crate::auth::consts::RS3_CONFIG_URI;
 use crate::clients::launch::{LaunchError, LaunchIdentity, Running, base_command, spawn_detached};
 use crate::clients::wrapper::Wrapper;
@@ -24,8 +25,32 @@ pub fn start_rs3(
     if !exe.is_file() {
         return Err(LaunchError::Rs3NotInstalled);
     }
-    let _held = open_rs3(exe)?;
+    let _held = open_jagex(exe)?;
     spawn_detached(wrapper.around(rs3_command(exe, id)))
+}
+
+/// It knows where its game is, so it gets nothing but the login.
+fn old_school_command(exe: &Path, id: &LaunchIdentity) -> Command {
+    let mut cmd = base_command(exe, id);
+    if let Some(dir) = exe.parent() {
+        cmd.current_dir(dir);
+    }
+    cmd
+}
+
+pub fn start_old_school(
+    exe: &Path,
+    id: &LaunchIdentity,
+    wrapper: &Wrapper,
+) -> Result<Running, LaunchError> {
+    if !exe.is_file() {
+        return Err(LaunchError::OldSchoolNotInstalled);
+    }
+    let _held = (
+        open_jagex(exe)?,
+        open_discord(&exe.with_file_name(DISCORD_LIBRARY))?,
+    );
+    spawn_detached(wrapper.around(old_school_command(exe, id)))
 }
 
 #[cfg(test)]
@@ -46,6 +71,11 @@ mod tests {
         );
         assert_eq!(cmd.get_current_dir(), Some(Path::new("C:\\g")));
         assert_eq!(env_of(&cmd, "JX_SESSION_ID"), Some(Some("sess-123".into())));
+
+        let cmd = old_school_command(Path::new("C:\\g\\osclient.exe"), &id());
+        assert_eq!(cmd.get_args().count(), 0);
+        assert_eq!(cmd.get_current_dir(), Some(Path::new("C:\\g")));
+        assert_eq!(env_of(&cmd, "JX_SESSION_ID"), Some(Some("sess-123".into())));
     }
 
     #[test]
@@ -60,6 +90,14 @@ mod tests {
         assert!(matches!(
             start_rs3(&exe, &id(), &Wrapper::default()),
             Err(LaunchError::Verify(_))
+        ));
+        assert!(matches!(
+            start_old_school(&exe, &id(), &Wrapper::default()),
+            Err(LaunchError::Verify(_))
+        ));
+        assert!(matches!(
+            start_old_school(&dir.path().join("none.exe"), &id(), &Wrapper::default()),
+            Err(LaunchError::OldSchoolNotInstalled)
         ));
     }
 }

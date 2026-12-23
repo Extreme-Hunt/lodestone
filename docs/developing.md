@@ -92,7 +92,7 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | Allow a new RuneLite JVM option (macOS) | `vmarg_allowed` in `src/platform/macos/verify.rs` (read what the option does first) |
 | Jagex endpoints and client ids | `src/auth/consts.rs` |
 | RuneLite and Java downloads (Windows, Linux) | `src/clients/runelite/` |
-| RS3 download (Windows, macOS) | `src/clients/rs3/` |
+| Download of Jagex's own clients: RS3 and Old School (Windows, macOS) | `src/clients/rs3/` |
 | RS3 download and Jagex's key (Linux) | `src/platform/linux/rs3.rs`, `appimage.rs` |
 | What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |
 | Allow another host in the sign-in window (the error names it) | `LOGIN_ALLOWED_HOSTS` in `src/auth/consts.rs`. First check what the named host is: the first blocked host may be an unrelated frame, not the cause. Only add hosts the Jagex sign-in genuinely needs |

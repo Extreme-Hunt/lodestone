@@ -11,8 +11,9 @@ use std::path::PathBuf;
 
 use super::unix::open_with;
 pub use super::unix::{Family, create_file, create_private_dir, detach};
+use crate::clients::launch::LaunchError;
 use crate::clients::managed::ManagedLauncher;
-use crate::clients::{Launcher, Rs3Installer};
+use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::store::SecretStore;
 
 pub const STORE_MESSAGE: &str = "Your password store couldn't read or save this login — unlock it (GNOME Keyring or KDE Wallet) and try again";
@@ -20,6 +21,8 @@ pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try
 pub const CHOOSES_RUNELITE: bool = false;
 pub const RS3_ENTRY: &str = "RuneScape.AppImage";
 pub const RS3_DOWNLOAD_SIZE: &str = "~8 MB";
+/// Jagex has no client for it on Linux.
+pub const OLD_SCHOOL: Option<Program> = None;
 
 #[cfg(test)]
 pub const INJECTION_EXAMPLES: [&str; 3] = ["LD_PRELOAD", "LD_AUDIT", "TARGET_APPIMAGE"];
@@ -64,11 +67,16 @@ pub fn system_launcher() -> Box<dyn Launcher> {
     Box::new(ManagedLauncher::new(
         data_dir().join("runelite"),
         rs3::start,
+        |_, _, _| Err(LaunchError::OldSchoolNotInstalled),
     ))
 }
 
 pub fn rs3_installer() -> Box<dyn Rs3Installer> {
     Box::new(rs3::AppImageInstaller::new())
+}
+
+pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
+    None
 }
 
 /// Java reads its options and file names in the locale's encoding.

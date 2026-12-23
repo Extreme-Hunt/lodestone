@@ -20,6 +20,8 @@ pub struct Settings {
     pub runelite_app: Option<PathBuf>,
     pub rs3_installed_id: Option<String>,
     pub rs3_installed_version: Option<String>,
+    pub old_school_installed_id: Option<String>,
+    pub old_school_installed_version: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

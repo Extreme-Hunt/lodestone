@@ -1,7 +1,7 @@
 # Lodestone
 
 A launcher for RuneScape and Old School RuneScape with several Jagex accounts. Sign in once per
-account, then start any of your characters with one click, on Windows and Linux.
+account, then start any of your characters with one click, on Windows, Linux and Mac.
 
 ![Lodestone's window: the news of Old School RuneScape, and next to it the Play button with a menu of the characters of three accounts](docs/full-view.png)
 
@@ -19,42 +19,62 @@ a window that Lodestone opens, and Jagex sees it as a sign-in by its own launche
 
 ## Install
 
+Download Lodestone from the [latest release](https://github.com/Extreme-Hunt/lodestone/releases/latest), and from
+nowhere else:
+
+| Your computer | File |
+|---|---|
+| Windows 10 or 11, 64-bit | `lodestone-<version>-windows-x64.msi` |
+| Ubuntu 22.04, Debian 12, or newer | `lodestone-<version>-linux-amd64.deb` |
+| Fedora, Arch and other Linux, x86-64 | `lodestone-<version>-linux-x86_64.tar.gz` |
+| Mac with Apple Silicon, macOS 15 or newer | `lodestone-<version>-macos-arm64.dmg` |
+
+To make sure that a file is the real one, compare its SHA-256 with the one on the release page. To update, install
+a newer version the same way.
+
+**The Linux and Mac versions** pass their automatic tests, but nobody has tried them with a real account yet. Please
+report [how it goes](https://github.com/Extreme-Hunt/lodestone/issues).
+
 ### Windows
 
-You need 64-bit Windows 10 or 11.
-
-1. Download `lodestone-<version>-windows-x64.msi` from the
-   [latest release](https://github.com/Extreme-Hunt/lodestone/releases/latest), and from nowhere else.
-2. Open it and press Install. It doesn't need an administrator.
-
-Windows may warn about an unknown publisher, because the file isn't signed: choose "More info", then "Run
-anyway". To make sure that the file is the real one, compare what `Get-FileHash <file>` says in PowerShell with
-the SHA-256 on the release page.
-
-To update, install a newer version. To remove Lodestone, go to Settings, Apps.
+Open the file and press Install. It doesn't need an administrator. Windows may warn about an unknown publisher,
+because the file isn't signed: choose "More info", then "Run anyway". To remove Lodestone, go to Settings, Apps.
 
 Signing in uses Microsoft's WebView2 Runtime, which most computers have. If the sign-in window doesn't open,
 [install it](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ### Linux
 
-The Linux version passes its automatic tests, but nobody has tried it with a real account yet. Please report
-[how it goes](https://github.com/Extreme-Hunt/lodestone/issues).
+On **Ubuntu and Debian**, install the `.deb` from the folder with the download. `sudo apt remove lodestone` removes it.
 
-There is no ready-made package yet. You need x86-64, X11 or Wayland, a password store such as GNOME Keyring or
-KDE Wallet, [Rust](https://rustup.rs), and the development packages of WebKitGTK 4.1 and GTK 3 (Ubuntu 22.04
-or newer has them). Download the source and run this in its folder; it tells you what is missing:
+    sudo apt install ./lodestone-*-linux-amd64.deb
 
-    scripts/install-linux.sh
+On **other systems**, first install the libraries it needs:
 
-RuneScape 3 also needs the ALSA library (`libasound2`), which most desktops have.
+    sudo dnf install webkit2gtk4.1 gtk3 libxkbcommon-x11       # Fedora
+    sudo pacman -S webkit2gtk-4.1 gtk3 libxkbcommon-x11        # Arch
 
-This installs to `~/.local/bin` with a menu entry. Run it again to update; add `--uninstall` to remove it.
+Then unpack the `.tar.gz` and run the script in it. It installs to `~/.local/bin` with a menu entry, without root.
+`./install.sh --uninstall` removes it.
 
-### macOS
+    tar -xzf lodestone-*-linux-x86_64.tar.gz
+    cd lodestone-*-linux-x86_64
+    ./install.sh
 
-Only for people who build it themselves, and not tried on a real Mac since Windows and Linux support was
-added. See [Building on macOS](docs/developing.md#macos).
+Lodestone needs a password store, such as GNOME Keyring or KDE Wallet, which most desktops have. RuneScape 3 also
+needs the ALSA library (`libasound2` or `alsa-lib`).
+
+### Mac
+
+1. Open the `.dmg` and drag Lodestone to Applications.
+2. Open it. macOS says that it can't check Lodestone, because it isn't signed through Apple.
+3. Go to System Settings, Privacy & Security, scroll down and press "Open Anyway". This is needed again after an
+   update.
+
+After an update, macOS also asks once per account whether Lodestone may use its saved login: choose "Always Allow".
+Install [RuneLite](https://runelite.net) yourself; Lodestone finds it in Applications.
+
+To build it yourself instead, see [Developing Lodestone](docs/developing.md#building).
 
 ## First start
 

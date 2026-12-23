@@ -67,7 +67,7 @@ The new identity has a different certificate, so macOS asks once per saved
 account for access to Lodestone's keychain item on the next launch (or re-add
 the accounts).
 
-Needs Apple Silicon and macOS 27.
+Needs Apple Silicon and macOS 15 or newer.
 
 ## Testing and changing
 
@@ -97,6 +97,7 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |
 | Allow another host in the sign-in window (the error names it) | `LOGIN_ALLOWED_HOSTS` in `src/auth/consts.rs`. First check what the named host is: the first blocked host may be an unrelated frame, not the cause. Only add hosts the Jagex sign-in genuinely needs |
 | Windows installer | `packaging/windows/lodestone.wxs` |
+| Linux and macOS downloads | `packaging/linux/package.sh`, `packaging/macos/package.sh`, each with a `test-package.sh` |
 | Window look | `src/ui/theme.rs`, and one file per part of the window in `src/ui/` |
 | Addresses of news, notices and links | `src/feeds/mod.rs` |
 
@@ -106,9 +107,11 @@ By hand: [smoke-test.md](smoke-test.md).
 
 1. Raise `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and get that into `main`.
 2. `git push origin main:release`
-3. GitHub runs the checks, builds and tries out the Windows installer, and makes a draft under
+3. GitHub runs the checks, builds and tries out the downloads for every system, and makes a draft under
    [Releases](https://github.com/Extreme-Hunt/lodestone/releases) (`.github/workflows/release.yml`).
-4. Install the file from the draft and try it, write what is new, and publish it.
+4. Install a file from the draft and try it, write what is new, and publish it.
+
+To try that without a draft: `gh workflow run release.yml --ref <branch>`.
 
 ### Making the Windows installer yourself
 

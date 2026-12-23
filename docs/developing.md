@@ -84,8 +84,7 @@ The pictures in the README, with made-up accounts and news:
     cargo test --lib pictures_for_the_readme -- --ignored
 
 On Windows add `+stable-x86_64-pc-windows-gnu` after `cargo` if that isn't your
-default toolchain. `scripts/ci/github-actions.yml` runs the checks on all three
-systems once it is copied to `.github/workflows/ci.yml`.
+default toolchain. GitHub runs the checks for every change (`.github/workflows/ci.yml`).
 
 | To change | Edit |
 |-----------|------|
@@ -103,9 +102,15 @@ systems once it is copied to `.github/workflows/ci.yml`.
 
 By hand: [smoke-test.md](smoke-test.md).
 
-### Making the Windows installer
+### Publishing a version
 
-Raise `version` in `Cargo.toml`, then:
+1. Raise `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and get that into `main`.
+2. `git push origin main:release`
+3. GitHub runs the checks, builds and tries out the Windows installer, and makes a draft under
+   [Releases](https://github.com/Extreme-Hunt/lodestone/releases) (`.github/workflows/release.yml`).
+4. Install the file from the draft and try it, write what is new, and publish it.
+
+### Making the Windows installer yourself
 
     powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1
     powershell -ExecutionPolicy Bypass -File packaging\windows\test-installer.ps1

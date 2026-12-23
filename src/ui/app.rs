@@ -3,7 +3,7 @@
 //! and starts games, the loader fetches news and pictures.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -17,12 +17,14 @@ use url::Url;
 
 use super::{theme, widgets};
 use crate::auth::api::Character;
+use crate::clients::wrapper::{Wrapper, WrapperError};
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Got, Loader, Want};
 use crate::feeds::news::Post;
 use crate::feeds::notice::{Notice, Restart};
 use crate::feeds::servers::Servers;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
+use crate::platform;
 use crate::preferences::{Background, Chosen, Preferences};
 use crate::settings::AccountEntry;
 
@@ -94,11 +96,18 @@ pub(super) enum Dialog {
     Account { sub: String, removing: bool },
 }
 
+/// A launch command that isn't saved.
+pub(super) struct Draft {
+    pub text: String,
+    pub error: Option<WrapperError>,
+}
+
 /// What to choose in the system's file dialog.
 #[derive(Clone)]
 pub(super) enum Pick {
     Home(AccountEntry),
     RuneLiteApp,
+    RuneLiteJar,
     Wall,
 }
 
@@ -183,6 +192,8 @@ pub struct LodestoneApp {
     pub(super) previews: BTreeMap<Background, Picture>,
 
     pub(super) dialog: Option<Dialog>,
+    /// Launch commands that are being written, or can't be used as they are.
+    pub(super) drafts: BTreeMap<Game, Draft>,
     /// What gets the keyboard back when the dialog closes, if it came from there.
     opened_from: Option<Id>,
     /// The keyboard goes to a dialog that just opened.
@@ -232,6 +243,7 @@ impl LodestoneApp {
             copying_wall: false,
             previews: BTreeMap::new(),
             dialog: None,
+            drafts: BTreeMap::new(),
             opened_from: None,
             focus_dialog: false,
             pick: None,
@@ -722,14 +734,67 @@ impl LodestoneApp {
             return;
         };
         let (sub, character_id) = (start.sub.clone(), start.character_id.clone());
-        self.task = Some(Task::Launch(start.game));
-        let command = match start.game {
-            Game::OldSchool => Command::LaunchRuneLite { sub, character_id },
-            _ => Command::LaunchRs3 { sub, character_id },
+        let game = start.game;
+        // Only checked ones are saved, but the file can be changed by hand.
+        let wrapper = match Wrapper::parse(self.launch_command(game)) {
+            Ok(wrapper) => wrapper,
+            Err(e) => {
+                self.starts.pop_front();
+                self.error(format!("The launch command in Settings can’t be used: {e}"));
+                return self.start_next();
+            }
+        };
+        self.task = Some(Task::Launch(game));
+        let command = match game {
+            Game::OldSchool => Command::LaunchRuneLite {
+                sub,
+                character_id,
+                jar: self.own_jar().map(PathBuf::from),
+                wrapper,
+            },
+            _ => Command::LaunchRs3 {
+                sub,
+                character_id,
+                wrapper,
+            },
         };
         if self.commands.send(command).is_err() {
             self.stop_without_worker();
         }
+    }
+
+    pub(super) fn launch_command(&self, game: Game) -> &str {
+        let saved = self.prefs.launch_commands.get(&game);
+        saved.map_or("", String::as_str)
+    }
+
+    /// The jar that is started instead of the official RuneLite.
+    pub(super) fn own_jar(&self) -> Option<&Path> {
+        let jar = self.prefs.runelite_jar.as_deref();
+        jar.filter(|_| !platform::CHOOSES_RUNELITE)
+    }
+
+    /// Keeps what was written when it can be used. Otherwise the last one
+    /// stays in use, and the draft says what is wrong with it.
+    pub(super) fn save_launch_command(&mut self, game: Game) {
+        let Some(draft) = self.drafts.get_mut(&game) else {
+            return;
+        };
+        draft.error = Wrapper::parse(&draft.text).err();
+        if draft.error.is_some() {
+            return;
+        }
+        let text = draft.text.trim().to_owned();
+        self.drafts.remove(&game);
+        if text == self.launch_command(game) {
+            return;
+        }
+        if text.is_empty() {
+            self.prefs.launch_commands.remove(&game);
+        } else {
+            self.prefs.launch_commands.insert(game, text);
+        }
+        self.save_preferences();
     }
 
     // ---- Things outside the window ----
@@ -795,6 +860,12 @@ impl LodestoneApp {
                     .add_filter("Application", &["app"])
                     .pick_file(),
             ),
+            Pick::RuneLiteJar => Box::pin(
+                dialog
+                    .set_title("Choose your own RuneLite jar")
+                    .add_filter("Java programs", &["jar"])
+                    .pick_file(),
+            ),
             Pick::Wall => Box::pin(
                 dialog
                     .set_title("Choose a background")
@@ -832,6 +903,10 @@ impl LodestoneApp {
             Picked(Pick::RuneLiteApp, path) => {
                 let path = Some(path);
                 self.send_or_queue(Command::SetRuneLiteApp { path });
+            }
+            Picked(Pick::RuneLiteJar, path) => {
+                self.prefs.runelite_jar = Some(path);
+                self.save_preferences();
             }
             Picked(Pick::Wall, path) => {
                 self.use_picture(path);

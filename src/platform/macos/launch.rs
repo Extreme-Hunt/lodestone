@@ -10,8 +10,11 @@ use super::verify::{
     check_runelite_launcher_settings, check_runelite_vmargs, verify_rs3, verify_runelite,
 };
 use crate::auth::consts::RS3_CONFIG_URI;
-use crate::clients::launch::{LaunchError, LaunchIdentity, Running, base_command, spawn_detached};
-use crate::clients::{Launcher, Step};
+use crate::clients::launch::{
+    LaunchError, LaunchIdentity, Running, base_command, clean_command, spawn_detached,
+};
+use crate::clients::wrapper::Wrapper;
+use crate::clients::{Launcher, RuneLite, Step};
 use crate::verify::VerifyError;
 
 /// macOS Java derives `user.home` from NSHomeDirectory(), which ignores `HOME`
@@ -24,16 +27,36 @@ pub struct SystemLauncher;
 impl Launcher for SystemLauncher {
     fn runelite(
         &self,
-        app_override: Option<&Path>,
-        home: &Path,
+        which: RuneLite,
         id: &LaunchIdentity,
         _tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
-        launch_runelite(app_override, home, id)
+        launch_runelite(which, id)
     }
 
-    fn rs3(&self, app: &Path, id: &LaunchIdentity) -> Result<Running, LaunchError> {
-        launch_rs3(app, id)
+    fn configure_runelite(
+        &self,
+        app_override: Option<&Path>,
+        home: &Path,
+        _tell: &dyn Fn(Step),
+    ) -> Result<(), LaunchError> {
+        let app = find_runelite(app_override)?;
+        let steps = RealSteps(&Wrapper::default());
+        steps.verify_runelite(&app)?;
+        steps.check_vmargs(&app)?;
+        steps.create_home(home)?;
+        let mut cmd = at_home(clean_command(app.join(RUNELITE_EXE)), home);
+        cmd.arg("--configure");
+        steps.spawn(cmd).map(drop)
+    }
+
+    fn rs3(
+        &self,
+        app: &Path,
+        id: &LaunchIdentity,
+        wrapper: &Wrapper,
+    ) -> Result<Running, LaunchError> {
+        launch_rs3(app, id, wrapper)
     }
 
     fn find_runelite(&self, app_override: Option<&Path>) -> Option<PathBuf> {
@@ -42,7 +65,10 @@ impl Launcher for SystemLauncher {
 }
 
 pub fn runelite_command(app: &Path, home: &Path, id: &LaunchIdentity) -> Command {
-    let mut cmd = base_command(app.join(RUNELITE_EXE), id);
+    at_home(base_command(app.join(RUNELITE_EXE), id), home)
+}
+
+fn at_home(mut cmd: Command, home: &Path) -> Command {
     cmd.env("HOME", home);
     cmd.env(HOME_OVERRIDE, home);
     // RuneLite's launcher reads `settings.json` from the folder it starts in.
@@ -107,9 +133,9 @@ trait LaunchSteps {
     fn spawn(&self, cmd: Command) -> Result<Running, LaunchError>;
 }
 
-struct RealSteps;
+struct RealSteps<'a>(&'a Wrapper);
 
-impl LaunchSteps for RealSteps {
+impl LaunchSteps for RealSteps<'_> {
     fn verify_runelite(&self, app: &Path) -> Result<(), VerifyError> {
         verify_runelite(app)
     }
@@ -126,17 +152,13 @@ impl LaunchSteps for RealSteps {
         verify_rs3(app)
     }
     fn spawn(&self, cmd: Command) -> Result<Running, LaunchError> {
-        spawn_detached(cmd)
+        spawn_detached(self.0.around(cmd))
     }
 }
 
-pub fn launch_runelite(
-    app_override: Option<&Path>,
-    home: &Path,
-    id: &LaunchIdentity,
-) -> Result<Running, LaunchError> {
-    let app = find_runelite(app_override)?;
-    launch_runelite_with(&RealSteps, &app, home, id)
+fn launch_runelite(which: RuneLite, id: &LaunchIdentity) -> Result<Running, LaunchError> {
+    let app = find_runelite(which.app)?;
+    launch_runelite_with(&RealSteps(which.wrapper), &app, which.home, id)
 }
 
 fn launch_runelite_with(
@@ -152,8 +174,12 @@ fn launch_runelite_with(
     steps.spawn(runelite_command(app, home, id))
 }
 
-pub fn launch_rs3(app: &Path, id: &LaunchIdentity) -> Result<Running, LaunchError> {
-    launch_rs3_with(&RealSteps, app, id)
+pub fn launch_rs3(
+    app: &Path,
+    id: &LaunchIdentity,
+    wrapper: &Wrapper,
+) -> Result<Running, LaunchError> {
+    launch_rs3_with(&RealSteps(wrapper), app, id)
 }
 
 fn launch_rs3_with(
@@ -339,7 +365,11 @@ mod tests {
     #[test]
     fn launch_rs3_not_installed() {
         assert!(matches!(
-            launch_rs3(Path::new("/nonexistent/RuneScape.app"), &id()),
+            launch_rs3(
+                Path::new("/nonexistent/RuneScape.app"),
+                &id(),
+                &Wrapper::default()
+            ),
             Err(LaunchError::Rs3NotInstalled)
         ));
     }

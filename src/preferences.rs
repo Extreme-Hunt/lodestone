@@ -2,7 +2,7 @@
 //! `settings.json` belongs to the worker.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,14 +18,21 @@ pub enum Background {
     Castle,
     Ruin,
     Official,
+    OfficialTorches,
     Own,
 }
 
 impl Background {
-    pub const ALL: [Background; 4] = [
+    /// Jagex's own artwork, which Lodestone only loads from their website.
+    pub fn is_official(self) -> bool {
+        matches!(self, Background::Official | Background::OfficialTorches)
+    }
+
+    pub const ALL: [Background; 5] = [
         Background::Castle,
         Background::Ruin,
         Background::Official,
+        Background::OfficialTorches,
         Background::Own,
     ];
 }
@@ -55,6 +62,10 @@ pub struct Preferences {
     pub background: Background,
     /// The name of the picture behind `Background::Own`.
     pub own_picture: Option<String>,
+    /// Started instead of the official RuneLite.
+    pub runelite_jar: Option<PathBuf>,
+    /// What the user wants around a game, as they wrote it (`clients::wrapper`).
+    pub launch_commands: BTreeMap<Game, String>,
 }
 
 impl Default for Preferences {
@@ -70,6 +81,8 @@ impl Default for Preferences {
             news_count: 6,
             background: Background::default(),
             own_picture: None,
+            runelite_jar: None,
+            launch_commands: BTreeMap::new(),
         }
     }
 }
@@ -110,6 +123,8 @@ mod tests {
             background: Background::Own,
             own_picture: Some("a.png".into()),
             show_notices: false,
+            runelite_jar: Some("/a/b.jar".into()),
+            launch_commands: [(Game::RuneScape, "run %command%".into())].into(),
             account_order: vec!["u2".into(), "u1".into()],
             ..Default::default()
         };

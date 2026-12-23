@@ -35,6 +35,10 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P23 | Open a newer installer while Lodestone is open | asks to close it first, then updates; accounts and settings are still there | | n/a |
 | P24 | Drag an account by its dots, in the simple view and in the Accounts menu | same new order in both, also after a restart | | |
 | P25 | During a weekly update of a game: the light above Play | orange once Jagex announces it, red while the worlds are down, green and without the red bar within a minute after they are back | | |
+| P26 | Settings, Old School: Configure RuneLite for an account; set a scale and save; start that account and another one | RuneLite's options open; only that account's game has the new scale | | |
+| P27 | Choose your own RuneLite jar and press Play, then Use official and press Play | first your own RuneLite starts, logged in; then the official one | | |
+| P28 | Linux: launch command `gamemoderun mangohud %command%` for RuneLite and for RuneScape | both start with MangoHud; Running now goes away when the game closes | | |
+| P29 | Settings, Background: Official torches | the preview and the background load | | |
 
 ## macOS: setup checks
 

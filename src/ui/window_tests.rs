@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::accesskit::{Action, ActionRequest, Role};
-use eframe::egui::{Key, Vec2, vec2};
+use eframe::egui::{Key, Modifiers, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use tempfile::TempDir;
@@ -16,6 +16,7 @@ use url::Url;
 use super::app::{Feed, LodestoneApp, Parts, Picture, SIMPLE_SIZE, START_SIZE as SIZE};
 use crate::auth::api::Character;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
+use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Loader, Sources};
 use crate::feeds::servers;
@@ -248,6 +249,8 @@ fn start(sub: &str, character: &str) -> Command {
     Command::LaunchRuneLite {
         sub: sub.into(),
         character_id: format!("{sub}-{character}"),
+        jar: None,
+        wrapper: Wrapper::default(),
     }
 }
 
@@ -285,6 +288,7 @@ fn play_starts_the_chosen_character_and_remembers_it() {
     let rs3 = Command::LaunchRs3 {
         sub: "a".into(),
         character_id: "a-Stonecutter".into(),
+        wrapper: Wrapper::default(),
     };
     assert_eq!(w.commands.try_recv(), Ok(rs3));
     assert_eq!(w.preferences().game, Game::RuneScape);
@@ -320,7 +324,11 @@ fn nothing_of_a_removed_account_is_remembered() {
 
 #[test]
 fn a_background_that_cannot_load_at_start_gives_way_but_stays_chosen() {
-    for background in [Background::Official, Background::Own] {
+    for background in [
+        Background::Official,
+        Background::OfficialTorches,
+        Background::Own,
+    ] {
         let prefs = Preferences {
             background,
             own_picture: Some("holiday.jpg".into()),
@@ -488,6 +496,7 @@ fn several_games_can_be_started_in_a_row() {
     let rs3 = Command::LaunchRs3 {
         sub: "a".into(),
         character_id: "a-Copperling".into(),
+        wrapper: Wrapper::default(),
     };
     assert_eq!(w.commands.try_recv(), Ok(rs3));
     w.tell([Event::Idle]);
@@ -786,6 +795,109 @@ fn after_a_restart_the_light_is_green_and_the_notice_gone() {
     w.web.silent.lock().unwrap().clear();
     ask_again(&mut w);
     assert!(w.sees("Old School servers: Online") && !w.sees("Reboot today"));
+}
+
+fn open_settings(w: &mut Window, page: &str) {
+    w.click("Settings");
+    w.harness.get_all_by_label(page).last().unwrap().click();
+    w.harness.run_steps(4);
+}
+
+fn write(w: &mut Window, field: &str, text: &str) {
+    w.harness.get_by_label(field).focus();
+    w.harness.run_steps(2);
+    w.harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    w.harness.run_steps(2);
+    w.harness.get_by_label(field).type_text(text);
+    w.harness.run_steps(4);
+}
+
+#[test]
+fn runelites_own_options_open_for_one_account() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Old School");
+    w.click("Configure RuneLite for Main");
+    let wanted = Command::ConfigureRuneLite { sub: "a".into() };
+    assert_eq!(w.commands.try_recv(), Ok(wanted));
+}
+
+#[test]
+fn a_launch_command_is_saved_and_used() {
+    let field = "RuneLite launch command";
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Old School");
+    write(&mut w, field, " run --fast %command% ");
+    // Leaving the page is enough, and so is Escape.
+    w.press(Key::Escape);
+    let saved = |w: &Window| w.preferences().launch_commands;
+    let run = "run --fast %command%";
+    assert_eq!(saved(&w), [(Game::OldSchool, run.to_owned())].into());
+    w.click("Play");
+    let with = |text: &str| Command::LaunchRuneLite {
+        sub: "a".into(),
+        character_id: "a-Stonecutter".into(),
+        jar: None,
+        wrapper: Wrapper::parse(text).unwrap(),
+    };
+    assert_eq!(w.commands.try_recv(), Ok(with(run)));
+    w.tell([Event::Idle]);
+
+    // A mistake is shown, stays to be fixed, and changes nothing yet.
+    open_settings(&mut w, "Old School");
+    write(&mut w, field, "run");
+    assert!(!w.sees("Not saved"), "not while still writing");
+    w.press(Key::Tab);
+    assert!(w.sees("Not saved. Add %command% where the game must start"));
+    w.press(Key::Escape);
+    assert!(w.sees("A launch command isn’t saved"));
+    assert_eq!(saved(&w)[&Game::OldSchool], run);
+    open_settings(&mut w, "Old School");
+    assert!(w.sees("Not saved. Add %command%"));
+    write(&mut w, field, "run %command%");
+    assert!(!w.sees("Not saved"));
+    w.press(Key::Tab);
+    assert_eq!(saved(&w)[&Game::OldSchool], "run %command%");
+
+    // Nothing in it means the game itself.
+    w.harness.get_by_label(field).focus();
+    w.harness.run_steps(2);
+    w.harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    w.press(Key::Backspace);
+    w.press(Key::Tab);
+    assert!(saved(&w).is_empty());
+}
+
+#[test]
+fn a_damaged_launch_command_starts_nothing() {
+    let mut w = Window::new().with_accounts();
+    let commands = &mut w.harness.state_mut().prefs.launch_commands;
+    commands.insert(Game::OldSchool, "run".into());
+    w.click("Play");
+    assert!(w.sees("The launch command in Settings can’t be used"));
+    assert!(w.commands.try_recv().is_err());
+    w.click("RuneScape");
+    w.click("Play");
+    assert!(w.commands.try_recv().is_ok());
+}
+
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn the_users_own_jar_is_used_until_they_go_back() {
+    let mut w = Window::new().with_accounts();
+    let jar = PathBuf::from("/built/client.jar");
+    w.harness.state_mut().prefs.runelite_jar = Some(jar.clone());
+    w.harness.run_steps(2);
+    assert!(w.sees("Game client: Your own RuneLite"));
+    w.click("Play");
+    let sent = w.commands.try_recv();
+    assert!(matches!(sent, Ok(Command::LaunchRuneLite { jar: Some(j), .. }) if j == jar));
+    w.tell([Event::Idle]);
+    open_settings(&mut w, "Old School");
+    assert!(w.sees("without checking it"));
+    w.click("Use the official RuneLite");
+    assert_eq!(w.preferences().runelite_jar, None);
+    w.press(Key::Escape);
+    assert!(w.sees("Game client: RuneLite"));
 }
 
 #[test]
@@ -1187,6 +1299,21 @@ fn pictures_of_every_state() {
         shoot(&mut w, &format!("settings-{page}"));
     }
     w.press(Key::Escape);
+    let jar = PathBuf::from("C:/Users/Someone/runelite/client/build/libs/client-shaded.jar");
+    w.harness.state_mut().prefs.runelite_jar = Some(jar);
+    open_settings(&mut w, "Old School");
+    write(&mut w, "RuneLite launch command", "gamemoderun");
+    w.press(Key::Tab);
+    w.harness
+        .get_by_label("Change your own RuneLite jar")
+        .scroll_to_me();
+    shoot(&mut w, "settings-advanced");
+    w.harness
+        .state_mut()
+        .choose_wall(Background::OfficialTorches);
+    write(&mut w, "RuneLite launch command", "gamemoderun %command%");
+    w.press(Key::Escape);
+    shoot(&mut w, "own-jar");
     w.click("Play");
     w.tell([Event::Progress(0.62)]);
     shoot(&mut w, "downloading");

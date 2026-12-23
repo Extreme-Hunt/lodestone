@@ -69,6 +69,17 @@ away: it starts after the one before it.
 To change the order of your accounts, drag them by their dots, in the **Accounts** menu or in the simple view.
 The up and down keys work too, after a click on the dots.
 
+## Settings for RuneLite and launch commands
+
+In **Settings**, under **Old School** and **RuneScape**:
+
+- **Configure RuneLite** opens RuneLite's own launch options for one account, such as memory, scale and safe mode.
+- **Your own RuneLite jar** starts a RuneLite that you built yourself (Windows and Linux). Lodestone can't check
+  that file, and it gets your login, so only use one that you trust.
+- **Launch command** starts a game through another program, as in Steam. `%command%` stands for the game:
+  `gamemoderun mangohud %command%`, or `NAME=value %command%` to set a variable. Put a path with spaces in double
+  quotes. No shell reads the text, so things like `&&` don't work. That program can use your login too.
+
 ## How safe the saved logins are
 
 Lodestone never writes a login unencrypted, but the systems differ:
@@ -86,7 +97,7 @@ Lodestone sends no usage data. It talks only to:
 
 | Who | For what |
 |---|---|
-| Jagex | Signing in, RuneScape, news with its pictures, maintenance notices, whether the game servers answer |
+| Jagex | Signing in, RuneScape, news with its pictures, maintenance notices, whether the game servers answer, the official torches background |
 | GitHub, Adoptium | RuneLite and Java, on Windows and Linux |
 | Cloudflare | The "are you human" check on Jagex's sign-in page |
 | Steam | News of Dragonwilds with its pictures, when you open that tab |
@@ -159,5 +170,5 @@ need to include that of the loader.
 - Castle wall and Torchlit ruin: made from `japanese_stone_wall` and `broken_wall` by
   [Poly Haven](https://polyhaven.com), free for any use (CC0).
 
-Lodestone is not made or endorsed by Jagex. News pictures and the official wall belong
-to their makers and are loaded from their own sites, never shipped with Lodestone.
+Lodestone is not made or endorsed by Jagex. News pictures and the official backgrounds
+belong to their makers and are loaded from their own sites, never shipped with Lodestone.

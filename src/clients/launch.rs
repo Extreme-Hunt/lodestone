@@ -62,7 +62,12 @@ pub enum LaunchError {
     Spawn(String),
 }
 
-/// A command with a scrubbed environment and our `JX_*` variables.
+/// A command with a scrubbed environment, for what needs no login.
+pub fn clean_command(exe: impl AsRef<OsStr>) -> Command {
+    clean_command_with(exe, std::env::vars_os().map(|(name, _)| name))
+}
+
+/// The same with our `JX_*` variables.
 pub fn base_command(exe: impl AsRef<OsStr>, id: &LaunchIdentity) -> Command {
     base_command_with(exe, id, std::env::vars_os().map(|(name, _)| name))
 }
@@ -72,6 +77,17 @@ pub fn base_command(exe: impl AsRef<OsStr>, id: &LaunchIdentity) -> Command {
 fn base_command_with(
     exe: impl AsRef<OsStr>,
     id: &LaunchIdentity,
+    parent_env_names: impl IntoIterator<Item = OsString>,
+) -> Command {
+    let mut cmd = clean_command_with(exe, parent_env_names);
+    cmd.env("JX_SESSION_ID", id.session_id.expose());
+    cmd.env("JX_CHARACTER_ID", &id.character_id);
+    cmd.env("JX_DISPLAY_NAME", &id.display_name);
+    cmd
+}
+
+fn clean_command_with(
+    exe: impl AsRef<OsStr>,
     parent_env_names: impl IntoIterator<Item = OsString>,
 ) -> Command {
     let mut cmd = Command::new(exe);
@@ -87,9 +103,6 @@ fn base_command_with(
             cmd.env_remove(&name);
         }
     }
-    cmd.env("JX_SESSION_ID", id.session_id.expose());
-    cmd.env("JX_CHARACTER_ID", &id.character_id);
-    cmd.env("JX_DISPLAY_NAME", &id.display_name);
     cmd
 }
 
@@ -235,6 +248,30 @@ pub(crate) mod tests {
         spawn_detached(cmd).unwrap().wait();
         let took = started.elapsed();
         assert!(took > Duration::from_secs(2), "{took:?}");
+    }
+
+    /// A real program starts "the game", which gets everything meant for it.
+    #[test]
+    fn a_wrapper_starts_the_game_with_its_variables_and_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(windows)]
+        let (text, exe, args) = (
+            r#"EXTRA=more cmd /c %command%"#,
+            "cmd",
+            ["/c", "echo %JX_CHARACTER_ID% %EXTRA%> out.txt"],
+        );
+        #[cfg(unix)]
+        let (text, exe, args) = (
+            "EXTRA=more env %command%",
+            "sh",
+            ["-c", "echo $JX_CHARACTER_ID $EXTRA > out.txt"],
+        );
+        let mut game = base_command(exe, &id());
+        game.args(args).current_dir(dir.path());
+        let wrapper = crate::clients::wrapper::Wrapper::parse(text).unwrap();
+        spawn_detached(wrapper.around(game)).unwrap().wait();
+        let written = std::fs::read_to_string(dir.path().join("out.txt")).unwrap();
+        assert_eq!(written.trim(), "char-9 more");
     }
 
     #[test]

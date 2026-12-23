@@ -1,16 +1,18 @@
 //! The settings, in Jagex's own layout: sections on the left, one page on the
 //! right.
 
-use eframe::egui::accesskit::{Node, Role};
+use eframe::egui::accesskit::{Live, Node, Role};
 use eframe::egui::epaint::StrokeKind;
 use eframe::egui::{
     self, Align, Color32, CursorIcon, Modal, Rect, RichText, ScrollArea, Sense, Stroke, Ui,
     UiBuilder, UiKind, WidgetInfo, pos2, vec2,
 };
 
-use super::app::{Dialog, LodestoneApp, Pick, Picture, Task};
+use super::app::{Dialog, Draft, LodestoneApp, Pick, Picture, Task};
 use super::{theme, widgets};
+use crate::clients::wrapper;
 use crate::controller::Command;
+use crate::feeds::Game;
 use crate::feeds::loader::Want;
 use crate::platform;
 use crate::preferences::{Background, NEWS_COUNTS};
@@ -132,6 +134,7 @@ pub(super) fn entry(ui: &mut Ui, title: &str, detail: &str, action: impl FnOnce(
 
 impl LodestoneApp {
     pub(super) fn settings_dialog(&mut self, ctx: &egui::Context, mut page: Page) {
+        let before = page;
         let size = vec2(780.0, 550.0);
         let take_keyboard = std::mem::take(&mut self.focus_dialog);
         let close = dialog(ctx, "Launcher settings", size, take_keyboard, |ui, rect| {
@@ -162,8 +165,14 @@ impl LodestoneApp {
                 }
             });
         });
+        if close || page != before {
+            self.save_launch_command(Game::OldSchool);
+            self.save_launch_command(Game::RuneScape);
+        }
         if !close {
             self.dialog = Some(Dialog::Settings(page));
+        } else if self.drafts.values().any(|d| d.error.is_some()) {
+            self.error("A launch command isn’t saved: it has a mistake. Open Settings to fix it.");
         }
     }
 
@@ -204,10 +213,9 @@ impl LodestoneApp {
             });
             ui.add_space(6.0);
         }
-        let official = Background::Official;
         let text = if self.wall_wanted.is_some() {
             "Loading…"
-        } else if self.prefs.background == official {
+        } else if self.prefs.background.is_official() {
             "Artwork by Jagex. Lodestone doesn’t include it."
         } else {
             ""
@@ -222,6 +230,7 @@ impl LodestoneApp {
             Background::Castle => ("Castle wall", String::new()),
             Background::Ruin => ("Torchlit ruin", String::new()),
             Background::Official => ("Official wall", "From Jagex’s website".into()),
+            Background::OfficialTorches => ("Official torches", "From Jagex’s website".into()),
             Background::Own if is_chosen => ("Your own image", "Click to change".into()),
             Background::Own => (
                 "Your own image",
@@ -316,15 +325,112 @@ impl LodestoneApp {
             };
             entry(ui, "RuneLite", &detail, |_| {});
         }
-        if self.accounts.is_empty() {
-            return;
+        if !self.accounts.is_empty() {
+            ui.add_space(10.0);
+            ui.label("Each account has its own RuneLite folder and launch options.");
+            ui.add_space(8.0);
+            for account in self.accounts.clone() {
+                self.runelite_folder(ui, &account, &account.nickname);
+            }
         }
+        advanced(ui);
+        if !platform::CHOOSES_RUNELITE {
+            self.runelite_jar(ui);
+        }
+        self.launch_command_field(ui, Game::OldSchool, "RuneLite");
+    }
+
+    fn runelite_jar(&mut self, ui: &mut Ui) {
+        let jar = self.prefs.runelite_jar.clone();
+        let detail = match &jar {
+            Some(jar) => jar.display().to_string(),
+            None => "For a RuneLite that you built yourself".into(),
+        };
+        let can_choose = !self.is_picking();
+        entry(ui, "Your own RuneLite jar", &detail, |ui| {
+            let (text, name) = match jar {
+                Some(_) => ("Change", "Change your own RuneLite jar"),
+                None => ("Choose", "Choose your own RuneLite jar"),
+            };
+            ui.add_enabled_ui(can_choose, |ui| {
+                if widgets::quiet_button(ui, text, name).clicked() {
+                    self.pick = Some(Pick::RuneLiteJar);
+                }
+            });
+            if jar.is_some()
+                && widgets::button(ui, "Use official", "Use the official RuneLite").clicked()
+            {
+                self.prefs.runelite_jar = None;
+                self.save_preferences();
+            }
+        });
+        let (text, color) = match self.prefs.runelite_jar {
+            Some(_) => (
+                "Lodestone starts this file without checking it, and it gets your login.",
+                theme::WARN,
+            ),
+            None => (
+                "Lodestone can’t check such a file, and it gets your login. Only use one that you trust.",
+                theme::WEAK_TEXT,
+            ),
+        };
+        ui.label(RichText::new(text).size(14.0).color(color));
+        ui.add_space(12.0);
+    }
+
+    fn launch_command_field(&mut self, ui: &mut Ui, game: Game, client: &str) {
+        let line = ui.available_rect_before_wrap();
+        let stroke = Stroke::new(1.0, theme::HAIRLINE);
+        ui.painter().hline(line.x_range(), line.top(), stroke);
         ui.add_space(10.0);
-        ui.label("Each account keeps its own RuneLite settings folder.");
-        ui.add_space(8.0);
-        for account in self.accounts.clone() {
-            self.runelite_folder(ui, &account, &account.nickname);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        let label = ui.label(format!("{client} launch command"));
+        let small = |text: &str| RichText::new(text).size(14.0);
+        let detail = "Starts the game through another program. %command% stands for the game. \
+                      That program can use your login, so only add one that you trust.";
+        ui.label(small(detail).color(theme::WEAK_TEXT));
+        ui.add_space(4.0);
+
+        let mut text = match self.drafts.get(&game) {
+            Some(draft) => draft.text.clone(),
+            None => self.launch_command(game).to_owned(),
+        };
+        let has_error = |app: &Self| app.drafts.get(&game).is_some_and(|d| d.error.is_some());
+        let stroke = if has_error(self) {
+            theme::ERROR
+        } else {
+            theme::FIELD_STROKE
+        };
+        let hint = RichText::new(wrapper::GAME).color(theme::WEAK_TEXT);
+        let edit = egui::TextEdit::singleline(&mut text)
+            .id_salt(("launch command", game))
+            .hint_text(hint)
+            .char_limit(2000)
+            .desired_width(f32::INFINITY)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::MENU)
+                    .stroke(Stroke::new(1.0, stroke))
+                    .corner_radius(2)
+                    .inner_margin(egui::Margin::symmetric(12, 10)),
+            );
+        let field = ui.add(edit).labelled_by(label.id);
+        widgets::focus_ring(ui, &field);
+        if field.changed() {
+            // Only takes an error away while typing, never adds one.
+            let error = self.drafts.remove(&game).and_then(|d| d.error);
+            let error = error.and_then(|_| wrapper::Wrapper::parse(&text).err());
+            self.drafts.insert(game, Draft { text, error });
         }
+        if field.lost_focus() {
+            self.save_launch_command(game);
+        }
+        if let Some(error) = self.drafts.get(&game).and_then(|d| d.error.as_ref()) {
+            let text = format!("Not saved. {error}.");
+            let shown = ui.label(small(&text).color(theme::ERROR));
+            widgets::announce(&shown, Live::Polite);
+        }
+        ui.add_space(8.0);
     }
 
     pub(super) fn runelite_folder(
@@ -338,8 +444,15 @@ impl LodestoneApp {
         entry(ui, title, &folder, |ui| {
             ui.add_enabled_ui(can_choose, |ui| {
                 let name = format!("Change the RuneLite folder of {}", account.nickname);
-                if widgets::quiet_button(ui, "Change", &name).clicked() {
+                if widgets::quiet_button(ui, "Change folder", &name).clicked() {
                     self.pick = Some(Pick::Home(account.clone()));
+                }
+                let name = format!("Configure RuneLite for {}", account.nickname);
+                let configure = widgets::quiet_button(ui, "Configure RuneLite", &name);
+                let about = "RuneLite’s own launch options, such as memory, scale and safe mode";
+                if configure.on_hover_text(about).clicked() {
+                    let sub = account.sub.clone();
+                    self.send(Task::Other, Command::ConfigureRuneLite { sub });
                 }
             });
         });
@@ -391,6 +504,8 @@ impl LodestoneApp {
                 }
             });
         });
+        advanced(ui);
+        self.launch_command_field(ui, Game::RuneScape, "RuneScape");
     }
 
     fn about(&self, ui: &mut Ui) {
@@ -401,6 +516,14 @@ impl LodestoneApp {
                        The lettering is Cabin and Cinzel, under the SIL Open Font License.";
         ui.label(RichText::new(credits).size(14.0).color(theme::WEAK_TEXT));
     }
+}
+
+/// Above what most people never need.
+fn advanced(ui: &mut Ui) {
+    ui.add_space(14.0);
+    let title = RichText::new("Advanced").font(theme::semibold(16.0));
+    ui.label(title.color(theme::GOLD));
+    ui.add_space(8.0);
 }
 
 fn section(ui: &mut Ui, name: &str, is_open: bool) -> bool {

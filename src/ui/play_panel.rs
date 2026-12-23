@@ -84,7 +84,11 @@ impl LodestoneApp {
         ui.scope_builder(characters, |ui| self.character(ui));
         let has_clients = self.prefs.game == Game::OldSchool;
         let clients = only_if(has_clients);
-        ui.scope_builder(clients, game_client);
+        let client = match self.own_jar() {
+            Some(_) => "Your own RuneLite",
+            None => "RuneLite",
+        };
+        ui.scope_builder(clients, |ui| game_client(ui, client));
     }
 
     fn character(&mut self, ui: &mut Ui) {
@@ -303,16 +307,16 @@ fn only_if(shown: bool) -> UiBuilder {
 }
 
 /// A menu once there is more than one.
-fn game_client(ui: &mut Ui) {
+fn game_client(ui: &mut Ui, name: &str) {
     ui.add_space(14.0);
     ui.label("Game client");
     ui.add_space(6.0);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, "Game client: RuneLite"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("Game client: {name}")));
     field(ui, rect, theme::FIXED_STROKE);
     let inside = rect.shrink2(vec2(14.0, 0.0));
     let font = theme::regular(18.0);
-    widgets::line_in(ui, inside, Align::Min, "RuneLite", font, theme::TEXT);
+    widgets::line_in(ui, inside, Align::Min, name, font, theme::TEXT);
 }
 
 fn field(ui: &Ui, rect: Rect, stroke: Color32) {

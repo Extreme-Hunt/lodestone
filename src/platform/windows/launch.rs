@@ -4,6 +4,7 @@ use std::process::Command;
 use super::verify::open_rs3;
 use crate::auth::consts::RS3_CONFIG_URI;
 use crate::clients::launch::{LaunchError, LaunchIdentity, Running, base_command, spawn_detached};
+use crate::clients::wrapper::Wrapper;
 
 fn rs3_command(exe: &Path, id: &LaunchIdentity) -> Command {
     let mut cmd = base_command(exe, id);
@@ -15,12 +16,16 @@ fn rs3_command(exe: &Path, id: &LaunchIdentity) -> Command {
     cmd
 }
 
-pub fn start_rs3(exe: &Path, id: &LaunchIdentity) -> Result<Running, LaunchError> {
+pub fn start_rs3(
+    exe: &Path,
+    id: &LaunchIdentity,
+    wrapper: &Wrapper,
+) -> Result<Running, LaunchError> {
     if !exe.is_file() {
         return Err(LaunchError::Rs3NotInstalled);
     }
     let _held = open_rs3(exe)?;
-    spawn_detached(rs3_command(exe, id))
+    spawn_detached(wrapper.around(rs3_command(exe, id)))
 }
 
 #[cfg(test)]
@@ -48,12 +53,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("RuneScape.exe");
         assert!(matches!(
-            start_rs3(&exe, &id()),
+            start_rs3(&exe, &id(), &Wrapper::default()),
             Err(LaunchError::Rs3NotInstalled)
         ));
         std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
         assert!(matches!(
-            start_rs3(&exe, &id()),
+            start_rs3(&exe, &id(), &Wrapper::default()),
             Err(LaunchError::Verify(_))
         ));
     }

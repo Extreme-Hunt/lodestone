@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::clients::download::DownloadError;
-use crate::clients::launch::{LaunchIdentity, base_command};
+use crate::clients::launch::{LaunchIdentity, base_command, clean_command};
 use crate::platform;
 use install::Installed;
 
@@ -35,6 +35,10 @@ pub enum RuneLiteError {
     HomeUnusable(PathBuf),
     #[error("your computer's user folder has letters in its name that Java can't read")]
     UnreadableUserFolder,
+    #[error(
+        "your own RuneLite jar isn't there — choose it again or use the official one, in Settings under Old School"
+    )]
+    OwnJarGone,
     #[error("disk problem: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -59,15 +63,19 @@ fn home_option(home: &Path) -> Result<String, RuneLiteError> {
 }
 
 /// Starts RuneLite's launcher in `work_dir`, which must hold no
-/// `settings.json`: the launcher takes options from one there.
+/// `settings.json`: the launcher takes options from one there. Without `id`
+/// nobody is logged in.
 pub fn command(
     installed: &Installed,
     work_dir: &Path,
     home: &Path,
-    id: &LaunchIdentity,
+    id: Option<&LaunchIdentity>,
 ) -> Result<Command, RuneLiteError> {
     let option = home_option(home)?;
-    let mut cmd = base_command(&installed.java, id);
+    let mut cmd = match id {
+        Some(id) => base_command(&installed.java, id),
+        None => clean_command(&installed.java),
+    };
     // An environment variable, because RuneLite starts a second Java that
     // doesn't get this one's options.
     cmd.env("JAVA_TOOL_OPTIONS", option);
@@ -93,7 +101,7 @@ mod tests {
             java: root().join("java"),
         };
         let home = root().join("some home");
-        let cmd = command(&installed, &root(), &home, &id()).unwrap();
+        let cmd = command(&installed, &root(), &home, Some(&id())).unwrap();
         assert_eq!(cmd.get_program(), installed.java);
         let args: Vec<_> = cmd.get_args().collect();
         assert_eq!(args[..2], ["-XX:+DisableAttachMechanism", "-jar"]);
@@ -104,6 +112,9 @@ mod tests {
             Some(Some(format!("-Duser.home=\"{}\"", home.display()).into()))
         );
         assert_eq!(env_of(&cmd, "JX_SESSION_ID"), Some(Some("sess-123".into())));
+        let cmd = command(&installed, &root(), &home, None).unwrap();
+        assert!(!format!("{cmd:?}").contains("sess-123"));
+        assert_eq!(env_of(&cmd, "JX_CHARACTER_ID"), None);
     }
 
     #[test]

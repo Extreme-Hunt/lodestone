@@ -28,6 +28,9 @@ const PREVIEW_WIDTH: u32 = 400;
 const OFFICIAL_WALL: &str = "https://framerusercontent.com/images/iDdQcdrgp08o0GsvjyA11iCg2c.jpg";
 const OFFICIAL_PREVIEW: &str =
     "https://framerusercontent.com/images/iDdQcdrgp08o0GsvjyA11iCg2c.jpg?scale-down-to=512";
+/// Small enough to be its own preview.
+const OFFICIAL_TORCHES: &str =
+    "https://rs.runescape.com/community-app/images/rs/backgrounds/rs-bg.webp";
 const CASTLE: &[u8] = include_bytes!("../../assets/backgrounds/castle.jpg");
 const RUIN: &[u8] = include_bytes!("../../assets/backgrounds/ruin.jpg");
 
@@ -106,7 +109,7 @@ impl Loader {
     pub fn ask(&self, want: Want) {
         // Fails only when all threads are gone; then nothing can be loaded.
         let is_local = match &want {
-            Want::Wall(wall) | Want::Preview(wall) => *wall != Background::Official,
+            Want::Wall(wall) | Want::Preview(wall) => !wall.is_official(),
             Want::NewWall(_) => true,
             Want::News(_) | Want::Notice(_) | Want::Servers(_) | Want::Picture(_) => false,
         };
@@ -126,7 +129,7 @@ pub struct Sources {
     pub answers: Box<dyn Fn(&str) -> bool + Send + Sync>,
     /// Small copies of news pictures.
     pub cache: PathBuf,
-    /// The official wall and the user's own picture.
+    /// The official backgrounds and the user's own picture.
     pub walls: PathBuf,
 }
 
@@ -184,21 +187,28 @@ impl Sources {
             Background::Castle => pictures::read(CASTLE, width),
             Background::Ruin => pictures::read(RUIN, width),
             Background::Own => read_file(&kept("own.jpg"), width),
-            Background::Official => {
-                let kept = kept("official.jpg");
-                if let Some(picture) = read_file(&kept, width) {
-                    return Some(picture);
-                }
-                if width == PREVIEW_WIDTH {
+            Background::Official if width == PREVIEW_WIDTH => {
+                read_file(&kept("official.jpg"), width).or_else(|| {
                     let bytes = self.download(OFFICIAL_PREVIEW, pictures::MAX_BYTES)?;
-                    return pictures::read(&bytes, width);
-                }
-                let bytes = self.download(OFFICIAL_WALL, pictures::MAX_BYTES)?;
-                let picture = pictures::read(&bytes, width)?;
-                let _ = save(&kept, &bytes);
-                Some(picture)
+                    pictures::read(&bytes, width)
+                })
+            }
+            Background::Official => self.keep(&kept("official.jpg"), OFFICIAL_WALL, width),
+            Background::OfficialTorches => {
+                self.keep(&kept("official-torches.webp"), OFFICIAL_TORCHES, width)
             }
         }
+    }
+
+    /// Downloads a picture only once.
+    fn keep(&self, kept: &Path, url: &str, width: u32) -> Option<RgbImage> {
+        if let Some(picture) = read_file(kept, width) {
+            return Some(picture);
+        }
+        let bytes = self.download(url, pictures::MAX_BYTES)?;
+        let picture = pictures::read(&bytes, width)?;
+        let _ = save(kept, &bytes);
+        Some(picture)
     }
 
     /// Copied, so moving or deleting the original changes nothing.
@@ -308,10 +318,14 @@ mod tests {
         for wall in [Background::Castle, Background::Ruin] {
             assert_eq!(size(sources.get(&Want::Preview(wall))), Some((400, 250)));
         }
-        for wall in [Background::Official, Background::Own] {
+        for wall in [
+            Background::Official,
+            Background::OfficialTorches,
+            Background::Own,
+        ] {
             assert!(sources.get(&Want::Wall(wall)).is_none());
         }
-        assert_eq!(asked.load(Ordering::SeqCst), 1, "only the official wall");
+        assert_eq!(asked.load(Ordering::SeqCst), 2, "only the official ones");
     }
 
     #[test]
@@ -325,6 +339,10 @@ mod tests {
             assert!(sources.get(&want(Background::Official)).is_some());
         }
         assert_eq!(asked.load(Ordering::SeqCst), 2);
+        for want in [Want::Preview, Want::Wall] {
+            assert!(sources.get(&want(Background::OfficialTorches)).is_some());
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 3);
     }
 
     #[test]

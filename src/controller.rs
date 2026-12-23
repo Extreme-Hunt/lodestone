@@ -25,7 +25,8 @@ use crate::clients::launch::{LaunchError, LaunchIdentity, Running};
 use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
 use crate::clients::runelite::RuneLiteError;
-use crate::clients::{Launcher, Rs3Installer, Step};
+use crate::clients::wrapper::Wrapper;
+use crate::clients::{Launcher, Rs3Installer, RuneLite, Step};
 use crate::ipc::{HelperRequest, HelperResponse, blocked_host_in, blocked_host_reason};
 use crate::platform::{LOGIN_START_MESSAGE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE};
 use crate::settings::{AccountEntry, Settings, SettingsError};
@@ -34,13 +35,36 @@ use crate::store::{SecretStore, StoreError};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     AddAccount,
-    ReSignIn { sub: String },
-    Remove { sub: String },
-    LaunchRuneLite { sub: String, character_id: String },
-    LaunchRs3 { sub: String, character_id: String },
+    ReSignIn {
+        sub: String,
+    },
+    Remove {
+        sub: String,
+    },
+    LaunchRuneLite {
+        sub: String,
+        character_id: String,
+        /// The user's own, instead of the official one.
+        jar: Option<PathBuf>,
+        wrapper: Wrapper,
+    },
+    LaunchRs3 {
+        sub: String,
+        character_id: String,
+        wrapper: Wrapper,
+    },
+    /// Opens RuneLite's own launch options for this account.
+    ConfigureRuneLite {
+        sub: String,
+    },
     UpdateRs3,
-    SetRuneLiteHome { sub: String, path: PathBuf },
-    SetRuneLiteApp { path: Option<PathBuf> },
+    SetRuneLiteHome {
+        sub: String,
+        path: PathBuf,
+    },
+    SetRuneLiteApp {
+        path: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -243,6 +267,7 @@ fn runelite_message(e: &RuneLiteError) -> String {
         }
         RuneLiteError::Home(_)
         | RuneLiteError::HomeUnusable(_)
+        | RuneLiteError::OwnJarGone
         | RuneLiteError::UnreadableUserFolder => format!("Can't start RuneLite: {e}"),
         _ => format!("Refusing to install RuneLite: {e}"),
     }
@@ -276,7 +301,7 @@ fn rs3_reason(e: &Rs3Error) -> &'static str {
 }
 
 enum Game {
-    RuneLite,
+    RuneLite { jar: Option<PathBuf> },
     Rs3,
 }
 
@@ -345,10 +370,18 @@ impl Worker {
             Command::AddAccount => self.sign_in(None),
             Command::ReSignIn { sub } => self.sign_in(Some(&sub)),
             Command::Remove { sub } => self.remove(&sub),
-            Command::LaunchRuneLite { sub, character_id } => {
-                self.launch(&sub, &character_id, Game::RuneLite)
-            }
-            Command::LaunchRs3 { sub, character_id } => self.launch(&sub, &character_id, Game::Rs3),
+            Command::LaunchRuneLite {
+                sub,
+                character_id,
+                jar,
+                wrapper,
+            } => self.launch(&sub, &character_id, Game::RuneLite { jar }, &wrapper),
+            Command::LaunchRs3 {
+                sub,
+                character_id,
+                wrapper,
+            } => self.launch(&sub, &character_id, Game::Rs3, &wrapper),
+            Command::ConfigureRuneLite { sub } => self.configure_runelite(&sub),
             Command::UpdateRs3 => self.update_rs3(false).map(drop),
             Command::SetRuneLiteHome { sub, path } => self.set_runelite_home(&sub, path),
             Command::SetRuneLiteApp { path } => self.set_runelite_app(path),
@@ -437,7 +470,56 @@ impl Worker {
         Ok(())
     }
 
-    fn launch(&self, sub: &str, character_id: &str, game: Game) -> Result<(), Shown> {
+    /// Shows how it goes while RuneLite is made ready. `busy` is what to say
+    /// again after a note.
+    fn tell(&self, step: Step, busy: &str) {
+        match step {
+            Step::Downloading { bytes } => self.emit(Event::Busy(format!(
+                "Downloading RuneLite and Java (~{} MB)…",
+                bytes.div_ceil(1_000_000)
+            ))),
+            Step::Progress(p) => self.emit(Event::Progress(p)),
+            Step::Note(text) => {
+                self.emit(Event::Info(text));
+                self.emit(Event::Busy(busy.to_owned()));
+            }
+        }
+    }
+
+    fn configure_runelite(&self, sub: &str) -> Result<(), Shown> {
+        let settings = self.load()?;
+        let account = settings
+            .accounts
+            .iter()
+            .find(|a| a.sub == sub)
+            .ok_or(AccountError::NotFound)?;
+        let nick = &account.nickname;
+        let opening = format!("Opening RuneLite’s options for {nick}…");
+        self.emit(Event::Busy(opening.clone()));
+        let launcher = &self.deps.launcher;
+        let before = launcher.runelite_version();
+        let result = launcher.configure_runelite(
+            settings.runelite_app.as_deref(),
+            &account.runelite_home,
+            &|step| self.tell(step, &opening),
+        );
+        if launcher.runelite_version() != before {
+            self.publish(&settings);
+        }
+        result.map_err(|e| Shown(launch_message(&e)))?;
+        self.emit(Event::Info(format!(
+            "RuneLite’s options for {nick} open in their own window. Changes count from the next start."
+        )));
+        Ok(())
+    }
+
+    fn launch(
+        &self,
+        sub: &str,
+        character_id: &str,
+        game: Game,
+        wrapper: &Wrapper,
+    ) -> Result<(), Shown> {
         let mut settings = self.load()?;
         let nick = nickname(&settings, sub)?;
         self.emit(Event::Busy(format!("Checking {nick}’s session…")));
@@ -477,8 +559,8 @@ impl Worker {
         };
         let name = character.name();
         let note = RefCell::new(unsaved);
-        let launched = match game {
-            Game::RuneLite => {
+        let launched = match &game {
+            Game::RuneLite { jar } => {
                 let home = &settings
                     .accounts
                     .iter()
@@ -488,23 +570,18 @@ impl Worker {
                 let starting = format!("Starting RuneLite as {name}…");
                 self.emit(Event::Busy(starting.clone()));
                 let before = self.deps.launcher.runelite_version();
-                let result = self.deps.launcher.runelite(
-                    settings.runelite_app.as_deref(),
+                let which = RuneLite {
+                    app: settings.runelite_app.as_deref(),
+                    jar: jar.as_deref(),
                     home,
-                    &id,
-                    &|step| match step {
-                        Step::Downloading { bytes } => self.emit(Event::Busy(format!(
-                            "Downloading RuneLite and Java (~{} MB)…",
-                            bytes.div_ceil(1_000_000)
-                        ))),
-                        Step::Progress(p) => self.emit(Event::Progress(p)),
-                        Step::Note(text) => {
-                            self.emit(Event::Info(text.clone()));
-                            self.emit(Event::Busy(starting.clone()));
-                            note.replace(Some(text));
-                        }
-                    },
-                );
+                    wrapper,
+                };
+                let result = self.deps.launcher.runelite(which, &id, &|step| {
+                    if let Step::Note(text) = &step {
+                        note.replace(Some(text.clone()));
+                    }
+                    self.tell(step, &starting);
+                });
                 if self.deps.launcher.runelite_version() != before {
                     self.publish(&settings);
                 }
@@ -517,12 +594,17 @@ impl Worker {
                 self.emit(Event::Busy(format!("Starting RS3 as {name}…")));
                 self.deps
                     .launcher
-                    .rs3(&self.deps.rs3_dir.join(RS3_ENTRY), &id)
+                    .rs3(&self.deps.rs3_dir.join(RS3_ENTRY), &id, wrapper)
             }
         };
-        let running = launched.map_err(|e| Shown(launch_message(&e)))?;
+        let running = launched.map_err(|e| match (&e, wrapper.program()) {
+            (LaunchError::Spawn(_), Some(program)) => Shown(format!(
+                "Couldn’t start “{program}” — check the launch command in Settings"
+            )),
+            _ => Shown(launch_message(&e)),
+        })?;
         let client = match game {
-            Game::RuneLite => "RuneLite",
+            Game::RuneLite { .. } => "RuneLite",
             Game::Rs3 => "RuneScape",
         };
         self.watch(running, &character, client);
@@ -699,10 +781,15 @@ mod tests {
         }
     }
 
+    type Extra = (Option<String>, Option<PathBuf>);
+
     /// Records launches instead of starting anything.
     #[derive(Clone, Default)]
     struct FakeLauncher {
         launched: Arc<Mutex<Vec<(String, String)>>>,
+        /// The program around the game, and the user's own jar.
+        extras: Arc<Mutex<Vec<Extra>>>,
+        cannot_start: bool,
         /// Dropping one ends that game.
         running: Arc<Mutex<Vec<Sender<()>>>>,
         steps: Vec<Step>,
@@ -722,6 +809,9 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((game.into(), id.session_id.expose().to_owned()));
+            if self.cannot_start {
+                return Err(LaunchError::Spawn("entity not found".into()));
+            }
             let (end, running) = Running::fake();
             self.running.lock().unwrap().push(end);
             Ok(running)
@@ -731,17 +821,40 @@ mod tests {
     impl Launcher for FakeLauncher {
         fn runelite(
             &self,
-            _app: Option<&Path>,
-            _home: &Path,
+            which: RuneLite,
             id: &LaunchIdentity,
             tell: &dyn Fn(Step),
         ) -> Result<Running, LaunchError> {
+            self.extras.lock().unwrap().push((
+                which.wrapper.program().map(str::to_owned),
+                which.jar.map(Path::to_owned),
+            ));
             for step in &self.steps {
                 tell(step.clone());
             }
             self.record("runelite", id)
         }
-        fn rs3(&self, _app: &Path, id: &LaunchIdentity) -> Result<Running, LaunchError> {
+        fn configure_runelite(
+            &self,
+            _app: Option<&Path>,
+            home: &Path,
+            _tell: &dyn Fn(Step),
+        ) -> Result<(), LaunchError> {
+            let home = home.display().to_string();
+            self.launched
+                .lock()
+                .unwrap()
+                .push(("configure".into(), home));
+            Ok(())
+        }
+        fn rs3(
+            &self,
+            _app: &Path,
+            id: &LaunchIdentity,
+            wrapper: &Wrapper,
+        ) -> Result<Running, LaunchError> {
+            let program = wrapper.program().map(str::to_owned);
+            self.extras.lock().unwrap().push((program, None));
             self.record("rs3", id)
         }
         /// Pretends an explicit choice is valid and nothing is auto-detected.
@@ -913,6 +1026,8 @@ mod tests {
         Command::LaunchRuneLite {
             sub: "u1".into(),
             character_id: "a1".into(),
+            jar: None,
+            wrapper: Wrapper::default(),
         }
     }
 
@@ -1200,6 +1315,7 @@ mod tests {
         let events = h.run(Command::LaunchRs3 {
             sub: "u1".into(),
             character_id: "a1".into(),
+            wrapper: Wrapper::default(),
         });
         let errs = errors(&events);
         assert_eq!(errs.len(), 1);
@@ -1225,6 +1341,7 @@ mod tests {
         let launch = || Command::LaunchRs3 {
             sub: "u1".into(),
             character_id: "a1".into(),
+            wrapper: Wrapper::default(),
         };
         let h = Setup::new().with_account("session-1").start();
         let events = h.run(launch());
@@ -1319,6 +1436,7 @@ mod tests {
         let events = h.run(Command::LaunchRs3 {
             sub: "u1".into(),
             character_id: "a1".into(),
+            wrapper: Wrapper::default(),
         });
         assert!(errors(&events).is_empty(), "{events:?}");
         assert!(events.contains(&Event::Info(
@@ -1426,6 +1544,66 @@ mod tests {
     }
 
     #[test]
+    fn the_wrapper_and_the_users_own_jar_reach_the_launcher() {
+        let mut s = Setup::new().with_account("session-1");
+        let launcher = s.launcher.clone();
+        s.rs3 = Box::new(InstallsVersion);
+        let h = s.start();
+        let wrapper = || Wrapper::parse("run %command%").unwrap();
+        let jar = Some(PathBuf::from("/own.jar"));
+        let (sub, character_id) = ("u1".to_owned(), "a1".to_owned());
+        h.run(Command::LaunchRuneLite {
+            sub: sub.clone(),
+            character_id: character_id.clone(),
+            jar: jar.clone(),
+            wrapper: wrapper(),
+        });
+        h.run(Command::LaunchRs3 {
+            sub,
+            character_id,
+            wrapper: wrapper(),
+        });
+        let run = Some("run".to_owned());
+        assert_eq!(
+            *launcher.extras.lock().unwrap(),
+            [(run.clone(), jar), (run, None)]
+        );
+    }
+
+    #[test]
+    fn a_wrapper_that_cannot_start_is_named() {
+        for (wrapper, wanted) in [
+            ("runn %command%", "Couldn’t start “runn” — check the launch"),
+            ("%command%", "could not start the game"),
+        ] {
+            let mut s = Setup::new().with_account("session-1");
+            s.launcher.cannot_start = true;
+            let events = s.start().run(Command::LaunchRuneLite {
+                sub: "u1".into(),
+                character_id: "a1".into(),
+                jar: None,
+                wrapper: Wrapper::parse(wrapper).unwrap(),
+            });
+            let is_named = |e: &Event| matches!(e, Event::Error(t) if t.contains(wanted));
+            assert!(events.iter().any(is_named), "{events:?}");
+        }
+    }
+
+    #[test]
+    fn runelites_options_open_without_a_login() {
+        let mut s = Setup::new().with_account("session-1");
+        // Not even a session that works is needed.
+        s.accounts[0].needs_sign_in = true;
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let events = h.run(Command::ConfigureRuneLite { sub: "u1".into() });
+        let opened = |e: &Event| matches!(e, Event::Info(t) if t.contains("options for Main"));
+        assert!(events.iter().any(opened), "{events:?}");
+        let home = ("configure".to_owned(), "/nonexistent/home".to_owned());
+        assert_eq!(*launcher.launched.lock().unwrap(), [home]);
+    }
+
+    #[test]
     fn any_rs3_update_failure_falls_back_to_installed_copy() {
         for (make, reason) in rs3_failures() {
             let mut s = Setup::new().with_account("session-1");
@@ -1436,6 +1614,7 @@ mod tests {
             let events = h.run(Command::LaunchRs3 {
                 sub: "u1".into(),
                 character_id: "a1".into(),
+                wrapper: Wrapper::default(),
             });
             assert!(errors(&events).is_empty(), "{reason}: {events:?}");
             let info = format!("Couldn't update RS3 ({reason}); using the installed version");
@@ -1454,6 +1633,7 @@ mod tests {
             let events = h.run(Command::LaunchRs3 {
                 sub: "u1".into(),
                 character_id: "a1".into(),
+                wrapper: Wrapper::default(),
             });
             assert_eq!(errors(&events).len(), 1, "{reason}: {events:?}");
             assert!(launcher.launched.lock().unwrap().is_empty(), "{reason}");
@@ -1476,6 +1656,8 @@ mod tests {
         let events = h.run(Command::LaunchRuneLite {
             sub: "u1".into(),
             character_id: "nope".into(),
+            jar: None,
+            wrapper: Wrapper::default(),
         });
         assert_eq!(errors(&events).len(), 1);
         assert!(launcher.launched.lock().unwrap().is_empty());
@@ -1580,6 +1762,7 @@ mod tests {
                 Command::LaunchRs3 {
                     sub: "u1".into(),
                     character_id: "a1".into(),
+                    wrapper: Wrapper::default(),
                 },
                 Command::Remove { sub: "u1".into() },
             ],

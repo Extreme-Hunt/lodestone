@@ -384,6 +384,13 @@ impl LodestoneApp {
                     // Without an answer the last one stays: it says more than
                     // nothing, and the next question is minutes away.
                     if let Some(Got::Notice(notice)) = got {
+                        // The same words can come back another week.
+                        let closed = self.prefs.closed_notices.get(&game);
+                        let text = notice.text(SystemTime::now());
+                        if closed.is_some() && closed.map(String::as_str) != text {
+                            self.prefs.closed_notices.remove(&game);
+                            self.save_preferences();
+                        }
                         self.notices.insert(game, notice);
                     }
                 }
@@ -552,16 +559,15 @@ impl LodestoneApp {
             .retain(|_, picture| !matches!(picture, Picture::Failed));
     }
 
-    /// Which games have something to say, on every tab.
+    /// What to say about the games on screen: that of the tab, or all of them
+    /// in the simple view.
     pub(super) fn notices(&self) -> Vec<(Game, String)> {
-        let text = |notice: &Notice| match (&notice.message, notice.offline) {
-            (Some(message), _) => Some(message.clone()),
-            (None, true) => Some("Jagex has taken this game offline for now.".into()),
-            (None, false) => None,
-        };
+        let now = SystemTime::now();
         self.notices
             .iter()
-            .filter_map(|(game, notice)| Some((*game, text(notice)?)))
+            .filter(|(game, _)| self.prefs.simple_view || **game == self.prefs.game)
+            .filter_map(|(game, notice)| Some((*game, notice.text(now)?.to_owned())))
+            .filter(|(game, text)| self.prefs.closed_notices.get(game) != Some(text))
             .collect()
     }
 

@@ -50,7 +50,8 @@ impl Game {
 
     pub fn all_news(self) -> &'static str {
         match self {
-            Game::OldSchool => "https://secure.runescape.com/m=news/?oldschool=1",
+            // Its news page leads to RuneScape's; the front page has the right news.
+            Game::OldSchool => Game::OldSchool.website(),
             Game::RuneScape => "https://secure.runescape.com/m=news/",
             Game::Dragonwilds => "https://store.steampowered.com/news/app/1374490",
         }

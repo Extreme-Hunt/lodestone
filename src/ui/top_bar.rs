@@ -204,7 +204,7 @@ impl LodestoneApp {
     }
 
     /// Returns its height.
-    pub(super) fn notice_bar(&self, ui: &mut egui::Ui, below: Rect) -> f32 {
+    pub(super) fn notice_bar(&mut self, ui: &mut egui::Ui, below: Rect) -> f32 {
         let notices = self.notices();
         if notices.is_empty() {
             return 0.0;
@@ -213,7 +213,8 @@ impl LodestoneApp {
             valign: egui::Align::BOTTOM,
             ..TextFormat::simple(font, color)
         };
-        let width = below.width() - 56.0;
+        // The cross is at the right.
+        let width = below.width() - 92.0;
         let lines: Vec<_> = notices
             .iter()
             .map(|(game, message)| {
@@ -234,13 +235,16 @@ impl LodestoneApp {
             .collect();
         // Room for the ornament above.
         let mut at = below.min + vec2(28.0, 23.0);
-        let height = 38.0 + lines.iter().map(|line| line.size().y).sum::<f32>();
+        // High enough for its own cross.
+        let row = |line: &egui::Galley| line.size().y.max(24.0);
+        let height = 38.0 + lines.iter().map(|line| row(line)).sum::<f32>();
+        let mut closed = None;
         let bar = Rect::from_min_size(below.min, vec2(below.width(), height));
         ui.painter().rect_filled(bar, 0.0, theme::NOTICE);
         let edge = bar.with_min_y(bar.bottom() - 2.0);
         ui.painter().rect_filled(edge, 0.0, theme::FRAME);
         for ((game, message), line) in notices.iter().zip(lines) {
-            let rect = Rect::from_min_size(at, vec2(width, line.size().y));
+            let rect = Rect::from_min_size(at, vec2(width, row(&line)));
             let id = ui.scope_id().with(("notice", game));
             let label = ui.interact(rect, id, egui::Sense::hover());
             let spoken = format!("{}: {message}", game.name());
@@ -249,8 +253,31 @@ impl LodestoneApp {
             if line.elided {
                 label.on_hover_text(message);
             }
-            ui.painter().galley(at, line, theme::TEXT);
+            let top = rect.center().y - line.size().y / 2.0;
+            ui.painter()
+                .galley(egui::pos2(at.x, top), line, theme::TEXT);
             at.y = rect.bottom();
+
+            let center = egui::pos2(below.right() - 36.0, rect.center().y);
+            // Not into the row of the next game.
+            let high = if notices.len() == 1 {
+                widgets::ROW
+            } else {
+                rect.height().min(widgets::ROW)
+            };
+            let size = vec2(widgets::ROW, high);
+            let target = Rect::from_center_size(center, size);
+            let name = format!("Close {} notice", game.name());
+            let shut = widgets::area(ui, target, ("close notice", game), &name);
+            widgets::cross(ui.painter(), center, link_color(&shut));
+            widgets::focus_ring(ui, &shut);
+            if shut.clicked() {
+                closed = Some((*game, message.clone()));
+            }
+        }
+        if let Some((game, message)) = closed {
+            self.prefs.closed_notices.insert(game, message);
+            self.save_preferences();
         }
         height
     }

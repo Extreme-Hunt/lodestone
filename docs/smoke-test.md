@@ -29,7 +29,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P17 | Start a game and look at Lodestone again, then close the game | Lodestone stays open, or minimises when that is switched on in the settings; "Running now" lists it and stops doing so when it closes | | |
 | P18 | Dragonwilds tab, Play on Steam | Steam opens the game or offers to install it | | |
 | P19 | Background: the official wall, your own picture, a text file renamed to `.png` | the first two show at once and after a restart; the third gives a message and changes nothing | | |
-| P20 | With a maintenance notice of Jagex active (usually Wednesday morning, UTC) | the red bar shows it on every tab | | |
+| P20 | With a maintenance notice of Jagex active (usually Wednesday morning, UTC) | the red bar shows it on the tab of that game and in the simple view; closed with the cross it stays away, also after a restart | | |
 | P21 | Simple view: click RuneLite for a character of each account, right after each other | both start, one after the other; the window stays open; "RuneLite running" shows below both names until they close | | |
 | P22 | Windows installer: open it on a computer without Rust | installs without asking for an administrator, "Open Lodestone" starts it, listed with its icon under Settings, Apps | | n/a |
 | P23 | Open a newer installer while Lodestone is open | asks to close it first, then updates; accounts and settings are still there | | n/a |

@@ -133,8 +133,9 @@ impl Sources {
                 news::parse(&feed).map(Got::News)
             }
             Want::Notice(game) => {
-                let file = self.download(game.notice(), notice::MAX_BYTES)?;
-                notice::parse(&file).map(Got::Notice)
+                let url = Url::parse(game.notice()).ok()?;
+                let file = self.web.get(&url, notice::MAX_BYTES, &|_| {}).ok()?;
+                notice::parse(&file.body, file.last_modified.as_deref()).map(Got::Notice)
             }
             Want::Picture(url) => self.news_picture(url).map(Got::Picture),
             Want::Wall(wall) => self.wall(*wall, WALL_WIDTH).map(Got::Picture),

@@ -2993,7 +2993,7 @@ dependencies = [
 
 [[package]]
 name = "lodestone"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.23.1",
  "core-foundation 0.10.1",
@@ -3001,6 +3001,7 @@ dependencies = [
  "egui_kittest",
  "flate2",
  "getrandom 0.4.3",
+ "httpdate",
  "httpmock",
  "image",
  "jsonwebtoken",

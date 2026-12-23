@@ -27,6 +27,8 @@ use crate::settings::AccountEntry;
 struct FakeWeb {
     offline: Arc<Mutex<bool>>,
     notice: Arc<Mutex<String>>,
+    /// When the notice was written.
+    written: Arc<Mutex<Option<String>>>,
 }
 
 impl Web for FakeWeb {
@@ -39,7 +41,10 @@ impl Web for FakeWeb {
             return Err(DownloadError::Http("offline".into()));
         }
         if url.as_str() == Game::OldSchool.notice() {
-            return Ok(answer(self.notice.lock().unwrap().clone()));
+            return Ok(Reply {
+                last_modified: self.written.lock().unwrap().clone(),
+                ..answer(self.notice.lock().unwrap().clone())
+            });
         }
         if url.path().contains("news") {
             let item = |n: usize| {
@@ -669,7 +674,7 @@ fn news_opens_in_the_browser_and_can_be_retried() {
 }
 
 #[test]
-fn a_maintenance_notice_is_on_every_tab_and_can_be_switched_off() {
+fn a_maintenance_notice_is_on_its_own_tab_and_can_be_switched_off() {
     let web = FakeWeb::default();
     *web.notice.lock().unwrap() =
         r#"{"playDisabled":true,"psaEnabled":true,"psaMessage":"Back at noon."}"#.into();
@@ -680,11 +685,57 @@ fn a_maintenance_notice_is_on_every_tab_and_can_be_switched_off() {
     assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
     w.tell([Event::Idle]);
     w.click("RuneScape");
+    assert!(!w.sees("Back at noon."));
+    // All games are in the simple view.
+    w.click("Simple view");
+    assert!(w.sees("Old School: Back at noon."));
+    w.click("Full view");
+    w.click("Old School");
     assert!(w.sees("Old School: Back at noon."));
     w.click("Settings");
     w.click("Show maintenance notices");
     assert!(!w.sees("Back at noon."));
     assert!(!w.preferences().show_notices);
+}
+
+#[test]
+fn a_closed_notice_stays_closed_until_jagex_writes_another() {
+    let web = FakeWeb::default();
+    let say = |text: &str| {
+        *web.notice.lock().unwrap() =
+            format!(r#"{{"playDisabled":true,"psaEnabled":true,"psaMessage":"{text}"}}"#);
+    };
+    let open = |prefs: &Preferences| {
+        Window::remembering(web.clone(), web.clone(), SIZE, prefs).with_accounts()
+    };
+    say("Back at noon.");
+    let mut w = open(&Preferences::default());
+    w.click("Close Old School notice");
+    assert!(!w.sees("Back at noon."));
+    // It's still offline, whether the notice is closed or not.
+    assert!(w.sees("Play anyway"));
+
+    let prefs = w.preferences();
+    assert!(!open(&prefs).sees("Back at noon."));
+    say("Back at one.");
+    let w = open(&prefs);
+    assert!(w.sees("Old School: Back at one."));
+    // The first one may come back another week.
+    say("Back at noon.");
+    assert!(open(&w.preferences()).sees("Old School: Back at noon."));
+}
+
+#[test]
+fn a_notice_that_is_over_is_not_shown() {
+    let web = FakeWeb::default();
+    *web.notice.lock().unwrap() =
+        r#"{"psaEnabled":true,"psaMessage":"Reboot today at 11:30 UTC."}"#.into();
+    *web.written.lock().unwrap() = Some("Wed, 23 Dec 2020 10:00:58 GMT".into());
+    let w = Window::with(web.clone(), web.clone(), SIZE);
+    assert!(!w.sees("Reboot today"));
+    *web.written.lock().unwrap() = Some("Wed, 23 Dec 2099 10:00:58 GMT".into());
+    let w = Window::with(web.clone(), web, SIZE);
+    assert!(w.sees("Reboot today"));
 }
 
 #[test]
@@ -1098,6 +1149,8 @@ fn pictures_of_every_state() {
     *web.notice.lock().unwrap() = r#"{"playDisabled":true,"psaEnabled":true,"psaMessage":"9.00 am UTC: Worlds offline for about 30 minutes for this week's update."}"#.into();
     let mut w = Window::with(web.clone(), web.clone(), SIZE).with_accounts();
     shoot(&mut w, "notice");
+    w.harness.get_by_label("Close Old School notice").focus();
+    shoot(&mut w, "notice-close");
     *web.offline.lock().unwrap() = true;
     let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
     shoot(&mut w, "offline");

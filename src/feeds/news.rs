@@ -221,7 +221,7 @@ mod tests {
             let posts = parse(&get(game.news_feed())).unwrap();
             assert!(posts.iter().all(|p| !p.date.is_empty()), "{posts:?}");
             assert!(posts.iter().any(|p| p.picture.is_some()));
-            crate::feeds::notice::parse(&get(game.notice())).unwrap();
+            crate::feeds::notice::parse(&get(game.notice()), None).unwrap();
         }
     }
 }

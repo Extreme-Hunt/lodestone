@@ -49,6 +49,8 @@ pub struct Preferences {
     pub simple_view: bool,
     pub minimise_on_launch: bool,
     pub show_notices: bool,
+    /// The notice that the user closed. It stays closed until it changes.
+    pub closed_notices: BTreeMap<Game, String>,
     pub news_count: usize,
     pub background: Background,
     /// The name of the picture behind `Background::Own`.
@@ -64,6 +66,7 @@ impl Default for Preferences {
             simple_view: false,
             minimise_on_launch: false,
             show_notices: true,
+            closed_notices: BTreeMap::new(),
             news_count: 6,
             background: Background::default(),
             own_picture: None,

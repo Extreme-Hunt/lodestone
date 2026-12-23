@@ -1,0 +1,348 @@
+//! Background threads that fetch and decode what the window shows, apart from
+//! the worker that signs in and starts games.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
+
+use image::RgbImage;
+use url::Url;
+
+use super::news::{self, Post};
+use super::notice::{self, Notice};
+use super::{Game, pictures};
+use crate::clients::download::{Web, sha256_hex};
+use crate::preferences::Background;
+use crate::{files, platform};
+
+const THREADS: usize = 4;
+/// Twice the size of the large story, for sharp screens.
+const NEWS_WIDTH: u32 = 900;
+const WALL_WIDTH: u32 = 2560;
+const PREVIEW_WIDTH: u32 = 400;
+
+/// The wall on Jagex's own site. Never shipped with Lodestone.
+const OFFICIAL_WALL: &str = "https://framerusercontent.com/images/iDdQcdrgp08o0GsvjyA11iCg2c.jpg";
+const OFFICIAL_PREVIEW: &str =
+    "https://framerusercontent.com/images/iDdQcdrgp08o0GsvjyA11iCg2c.jpg?scale-down-to=512";
+const CASTLE: &[u8] = include_bytes!("../../assets/backgrounds/castle.jpg");
+const RUIN: &[u8] = include_bytes!("../../assets/backgrounds/ruin.jpg");
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Want {
+    News(Game),
+    Notice(Game),
+    /// A picture in the news.
+    Picture(Url),
+    Wall(Background),
+    /// A small version for the settings.
+    Preview(Background),
+    /// The user's own picture: copies it, then answers with the wall.
+    NewWall(PathBuf),
+}
+
+pub enum Got {
+    News(Vec<Post>),
+    Notice(Notice),
+    Picture(RgbImage),
+}
+
+/// What was asked, and what came of it. `None` when it failed.
+pub type Answer = (Want, Option<Got>);
+
+pub struct Loader {
+    /// For the internet, which can take long.
+    wants: Sender<Want>,
+    /// For what is on this computer, so it never waits for that.
+    local: Sender<Want>,
+    answers: Receiver<Answer>,
+}
+
+impl Loader {
+    /// `wake` is called after every answer.
+    pub fn new(sources: Sources, wake: impl Fn() + Send + Sync + 'static) -> Self {
+        let (wants, todo) = channel::<Want>();
+        let (local, local_todo) = channel::<Want>();
+        let (done, answers) = channel::<Answer>();
+        let todo = Arc::new(Mutex::new(todo));
+        let local_todo = Arc::new(Mutex::new(local_todo));
+        let shared = Arc::new((sources, wake));
+        for n in 0..=THREADS {
+            let todo = if n == THREADS { &local_todo } else { &todo };
+            let (todo, done, shared) = (todo.clone(), done.clone(), shared.clone());
+            let work = move || {
+                if n == 0 {
+                    pictures::remove_old(&shared.0.cache, SystemTime::now());
+                }
+                loop {
+                    // The lock is let go before the work starts.
+                    let next = todo.lock().unwrap_or_else(PoisonError::into_inner).recv();
+                    let Ok(want) = next else { return };
+                    // A bug in reading one picture must not stop the others.
+                    let got = catch_unwind(AssertUnwindSafe(|| shared.0.get(&want)));
+                    if done.send((want, got.ok().flatten())).is_err() {
+                        return;
+                    }
+                    (shared.1)();
+                }
+            };
+            std::thread::Builder::new()
+                .name("lodestone-loader".into())
+                .spawn(work)
+                .expect("starting a thread");
+        }
+        Self {
+            wants,
+            local,
+            answers,
+        }
+    }
+
+    pub fn ask(&self, want: Want) {
+        // Fails only when all threads are gone; then nothing can be loaded.
+        let is_local = match &want {
+            Want::Wall(wall) | Want::Preview(wall) => *wall != Background::Official,
+            Want::NewWall(_) => true,
+            Want::News(_) | Want::Notice(_) | Want::Picture(_) => false,
+        };
+        let to = if is_local { &self.local } else { &self.wants };
+        let _ = to.send(want);
+    }
+
+    pub fn answer(&self) -> Option<Answer> {
+        self.answers.try_recv().ok()
+    }
+}
+
+/// Where everything comes from.
+pub struct Sources {
+    pub web: Box<dyn Web>,
+    /// Small copies of news pictures.
+    pub cache: PathBuf,
+    /// The official wall and the user's own picture.
+    pub walls: PathBuf,
+}
+
+impl Sources {
+    fn get(&self, want: &Want) -> Option<Got> {
+        match want {
+            Want::News(game) => {
+                let feed = self.download(game.news_feed(), news::MAX_BYTES)?;
+                news::parse(&feed).map(Got::News)
+            }
+            Want::Notice(game) => {
+                let file = self.download(game.notice(), notice::MAX_BYTES)?;
+                notice::parse(&file).map(Got::Notice)
+            }
+            Want::Picture(url) => self.news_picture(url).map(Got::Picture),
+            Want::Wall(wall) => self.wall(*wall, WALL_WIDTH).map(Got::Picture),
+            Want::Preview(wall) => self.wall(*wall, PREVIEW_WIDTH).map(Got::Picture),
+            Want::NewWall(path) => self.copy_wall(path).map(Got::Picture),
+        }
+    }
+
+    fn download(&self, url: &str, limit: u64) -> Option<Vec<u8>> {
+        let url = Url::parse(url).ok()?;
+        Some(self.web.get(&url, limit, &|_| {}).ok()?.body)
+    }
+
+    /// The pictures can be megabytes each, so a small copy is kept.
+    fn news_picture(&self, url: &Url) -> Option<RgbImage> {
+        let name = format!("{}.jpg", sha256_hex(url.as_str().as_bytes()));
+        let kept = self.cache.join(name);
+        if let Some(picture) = read_file(&kept, NEWS_WIDTH) {
+            return Some(picture);
+        }
+        let bytes = self.download(url.as_str(), pictures::MAX_BYTES)?;
+        let picture = pictures::read(&bytes, NEWS_WIDTH)?;
+        if let Some(jpeg) = pictures::to_jpeg(&picture) {
+            // Without a copy it is downloaded again next time.
+            let _ = save(&kept, &jpeg);
+        }
+        Some(picture)
+    }
+
+    fn wall(&self, wall: Background, width: u32) -> Option<RgbImage> {
+        let kept = |name: &str| self.walls.join(name);
+        match wall {
+            Background::Castle => pictures::read(CASTLE, width),
+            Background::Ruin => pictures::read(RUIN, width),
+            Background::Own => read_file(&kept("own.jpg"), width),
+            Background::Official => {
+                let kept = kept("official.jpg");
+                if let Some(picture) = read_file(&kept, width) {
+                    return Some(picture);
+                }
+                if width == PREVIEW_WIDTH {
+                    let bytes = self.download(OFFICIAL_PREVIEW, pictures::MAX_BYTES)?;
+                    return pictures::read(&bytes, width);
+                }
+                let bytes = self.download(OFFICIAL_WALL, pictures::MAX_BYTES)?;
+                let picture = pictures::read(&bytes, width)?;
+                let _ = save(&kept, &bytes);
+                Some(picture)
+            }
+        }
+    }
+
+    /// Copied, so moving or deleting the original changes nothing.
+    fn copy_wall(&self, from: &Path) -> Option<RgbImage> {
+        let picture = read_file(from, WALL_WIDTH)?;
+        save(&self.walls.join("own.jpg"), &pictures::to_jpeg(&picture)?).ok()?;
+        Some(picture)
+    }
+}
+
+fn read_file(path: &Path, width: u32) -> Option<RgbImage> {
+    let size = std::fs::metadata(path).ok()?.len();
+    if size > pictures::MAX_BYTES * 4 {
+        return None;
+    }
+    pictures::read(&std::fs::read(path).ok()?, width)
+}
+
+fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        platform::create_private_dir(dir)?;
+    }
+    files::replace(path, bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use super::*;
+    use crate::clients::download::{DownloadError, Reply};
+
+    /// Answers every address with the same bytes and counts the questions.
+    struct FakeWeb(Vec<u8>, Arc<AtomicUsize>);
+
+    impl Web for FakeWeb {
+        fn get(&self, _: &Url, limit: u64, _: &dyn Fn(u64)) -> Result<Reply, DownloadError> {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            assert!(limit <= pictures::MAX_BYTES);
+            if self.0.is_empty() {
+                return Err(DownloadError::Http("offline".into()));
+            }
+            Ok(Reply {
+                body: self.0.clone(),
+                ..Default::default()
+            })
+        }
+        fn head(&self, _: &Url) -> Result<Reply, DownloadError> {
+            unreachable!()
+        }
+    }
+
+    fn sources(dir: &Path, body: &[u8]) -> (Sources, Arc<AtomicUsize>) {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let sources = Sources {
+            web: Box::new(FakeWeb(body.to_vec(), asked.clone())),
+            cache: dir.join("cache"),
+            walls: dir.join("walls"),
+        };
+        (sources, asked)
+    }
+
+    fn jpeg() -> Vec<u8> {
+        pictures::to_jpeg(&RgbImage::new(1200, 600)).unwrap()
+    }
+
+    fn size(got: Option<Got>) -> Option<(u32, u32)> {
+        match got? {
+            Got::Picture(p) => Some(p.dimensions()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn news_picture_is_downloaded_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sources, asked) = sources(dir.path(), &jpeg());
+        let want = Want::Picture(Url::parse("https://example.com/../a?b=../c").unwrap());
+        for _ in 0..2 {
+            assert_eq!(size(sources.get(&want)), Some((900, 450)));
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("cache")).unwrap().count(),
+            1
+        );
+    }
+
+    #[test]
+    fn damaged_copy_is_downloaded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sources, asked) = sources(dir.path(), &jpeg());
+        let want = Want::Picture(Url::parse("https://example.com/a").unwrap());
+        sources.get(&want).unwrap();
+        let copy = std::fs::read_dir(dir.path().join("cache")).unwrap().next();
+        std::fs::write(copy.unwrap().unwrap().path(), "half a pic").unwrap();
+        assert!(sources.get(&want).is_some());
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn built_in_walls_need_no_internet() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sources, asked) = sources(dir.path(), b"");
+        for wall in [Background::Castle, Background::Ruin] {
+            assert_eq!(size(sources.get(&Want::Preview(wall))), Some((400, 250)));
+        }
+        for wall in [Background::Official, Background::Own] {
+            assert!(sources.get(&Want::Wall(wall)).is_none());
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "only the official wall");
+    }
+
+    #[test]
+    fn official_wall_is_kept_and_its_preview_uses_that_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sources, asked) = sources(dir.path(), &jpeg());
+        assert!(sources.get(&Want::Preview(Background::Official)).is_some());
+        assert!(sources.get(&Want::Wall(Background::Official)).is_some());
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        for want in [Want::Wall, Want::Preview] {
+            assert!(sources.get(&want(Background::Official)).is_some());
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn own_wall_is_a_copy_and_a_bad_file_keeps_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sources, _) = sources(dir.path(), b"");
+        let original = dir.path().join("holiday.jpg");
+        std::fs::write(&original, jpeg()).unwrap();
+        assert!(sources.get(&Want::NewWall(original.clone())).is_some());
+        std::fs::write(&original, "not a picture").unwrap();
+        assert!(sources.get(&Want::NewWall(original)).is_none());
+        assert!(sources.get(&Want::NewWall(dir.path().into())).is_none());
+        let own = Want::Wall(Background::Own);
+        assert_eq!(size(sources.get(&own)), Some((1200, 600)));
+    }
+
+    #[test]
+    fn answers_come_back_and_wake_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sources, _) = sources(dir.path(), b"");
+        let (woken, wakes) = channel();
+        let woken = Mutex::new(woken);
+        let loader = Loader::new(sources, move || {
+            let _ = woken.lock().unwrap().send(());
+        });
+        for game in Game::ALL {
+            loader.ask(Want::News(game));
+        }
+        for _ in Game::ALL {
+            wakes.recv_timeout(Duration::from_secs(10)).unwrap();
+            let (want, got) = loader.answer().unwrap();
+            assert!(matches!(want, Want::News(_)) && got.is_none());
+        }
+        assert!(loader.answer().is_none());
+    }
+}

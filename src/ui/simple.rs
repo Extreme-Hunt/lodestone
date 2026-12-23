@@ -1,0 +1,237 @@
+//! The simple view: every character with its own buttons, for starting several
+//! games one after another. No tabs, no news.
+
+use eframe::egui::accesskit::Role;
+use eframe::egui::{
+    self, Align, CursorIcon, Margin, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
+    vec2,
+};
+
+use super::app::{LodestoneApp, Start, StartState, Task};
+use super::order::Order;
+use super::{theme, widgets};
+use crate::controller::Command;
+use crate::feeds::Game;
+use crate::settings::AccountEntry;
+
+const WIDTH: f32 = 640.0;
+const ROW: f32 = 54.0;
+/// Fits "Starting…", so nothing moves when the text changes.
+const BUTTON: egui::Vec2 = vec2(120.0, 40.0);
+const GRIP: f32 = 44.0;
+/// What each button starts, and its name in the list of running games.
+const CLIENTS: [(Game, &str); 2] = [
+    (Game::OldSchool, "RuneLite"),
+    (Game::RuneScape, "RuneScape"),
+];
+
+impl LodestoneApp {
+    pub(super) fn simple_view(&mut self, ui: &mut Ui) {
+        ScrollArea::vertical()
+            .auto_shrink(false)
+            .content_margin(Margin::symmetric(20, 28))
+            .show(ui, |ui| {
+                let all = ui.available_rect_before_wrap();
+                let side = ((all.width() - WIDTH) / 2.0).max(0.0);
+                let column = all.shrink2(vec2(side, 0.0));
+                ui.scope_builder(UiBuilder::new().max_rect(column), |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    if self.accounts.is_empty() {
+                        self.no_accounts(ui);
+                    }
+                    let mut order = Order::new("simple view");
+                    for account in self.accounts.clone() {
+                        let rect = plate(ui, |ui| self.account_rows(ui, &account, &order));
+                        order.add(rect);
+                    }
+                    self.finish_order(ui, &order);
+                    plate(ui, |ui| self.dragonwilds_row(ui));
+                });
+            });
+    }
+
+    fn no_accounts(&mut self, ui: &mut Ui) {
+        plate(ui, |ui| {
+            row(ui, "Your characters appear here", None, |ui| {
+                ui.add_enabled_ui(self.can_act(), |ui| {
+                    let text = "Sign in to Jagex";
+                    if widgets::button(ui, text, text).clicked() {
+                        self.send(Task::Other, Command::AddAccount);
+                    }
+                });
+            });
+        });
+    }
+
+    fn account_rows(&mut self, ui: &mut Ui, account: &AccountEntry, order: &Order) {
+        let line = heading(ui, &account.nickname);
+        // Its dots end where the buttons below it do.
+        let grip = line
+            .with_min_x(line.right() - GRIP)
+            .translate(vec2(16.0, 0.0));
+        self.grip(ui, order, grip, account);
+        if account.needs_sign_in {
+            let name = format!("Sign in to {} again", account.nickname);
+            row(ui, "Sign-in needed", None, |ui| {
+                ui.add_enabled_ui(self.can_act(), |ui| {
+                    if widgets::button(ui, "Sign in again", &name).clicked() {
+                        let sub = account.sub.clone();
+                        self.send(Task::Other, Command::ReSignIn { sub });
+                    }
+                });
+            });
+            return;
+        }
+        if account.characters.is_empty() {
+            row(ui, "No characters yet", None, |_| {});
+        }
+        for character in &account.characters {
+            let name = character.name();
+            let running: Vec<_> = CLIENTS
+                .iter()
+                .map(|(_, client)| *client)
+                .filter(|client| {
+                    let this = |g: &super::app::RunningGame| {
+                        g.character_id == character.account_id && g.client == *client
+                    };
+                    self.running.iter().any(this)
+                })
+                .collect();
+            let detail = (!running.is_empty()).then(|| format!("{} running", running.join(", ")));
+            row(ui, name, detail.as_deref(), |ui| {
+                // From the right.
+                for (game, client) in CLIENTS.into_iter().rev() {
+                    let start = Start {
+                        game,
+                        sub: account.sub.clone(),
+                        character_id: character.account_id.clone(),
+                    };
+                    self.start_button(ui, start, client, name);
+                }
+            });
+        }
+    }
+
+    fn start_button(&mut self, ui: &mut Ui, start: Start, client: &str, character: &str) {
+        let state = self.start_state(&start);
+        let works = state == StartState::Ready && self.can_start();
+        let (text, spoken, progress) = match state {
+            StartState::Ready => (client.into(), format!("Play {client} as {character}"), None),
+            StartState::Waiting => (
+                "Waiting…".into(),
+                format!("{client} as {character} is waiting"),
+                None,
+            ),
+            StartState::Starting(None) => (
+                "Starting…".into(),
+                format!("Starting {client} as {character}"),
+                None,
+            ),
+            StartState::Starting(Some(p)) => {
+                let percent = format!("{:.0}%", p * 100.0);
+                let spoken = format!("Downloading {client}, {percent}");
+                (percent, spoken, Some(p))
+            }
+        };
+        ui.add_enabled_ui(works, |ui| {
+            let (rect, response) = ui.allocate_exact_size(BUTTON, Sense::click());
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &spoken));
+            paint(ui, rect, &text, state, works, response.hovered(), progress);
+            widgets::focus_ring(ui, &response);
+            let why = match state {
+                StartState::Starting(_) => &self.busy_text,
+                StartState::Waiting => "Starts after the one before it",
+                StartState::Ready => "Lodestone is busy with something else",
+            };
+            let response = response.on_disabled_hover_text(why);
+            if works && response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                self.start(start);
+            }
+        });
+    }
+
+    fn dragonwilds_row(&mut self, ui: &mut Ui) {
+        row(ui, Game::Dragonwilds.name(), None, |ui| {
+            let name = "Play Dragonwilds on Steam";
+            if widgets::quiet_button(ui, "Play on Steam", name).clicked() {
+                self.open_dragonwilds(ui.ctx());
+            }
+        });
+    }
+}
+
+fn plate(ui: &mut Ui, content: impl FnOnce(&mut Ui)) -> Rect {
+    let inside = Margin::symmetric(16, 6);
+    let shown = widgets::plate().inner_margin(inside).show(ui, content);
+    ui.add_space(14.0);
+    shown.response.rect
+}
+
+fn heading(ui: &mut Ui, name: &str) -> Rect {
+    let size = vec2(ui.available_width(), widgets::ROW);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, name));
+    let font = theme::semibold(16.0);
+    let text = rect.with_max_x(rect.right() - GRIP);
+    widgets::line_in(ui, text, Align::Min, name, font, theme::GOLD);
+    rect
+}
+
+/// A name, something small below it, and buttons on the right. The name gets
+/// the space that the buttons leave.
+fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut Ui)) {
+    let size = vec2(ui.available_width(), ROW);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    if ui.min_rect().height() > ROW {
+        let line = Stroke::new(1.0, theme::HAIRLINE);
+        ui.painter().hline(rect.x_range(), rect.top(), line);
+    }
+    // For the keyboard and screen readers the name comes first.
+    let label = ui.interact(rect, ui.next_auto_id().with(name), Sense::hover());
+    let spoken = [Some(name), detail].into_iter().flatten();
+    let spoken = spoken.collect::<Vec<_>>().join(", ");
+    label.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
+    let layout = egui::Layout::right_to_left(Align::Center);
+    let used = ui.scope_builder(UiBuilder::new().max_rect(rect).layout(layout), |ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        buttons(ui);
+        ui.min_rect().left()
+    });
+    let text = rect.with_max_x(used.inner - 12.0);
+    let font = theme::regular(18.0);
+    let Some(detail) = detail else {
+        return widgets::line_in(ui, text, Align::Min, name, font, theme::TEXT);
+    };
+    let (above, below) = text
+        .shrink2(vec2(0.0, 6.0))
+        .split_top_bottom_at_fraction(0.56);
+    widgets::line_in(ui, above, Align::Min, name, font, theme::TEXT);
+    let small = theme::regular(14.0);
+    widgets::line_in(ui, below, Align::Min, detail, small, theme::WEAK_TEXT);
+}
+
+fn paint(
+    ui: &Ui,
+    rect: Rect,
+    text: &str,
+    state: StartState,
+    works: bool,
+    hot: bool,
+    progress: Option<f32>,
+) {
+    let painter = widgets::undimmed(ui);
+    let (fill, color) = match (state, works) {
+        (StartState::Ready, true) if hot => (theme::BRIGHT_GOLD, theme::DARK_TEXT),
+        (StartState::Ready, true) => (theme::GOLD, theme::DARK_TEXT),
+        _ => (theme::FIXED_STROKE, theme::TEXT),
+    };
+    painter.rect_filled(rect, 3.0, fill);
+    if let Some(done) = progress {
+        let done = rect.with_max_x(rect.left() + rect.width() * done);
+        painter.rect_filled(done, 3.0, theme::INNER_FRAME);
+    }
+    let font = theme::semibold(16.0);
+    let galley = widgets::lines(ui, text, font, color, rect.width() - 8.0, 1);
+    let at = rect.center() - galley.size() / 2.0;
+    painter.galley(at, galley, color);
+}

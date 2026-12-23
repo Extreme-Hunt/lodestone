@@ -1,0 +1,68 @@
+# Lodestone smoke test
+
+Run by hand after installing. For each item, fill in Observed. The first part is for
+Windows and Linux; the rest is for macOS.
+Never paste session, token or code values into this file.
+
+## Windows and Linux
+
+Needs real accounts and, on Linux, a real desktop (WSL is not enough).
+
+| # | Check | Expected | Windows | Linux |
+|---|-------|----------|---------|-------|
+| P1 | Install with the script, open from the Start or applications menu | opens with its icon, no black window | | |
+| P2 | Open it a second time | "Lodestone is already open" | | |
+| P3 | Add an account, paste the password with Ctrl-V, sign in completely | "Signed in as …"; the login window closes. If it stalls, close it: the message names the address that Lodestone blocked | | |
+| P4 | Add a second account | starts at an empty form | | |
+| P5 | Restart Lodestone | both accounts are there, no new sign-in needed | | |
+| P6 | Start RuneLite for one character of each account | first time downloads about 48 MB; both run at once, each logged in as its own character, no black window | | |
+| P7 | Close Lodestone while RuneLite runs | RuneLite keeps running | | |
+| P8 | Start RS3 | downloads, then starts logged in as the character | | |
+| P9 | Start RS3 for a second character | record whether both run | | |
+| P10 | Change one byte of `games/runelite/runelite-….jar`, start RuneLite | "damaged or changed; downloading them again", then it starts | | |
+| P11 | Go offline and start RuneLite | "Offline — check your connection and try again"; the account is not marked | | |
+| P12 | End Lodestone in the task manager while the login window is open | the login window closes within a second | | |
+| P13 | Linux: lock the password store, start a game | the desktop asks to unlock; cancelling gives a message and doesn't mark the account | n/a | |
+| P14 | Remove an account | gone after a restart; its RuneLite folder is still there | | |
+| P15 | Accounts, an account, Change next to the RuneLite folder: choose a folder, and once cancel | the dialog opens in front and the window doesn't freeze; the choice shows; cancelling changes nothing | | |
+| P16 | Uninstall with the script | program and menu entry gone; it says what is kept | | |
+| P17 | Start a game and look at Lodestone again, then close the game | Lodestone stays open, or minimises when that is switched on in the settings; "Running now" lists it and stops doing so when it closes | | |
+| P18 | Dragonwilds tab, Play on Steam | Steam opens the game or offers to install it | | |
+| P19 | Background: the official wall, your own picture, a text file renamed to `.png` | the first two show at once and after a restart; the third gives a message and changes nothing | | |
+| P20 | With a maintenance notice of Jagex active (usually Wednesday morning, UTC) | the red bar shows it on every tab | | |
+| P21 | Simple view: click RuneLite for a character of each account, right after each other | both start, one after the other; the window stays open; "RuneLite running" shows below both names until they close | | |
+| P22 | Windows installer: open it on a computer without Rust | installs without asking for an administrator, "Open Lodestone" starts it, listed with its icon under Settings, Apps | | n/a |
+| P23 | Open a newer installer while Lodestone is open | asks to close it first, then updates; accounts and settings are still there | | n/a |
+| P24 | Drag an account by its dots, in the simple view and in the Accounts menu | same new order in both, also after a restart | | |
+
+## macOS: setup checks
+
+| # | Check | Expected | Observed |
+|---|-------|----------|----------|
+| S1 | `scripts/create-signing-identity.sh`, then `security find-identity -v -p codesigning \| grep "Lodestone Local Signing"` | one line; running the script again exits 0 with no duplicate | |
+| S2 | `scripts/bundle.sh --install` (a "codesign wants to sign using key" prompt appears: click Allow, not Always Allow), then `codesign -dv ~/Applications/Lodestone.app 2>&1 \| grep 'Authority=Lodestone Local Signing'` | one matching line; a second `bundle.sh` asks for the key again (proves no always-allow ACL on the key) | |
+| S3 | Keychain-prompt acceptance: open the app, add an account, quit. Change a UI string, rebuild with `--install` (the signing-key prompt is expected: click Allow, not Always Allow), relaunch | no keychain prompt when the app runs after the rebuild; the account is still listed | |
+
+## macOS: checklist
+
+| # | Check | Expected | Observed |
+|---|-------|----------|----------|
+| 0 | Since the Windows and Linux work: put a harmless `{"scale":2}` in `<home>/.runelite/launcher/settings.json` and start RuneLite | RuneLite uses it (it is twice as large), which shows that this is the file its launcher reads | |
+| 1 | `LODESTONE_TEST_RS3_APP=/path/to/an/installed/RuneScape.app cargo test --lib -- --ignored` (library tests only: the login-window test is item 2, and `real_rs3_verifies` needs that variable) | passes (keychain, signatures, live RS3 install). The keychain test runs unsigned, so it does not prove the signed-app grant: S3 does | |
+| 2 | Login window | 500x800; Cmd-V and Cmd-A work; closing the window reports Cancelled; Cmd-Q reports Cancelled; a full sign-in reports Captured. The first three are also covered by `cargo test --test helper_smoke -- --ignored --nocapture` | |
+| 3 | Add both Jagex accounts | the second starts at an empty form (no reuse of the first login) | |
+| 4 | Consent loads right after stage-1 capture | consent page appears. If it fails, record it and add the `Continue` round-trip | |
+| 5 | Allowed hosts (spec 11.4, §6.3): run with `LODESTONE_DEBUG=1` (stderr) and sign in | stderr shows `allowed host:` only for `account.jagex.com` and `challenges.cloudflare.com`, and no `blocked host:` line. If a sign-in stalls, close the window: the error names the blocked host ("The sign-in page needed <host>, which Lodestone doesn't allow yet"); check what it is before adding it to `LOGIN_ALLOWED_HOSTS` | **Settled 2026-12-02:** a real sign-in navigated only to `account.jagex.com` and `challenges.cloudflare.com`; these became the allowlist |
+| 6 | `aud` values of both id_tokens (spec 11.3) | match `com_jagex_auth_desktop_launcher` and `1fddee4e-b100-4f4e-b2b0-097f9088f9d2` | **Settled 2026-12-02:** consent id_token `aud` = `["1fddee4e-b100-4f4e-b2b0-097f9088f9d2"]`, launcher id_token `aud` = `["com_jagex_auth_desktop_launcher"]`, exactly what the strict checks expect. The temporary `debug_aud` print was removed; a mismatch now shows only as a rejected sign-in |
+| 7 | Cloudflare check | completes inside the login window (about:blank / srcdoc frames allowed) | |
+| 8 | Launch RuneLite for one character per account at once | each uses its own `.runelite` (main: `~/.runelite`; alt: `<alt home>/.runelite`, where the alt home defaults to the only unused `~/Games/Jagex-Profiles/*` folder that has a `.runelite` (adding the alt then says "Using your existing RuneLite folder “alt” for …"), else `~/Games/Jagex-Profiles/<nickname>`, or is whatever folder you chose under Accounts, Change, e.g. the existing `~/Games/Jagex-Profiles/alt`). Check explicitly that the alt's `.runelite` gets new files (e.g. fresh logs/settings) and that the main's `~/.runelite` is not touched by the alt. Then put a deliberately bad `<alt home>/.runelite/launcher/settings.json` (e.g. `clientArguments` containing `--insecure-write-credentials`) in place: the alt launch must be refused. Restore it afterwards | |
+| 9 | RuneLite JVM guard | launch is refused if `-XX:+DisableAttachMechanism` is missing, or if an unknown JVM arg is added to the RuneLite config; the message names the offending argument | |
+| 10 | RuneLite update adding a JVM option | launch is blocked until the allow-list is updated. To spot it: the refusal message names the new option; compare against `vmarg_allowed` in `src/platform/macos/verify.rs` and add it only after reading what it does | |
+| 11 | RS3: two different characters at once | both run. If it fails, record the symptom; fallback is a per-account `HOME` (new task) | |
+| 12 | Remove an account | keychain item gone: `security find-generic-password -s local.lodestone.account -a <sub>` reports not found | |
+| 13 | Renewal: after a session expires (or revoke it on another device), launch | renewal happens. Record whether the refresh-token path works (spec 11.1) or falls back to "Sign-in needed" | |
+| 14 | Grep the logs and terminal output of the whole run for any session or token value | none present | |
+| 15 | Tampered RuneLite is refused: `cp -R /Applications/RuneLite.app /tmp/RL.app`, append one byte to `RuneLite.jar` inside the copy (`find /tmp/RL.app -name RuneLite.jar`), choose `/tmp/RL.app` in Settings, launch. Then change only `Contents/Resources/config.json` in a second copy (e.g. add a harmless key) and launch that | the first launch is refused with "Refusing to launch: … failed code-signature verification" and no RuneLite window appears; the second (config-only change) still launches. Use "Find automatically" afterwards to reset | |
+| 16 | Offline launch: turn Wi-Fi off, launch RuneLite for a signed-in account | error "Offline — check your connection and try again"; the account is not marked "needs sign-in" and launches again once Wi-Fi is back | |
+| 17 | RS3 offline fallback with RS3 already installed: block only the CDN (add `127.0.0.1 jagex.akamaized.net` to `/etc/hosts`), launch RS3, then remove the line | info "Couldn't update RS3 (network problem); using the installed version", and RS3 launches. With no RS3 installed (move `~/Library/Application Support/Lodestone/RuneScape.app` aside), the same launch is an error "Couldn't download RS3 — check your connection" | |
+| 18 | First RS3 install: with no installed RS3, launch RS3 | status "Downloading RS3 (first time, ~15 MB)…" with a progress bar; later launches say "Checking for RS3 updates…" | |

@@ -1,0 +1,89 @@
+# Installs, updates and removes the Windows installer for real, under another
+# name and in another folder, so your own Lodestone isn't touched.
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\test-installer.ps1
+$ErrorActionPreference = 'Stop'
+
+$name = 'Lodestone Installer Test'
+$code = '4C0B8C0E-6B0E-4B0B-9C55-2C2A3C7E11D7'
+$folder = Join-Path $env:LOCALAPPDATA "Programs\$name"
+$exe = Join-Path $folder 'Lodestone.exe'
+$shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk"
+$key = "HKCU:\Software\$name"
+$work = Join-Path ([IO.Path]::GetTempPath()) "lodestone-installer-$([Guid]::NewGuid().ToString('N'))"
+$shell = (Get-Process -Id $PID).Path
+$failed = $false
+
+function Test-That($what, $ok) {
+    if ($ok) { Write-Host "ok    $what" } else { Write-Host "WRONG $what" -ForegroundColor Red; $script:failed = $true }
+}
+function New-Installer($version) {
+    $out = Join-Path $work "$version.msi"
+    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'package-windows.ps1') `
+        -Name $name -UpgradeCode $code -Version $version -Out $out | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Building installer $version failed." }
+    $out
+}
+function Invoke-Installer($arguments) {
+    $run = Start-Process msiexec.exe -ArgumentList "$arguments /qn /norestart /l*v `"$work\msi.log`"" -PassThru -Wait
+    $run.ExitCode
+}
+function Get-Installed {
+    # Windows keeps 64-bit programs of one user in the list of the whole computer.
+    $lists = 'HKCU:', 'HKLM:' | ForEach-Object { "$_\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" }
+    @(Get-ItemProperty $lists -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq $name })
+}
+function Test-Clean {
+    -not ((Test-Path $folder) -or (Test-Path $shortcut) -or (Test-Path $key) -or (Get-Installed))
+}
+
+if (-not (Test-Clean)) { throw "Something of '$name' is still here from an earlier run. Remove it first." }
+# The installer refuses to run then, also this one.
+if (Get-Process Lodestone -ErrorAction SilentlyContinue) { throw 'Close Lodestone first.' }
+New-Item -ItemType Directory $work | Out-Null
+try {
+    $old = New-Installer '0.0.1'
+    $new = New-Installer '0.0.2'
+    $built = Join-Path (Split-Path $PSScriptRoot) 'target\installer\Lodestone.exe'
+    if ($env:CARGO_TARGET_DIR) { $built = Join-Path $env:CARGO_TARGET_DIR 'installer\Lodestone.exe' }
+    $right = (Get-FileHash $built).Hash
+
+    # As scripts\install-windows.ps1 leaves it, with another build of the same version.
+    New-Item -ItemType Directory $folder | Out-Null
+    Copy-Item $built $exe
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    [IO.File]::WriteAllBytes($exe, $bytes + [byte[]](1, 2, 3))
+
+    Test-That 'installs without an administrator' ((Invoke-Installer "/i `"$old`"") -eq 0)
+    Test-That 'replaces what the script had installed' ((Get-FileHash $exe).Hash -eq $right)
+    Test-That 'all files are there' ((Test-Path "$folder\WebView2Loader.dll") -and (Test-Path "$folder\Licences.html"))
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+    Test-That 'the Start menu entry opens it' ((Test-Path $shortcut) -and $link.TargetPath -eq $exe)
+    Test-That 'install-windows.ps1 can see it' ((Get-ItemProperty $key).InstallDir -eq "$folder\")
+    Test-That 'listed once, as 0.0.1' ("$((Get-Installed).DisplayVersion)" -eq '0.0.1')
+
+    # With its own folder, so your accounts aren't touched.
+    $start = New-Object Diagnostics.ProcessStartInfo $exe
+    $start.UseShellExecute = $false
+    $start.EnvironmentVariables['LOCALAPPDATA'] = $work
+    $open = [Diagnostics.Process]::Start($start)
+    Start-Sleep 4
+    Test-That 'refuses while Lodestone is open' (-not $open.HasExited -and (Invoke-Installer "/i `"$new`"") -eq 1603)
+    $null = $open.CloseMainWindow()
+    if (-not $open.WaitForExit(10000)) { $open.Kill(); $open.WaitForExit() }
+
+    Test-That 'updates' ((Invoke-Installer "/i `"$new`"") -eq 0)
+    Test-That 'listed once, as 0.0.2' ("$((Get-Installed).DisplayVersion)" -eq '0.0.2')
+    Test-That 'works after the update' ((Get-FileHash $exe).Hash -eq $right)
+    Test-That 'refuses an older version' ((Invoke-Installer "/i `"$old`"") -eq 1603)
+    Test-That 'and leaves the newer one' ("$((Get-Installed).DisplayVersion)" -eq '0.0.2' -and (Test-Path $exe))
+
+    Test-That 'removes' ((Invoke-Installer "/x `"$new`"") -eq 0)
+    Test-That 'and leaves nothing behind' (Test-Clean)
+}
+finally {
+    foreach ($entry in Get-Installed) { $null = Invoke-Installer "/x $($entry.PSChildName)" }
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($failed) { exit 1 }

@@ -1,0 +1,171 @@
+//! Everything that differs per system. Each system's module exports the same
+//! items, so the rest of the code has no `cfg(target_os)` of its own.
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+#[cfg(windows)]
+use windows as system;
+
+pub use system::{
+    CHOOSES_RUNELITE, Family, LOGIN_START_MESSAGE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE,
+    cache_dir, create_file, create_private_dir, data_dir, detach, is_injection_var, java_can_read,
+    login, open_address, open_store, rs3_installer, settings_dir, system_launcher,
+};
+
+#[cfg(test)]
+pub use system::INJECTION_EXAMPLES;
+
+/// Windows gives these names to devices, whatever the ending or case.
+pub fn is_reserved_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let numbered = |prefix: &str| {
+        let rest = stem
+            .get(..3)
+            .filter(|p| p.eq_ignore_ascii_case(prefix))
+            .and_then(|_| stem.get(3..));
+        rest.is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+    };
+    ["con", "prn", "aux", "nul"]
+        .iter()
+        .any(|r| stem.eq_ignore_ascii_case(r))
+        || numbered("com")
+        || numbered("lpt")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_device_names_are_recognised() {
+        for name in ["CON", "nul", "Aux.txt", "com1", "LPT9.tar.gz", "con "] {
+            assert!(is_reserved_name(name), "{name}");
+        }
+        for name in ["", "Con Man", "COM", "COM0", "COM10", "Zezima", "éé1"] {
+            assert!(!is_reserved_name(name), "{name}");
+        }
+    }
+}
+
+#[cfg(unix)]
+mod unix {
+    use std::fs::{self, File, OpenOptions};
+    use std::io;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::os::unix::process::CommandExt;
+    use std::path::Path;
+    use std::process::{Child, Command, Stdio};
+
+    use rustix::process::{Pid, test_kill_process_group};
+
+    /// Creates `dir` readable by this user only.
+    pub fn create_private_dir(dir: &Path) -> io::Result<()> {
+        fs::create_dir_all(dir)?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+    }
+
+    /// Creates a new file. Fails if anything, including a link, is there.
+    pub fn create_file(path: &Path, executable: bool) -> io::Result<File> {
+        let mode = if executable { 0o755 } else { 0o644 };
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(path)?;
+        // Defeat the umask so the mode is exactly as declared.
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
+        Ok(file)
+    }
+
+    /// In its own process group, so signals to Lodestone don't reach it.
+    pub fn detach(cmd: &mut Command) {
+        cmd.process_group(0);
+    }
+
+    /// A program and everything it starts, when `detach` was used on it.
+    pub struct Family(Option<Pid>);
+
+    impl Family {
+        pub fn of(child: &Child) -> Self {
+            Self(Some(Pid::from_child(child)))
+        }
+
+        pub fn is_running(&self) -> bool {
+            self.0
+                .is_some_and(|group| test_kill_process_group(group).is_ok())
+        }
+    }
+
+    /// Runs the system's own command for opening an address.
+    pub fn open_with(program: &str, address: &str) -> io::Result<()> {
+        let status = Command::new(program)
+            .arg(address)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other("no program opens this address"))
+        }
+    }
+
+    pub mod login {
+        use std::time::Duration;
+
+        /// How often to check whether Lodestone is still running.
+        const PARENT_POLL: Duration = Duration::from_secs(1);
+
+        /// The parent has gone when we were given another one since `start`.
+        fn parent_gone(start: u32, now: u32) -> bool {
+            now != start || now == 1
+        }
+
+        /// If Lodestone quits mid-sign-in, close the login window too: nobody
+        /// is left to read the reply. Exits without writing anything.
+        pub fn watch_parent() {
+            let start = std::os::unix::process::parent_id();
+            let spawned = std::thread::Builder::new()
+                .name("parent-watch".into())
+                .spawn(move || {
+                    loop {
+                        if parent_gone(start, std::os::unix::process::parent_id()) {
+                            std::process::exit(1);
+                        }
+                        std::thread::sleep(PARENT_POLL);
+                    }
+                });
+            if spawned.is_err() {
+                std::process::exit(1);
+            }
+        }
+
+        /// The helper watches its parent itself, so there is nothing to hold.
+        pub fn tie_to_us(_helper: &std::process::Child) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use super::parent_gone;
+
+            #[test]
+            fn parent_gone_only_when_reparented() {
+                assert!(!parent_gone(4242, 4242));
+                assert!(parent_gone(4242, 1), "reparented to init");
+                assert!(parent_gone(4242, 777), "reparented to a subreaper");
+                assert!(parent_gone(1, 1), "already orphaned at start");
+            }
+        }
+    }
+}

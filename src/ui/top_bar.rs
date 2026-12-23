@@ -1,0 +1,334 @@
+//! The bar at the top: tabs, accounts and settings. Below it, what Jagex says
+//! about maintenance.
+
+use eframe::egui::accesskit::{Live, Role};
+use eframe::egui::epaint::StrokeKind;
+use eframe::egui::epaint::text::{LayoutJob, TextFormat, TextWrapping};
+use eframe::egui::{
+    self, Align2, Color32, FontId, Popup, PopupCloseBehavior, Pos2, Rect, Shape, Stroke, pos2, vec2,
+};
+
+use super::app::{Dialog, LodestoneApp, Task};
+use super::order::Order;
+use super::{settings, theme, widgets};
+use crate::controller::Command;
+use crate::feeds::Game;
+
+pub const HEIGHT: f32 = 79.0;
+/// The copper line at the bottom.
+const EDGE: f32 = 3.0;
+
+impl LodestoneApp {
+    pub(super) fn top_bar(&mut self, ui: &mut egui::Ui, bar: Rect) {
+        let wide = bar.width() > 860.0;
+        let inside = bar.with_max_y(bar.bottom() - EDGE);
+        let (top, bottom) = (Color32::from_gray(0x1D), Color32::from_gray(0x2C));
+        widgets::gradient(ui.painter(), inside, top, bottom);
+
+        let mut x = bar.left() + 20.0;
+        cube(ui.painter(), pos2(x + 17.0, inside.center().y));
+        x += 42.0;
+        let simple = self.prefs.simple_view;
+        if wide || simple {
+            let at = pos2(x, inside.center().y);
+            let brand = theme::bold(18.0);
+            let text = ui
+                .painter()
+                .text(at, Align2::LEFT_CENTER, "Lodestone", brand, theme::GOLD);
+            x = text.right() + 26.0;
+        }
+        let padding = if wide { 20.0 } else { 14.0 };
+        if !simple {
+            for game in Game::ALL {
+                x = self.tab(ui, inside, x, padding, game);
+            }
+        }
+        self.gear(ui, inside);
+        let left = self.accounts_button(ui, inside);
+        self.view_button(ui, inside, left, wide || simple);
+    }
+
+    /// Returns where the next one starts.
+    fn tab(&mut self, ui: &mut egui::Ui, bar: Rect, x: f32, padding: f32, game: Game) -> f32 {
+        let is_open = self.prefs.game == game;
+        let font = theme::semibold(17.0);
+        let text = widgets::lines(ui, game.name(), font, theme::TEXT, f32::INFINITY, 1);
+        let width = text.size().x + padding * 2.0;
+        let rect = Rect::from_min_size(pos2(x, bar.top()), vec2(width, bar.height()));
+        let tab = widgets::area(ui, rect, ("tab", game), game.name());
+        widgets::chosen(&tab, Role::Tab, is_open);
+        let color = if is_open || tab.hovered() {
+            Color32::WHITE
+        } else {
+            theme::SOFT_TEXT
+        };
+        if is_open {
+            ui.painter().rect_filled(rect, 0.0, theme::HOVER);
+            let line = rect.with_min_y(rect.bottom() - 4.0);
+            ui.painter().rect_filled(line, 0.0, theme::GOLD);
+        }
+        let at = rect.center() - text.size() / 2.0;
+        ui.painter()
+            .galley_with_override_text_color(at, text, color);
+        if tab.has_focus() {
+            let ring = rect.shrink(3.0);
+            let stroke = Stroke::new(3.0, Color32::WHITE);
+            ui.painter()
+                .rect_stroke(ring, 3.0, stroke, StrokeKind::Middle);
+        }
+        if tab.clicked() && !is_open {
+            // A menu that a screen reader opened stays open otherwise.
+            Popup::close_all(ui.ctx());
+            self.prefs.game = game;
+            self.save_preferences();
+        }
+        rect.right()
+    }
+
+    fn gear(&mut self, ui: &mut egui::Ui, bar: Rect) {
+        let center = pos2(bar.right() - 42.0, bar.center().y);
+        let rect = Rect::from_center_size(center, vec2(44.0, 44.0));
+        let gear = widgets::area(ui, rect, "gear", "Settings").on_hover_text("Settings");
+        paint_gear(ui.painter(), center, link_color(&gear));
+        widgets::focus_ring(ui, &gear);
+        if gear.clicked() {
+            self.open_dialog(Dialog::Settings(settings::Page::General), &gear, gear.id);
+        }
+    }
+
+    /// Between the simple view and everything. Only a picture where the tabs
+    /// need the room.
+    fn view_button(&mut self, ui: &mut egui::Ui, bar: Rect, right: f32, with_text: bool) {
+        let name = if self.prefs.simple_view {
+            "Full view"
+        } else {
+            "Simple view"
+        };
+        let font = theme::semibold(16.0);
+        let text = widgets::lines(ui, name, font, theme::LINK, f32::INFINITY, 1);
+        let width = if with_text {
+            text.size().x + 48.0
+        } else {
+            44.0
+        };
+        let corner = pos2(right - width, bar.center().y - 22.0);
+        let rect = Rect::from_min_size(corner, vec2(width, 44.0));
+        let mut button = widgets::area(ui, rect, "view", name);
+        if !with_text {
+            button = button.on_hover_text(name);
+        }
+        let color = link_color(&button);
+        paint_list(ui.painter(), rect.left_center() + vec2(22.0, 0.0), color);
+        if with_text {
+            let at = pos2(rect.left() + 38.0, rect.center().y - text.size().y / 2.0);
+            ui.painter()
+                .galley_with_override_text_color(at, text, color);
+        }
+        widgets::focus_ring(ui, &button);
+        if button.clicked() {
+            self.switch_view(ui.ctx());
+        }
+    }
+
+    /// Returns its left side.
+    fn accounts_button(&mut self, ui: &mut egui::Ui, bar: Rect) -> f32 {
+        let font = theme::semibold(16.0);
+        let text = widgets::lines(ui, "Accounts", font, theme::LINK, f32::INFINITY, 1);
+        let size = vec2(text.size().x + 42.0, 44.0);
+        let right = bar.right() - 70.0;
+        let rect = Rect::from_min_size(pos2(right - size.x, bar.center().y - 22.0), size);
+        let button = widgets::area(ui, rect, "accounts", "Accounts");
+        let color = link_color(&button);
+        let at = pos2(rect.left() + 10.0, rect.center().y - text.size().y / 2.0);
+        ui.painter()
+            .galley_with_override_text_color(at, text, color);
+        let arrow = pos2(rect.right() - 14.0, rect.center().y);
+        widgets::chevron(ui.painter(), arrow, color);
+        widgets::focus_ring(ui, &button);
+
+        widgets::opens_menu(&button);
+        // The rows close it themselves; letting go of a grip doesn't.
+        let menu = Popup::menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        menu.width(320.0).show(|ui| {
+            ui.set_width(320.0);
+            let room = ui.ctx().content_rect().height() - HEIGHT - 60.0;
+            egui::ScrollArea::vertical()
+                .max_height(room)
+                .show(ui, |ui| {
+                    let mut order = Order::new("menu");
+                    let grips = self.accounts.len() > 1;
+                    for account in self.accounts.clone() {
+                        let right = if account.needs_sign_in {
+                            ("Sign-in needed", theme::WARN)
+                        } else {
+                            ("Manage", theme::WEAK_TEXT)
+                        };
+                        let (rect, _) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), widgets::ROW),
+                            egui::Sense::hover(),
+                        );
+                        order.add(rect);
+                        let split = rect.right() - if grips { 44.0 } else { 0.0 };
+                        let (left, grip) = rect.split_left_right_at_x(split);
+                        let left = egui::UiBuilder::new().max_rect(left);
+                        let row = ui
+                            .scope_builder(left, |ui| {
+                                widgets::menu_row(ui, &account.nickname, Some(right))
+                            })
+                            .inner;
+                        widgets::role(&row, Role::MenuItem);
+                        let row = row.accessible_name(format!("{}: {}", account.nickname, right.0));
+                        if row.clicked() {
+                            let dialog = Dialog::Account {
+                                sub: account.sub.clone(),
+                                removing: false,
+                            };
+                            self.open_dialog(dialog, &row, button.id);
+                        }
+                        self.grip(ui, &order, grip, &account);
+                    }
+                    self.finish_order(ui, &order);
+                    if !self.accounts.is_empty() {
+                        ui.separator();
+                    }
+                    ui.add_enabled_ui(self.can_act(), |ui| {
+                        let add = widgets::menu_row(ui, "Add Jagex account", None);
+                        widgets::role(&add, Role::MenuItem);
+                        if add.clicked() {
+                            self.send(Task::Other, Command::AddAccount);
+                        }
+                    });
+                });
+        });
+        rect.left()
+    }
+
+    /// Returns its height.
+    pub(super) fn notice_bar(&self, ui: &mut egui::Ui, below: Rect) -> f32 {
+        let notices = self.notices();
+        if notices.is_empty() {
+            return 0.0;
+        }
+        let format = |font: FontId, color| TextFormat {
+            valign: egui::Align::BOTTOM,
+            ..TextFormat::simple(font, color)
+        };
+        let width = below.width() - 56.0;
+        let lines: Vec<_> = notices
+            .iter()
+            .map(|(game, message)| {
+                let mut job = LayoutJob {
+                    wrap: TextWrapping {
+                        max_width: width,
+                        max_rows: 3,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+                let name = format!("{}  ", game.name());
+                job.append(&name, 0.0, format(theme::bold(16.0), theme::TITLE));
+                let text = Color32::from_rgb(0xFF, 0xF3, 0xDF);
+                job.append(message, 0.0, format(theme::regular(16.0), text));
+                ui.painter().layout_job(job)
+            })
+            .collect();
+        // Room for the ornament above.
+        let mut at = below.min + vec2(28.0, 23.0);
+        let height = 38.0 + lines.iter().map(|line| line.size().y).sum::<f32>();
+        let bar = Rect::from_min_size(below.min, vec2(below.width(), height));
+        ui.painter().rect_filled(bar, 0.0, theme::NOTICE);
+        let edge = bar.with_min_y(bar.bottom() - 2.0);
+        ui.painter().rect_filled(edge, 0.0, theme::FRAME);
+        for ((game, message), line) in notices.iter().zip(lines) {
+            let rect = Rect::from_min_size(at, vec2(width, line.size().y));
+            let id = ui.scope_id().with(("notice", game));
+            let label = ui.interact(rect, id, egui::Sense::hover());
+            let spoken = format!("{}: {message}", game.name());
+            label.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, &spoken));
+            widgets::announce(&label, Live::Polite);
+            if line.elided {
+                label.on_hover_text(message);
+            }
+            ui.painter().galley(at, line, theme::TEXT);
+            at.y = rect.bottom();
+        }
+        height
+    }
+}
+
+fn link_color(response: &egui::Response) -> Color32 {
+    if response.hovered() {
+        Color32::WHITE
+    } else {
+        theme::LINK
+    }
+}
+
+/// The copper edge and the gem, which hang over what is below the bar.
+pub fn ornament(ui: &egui::Ui, bar: Rect, wide: bool) {
+    let painter = ui.painter();
+    let edge = bar.with_min_y(bar.bottom() - EDGE);
+    painter.rect_filled(edge, 0.0, theme::COPPER);
+    let below = Stroke::new(1.0, theme::COPPER.gamma_multiply(0.53));
+    painter.hline(bar.x_range(), bar.bottom() + 5.0, below);
+    if !wide {
+        return;
+    }
+    let origin = pos2(bar.center().x - 55.0, bar.bottom() - 10.0);
+    let at = |x: f32, y: f32| origin + vec2(x, y);
+    let shape = |points: Vec<Pos2>, color| Shape::convex_polygon(points, color, Stroke::NONE);
+    let dark = Color32::from_gray(0x1B);
+    painter.add(shape(
+        vec![at(28.0, 1.0), at(82.0, 1.0), at(55.0, 28.0)],
+        dark,
+    ));
+    let line = [
+        (8.0, 9.0),
+        (28.0, 9.0),
+        (55.0, 28.0),
+        (82.0, 9.0),
+        (102.0, 9.0),
+    ];
+    let line = line.map(|(x, y)| at(x, y)).to_vec();
+    painter.add(Shape::line(line, Stroke::new(2.5, theme::GOLD)));
+    let gem = [(55.0, 4.0), (63.0, 12.0), (55.0, 20.0), (47.0, 12.0)];
+    painter.add(shape(gem.map(|(x, y)| at(x, y)).to_vec(), theme::GOLD));
+}
+
+/// Three lines with a dot in front.
+fn paint_list(painter: &egui::Painter, center: Pos2, color: Color32) {
+    for y in [-6.0, 0.0, 6.0] {
+        painter.circle_filled(center + vec2(-7.0, y), 1.6, color);
+        let line = [center + vec2(-3.0, y), center + vec2(8.0, y)];
+        painter.line_segment(line, Stroke::new(2.0, color));
+    }
+}
+
+fn paint_gear(painter: &egui::Painter, center: Pos2, color: Color32) {
+    painter.circle_stroke(center, 5.5, Stroke::new(3.5, color));
+    let stroke = Stroke::new(3.5, color);
+    for n in 0..8 {
+        let out = egui::Vec2::angled(n as f32 * std::f32::consts::TAU / 8.0);
+        painter.line_segment([center + out * 6.5, center + out * 11.0], stroke);
+    }
+}
+
+/// The app icon's stone.
+fn cube(painter: &egui::Painter, center: Pos2) {
+    let at = |(x, y): (f32, f32)| center + (vec2(x, y) - vec2(100.0, 91.0)) * 0.347;
+    for (points, color) in [
+        ([(100.0, 46.0), (64.0, 68.0), (100.0, 92.0)], 0xE6C877),
+        ([(100.0, 46.0), (136.0, 68.0), (100.0, 92.0)], 0xC8A24A),
+        ([(136.0, 68.0), (136.0, 112.0), (100.0, 92.0)], 0x9C7C32),
+        ([(136.0, 112.0), (100.0, 136.0), (100.0, 92.0)], 0x6E5420),
+        ([(100.0, 136.0), (64.0, 112.0), (100.0, 92.0)], 0x86682A),
+        ([(64.0, 112.0), (64.0, 68.0), (100.0, 92.0)], 0xD2B05A),
+    ] {
+        let points = points.map(at).to_vec();
+        painter.add(Shape::convex_polygon(
+            points,
+            theme::hex(color),
+            Stroke::NONE,
+        ));
+    }
+}

@@ -1,0 +1,1632 @@
+//! The background worker between the window and everything that blocks:
+//! sign-in, session checks, RS3 installs and launches. One thread processes
+//! `Command`s strictly in order, which also serialises RS3 installs.
+//!
+//! `Event`s carry only plain user-facing text and non-secret data: every
+//! message is built from an error's `Display`, which never includes a secret
+//! or a response body.
+
+use std::cell::{Cell, RefCell};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use crate::accounts::{AccountError, Accounts, SessionStatus};
+use crate::auth::AuthError;
+use crate::auth::api::{AuthApi, Character};
+use crate::auth::idtoken::JwksSource;
+use crate::auth::login::LoginAttempt;
+use crate::clients::download::DownloadError;
+use crate::clients::launch::{LaunchError, LaunchIdentity, Running};
+use crate::clients::rs3::Rs3Error;
+use crate::clients::rs3::install::InstallOutcome;
+use crate::clients::runelite::RuneLiteError;
+use crate::clients::{Launcher, Rs3Installer, Step};
+use crate::ipc::{HelperRequest, HelperResponse, blocked_host_in, blocked_host_reason};
+use crate::platform::{LOGIN_START_MESSAGE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE};
+use crate::settings::{AccountEntry, Settings, SettingsError};
+use crate::store::{SecretStore, StoreError};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    AddAccount,
+    ReSignIn { sub: String },
+    Remove { sub: String },
+    LaunchRuneLite { sub: String, character_id: String },
+    LaunchRs3 { sub: String, character_id: String },
+    UpdateRs3,
+    SetRuneLiteHome { sub: String, path: PathBuf },
+    SetRuneLiteApp { path: Option<PathBuf> },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    AccountsChanged(Vec<AccountEntry>),
+    /// The non-account settings the Settings window shows.
+    SettingsChanged {
+        /// The user's explicit choice, if any.
+        runelite_app: Option<PathBuf>,
+        /// Where a launch would find RuneLite right now (same lookup as a
+        /// launch), or `None` if it would not.
+        runelite_found: Option<PathBuf>,
+        /// The version of Lodestone's own copy, where it keeps one.
+        runelite_version: Option<String>,
+        rs3_version: Option<String>,
+    },
+    Busy(String),
+    Progress(f32),
+    Info(String),
+    Error(String),
+    GameStarted {
+        character_id: String,
+        id: u64,
+        character: String,
+        client: &'static str,
+    },
+    /// The program behind `GameStarted` ended.
+    GameClosed(u64),
+    Idle,
+}
+
+pub type HelperFn = Box<dyn Fn(&HelperRequest) -> HelperResponse + Send>;
+
+pub struct Deps {
+    pub store: Box<dyn SecretStore>,
+    pub api: Box<dyn AuthApi>,
+    pub jwks: Box<dyn JwksSource + Send>,
+    pub rs3: Box<dyn Rs3Installer>,
+    pub launcher: Box<dyn Launcher>,
+    pub helper: HelperFn,
+    pub settings_path: PathBuf,
+    /// Holds the RS3 install.
+    pub rs3_dir: PathBuf,
+    /// The user's home folder, where new accounts' RuneLite homes are chosen.
+    pub home: PathBuf,
+    pub now: Box<dyn Fn() -> i64 + Send>,
+}
+
+/// Starts the worker. It first reports the current accounts and settings,
+/// then handles each command in order, ending every one with `Event::Idle`.
+/// The worker stops when the command sender is dropped. `wake` is called
+/// after every event, so the window doesn't have to keep looking.
+pub fn spawn(
+    deps: Deps,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> (Sender<Command>, Receiver<Event>, Finish) {
+    let (cmd_tx, cmd_rx) = channel::<Command>();
+    let (ev_tx, ev_rx) = channel::<Event>();
+    let signing_in = Arc::new(AtomicBool::new(false));
+    let finish_signing_in = signing_in.clone();
+    let thread = std::thread::Builder::new()
+        .name("lodestone-worker".into())
+        .spawn(move || {
+            let worker = Worker {
+                deps,
+                events: Events {
+                    to: ev_tx,
+                    wake: Arc::new(wake),
+                },
+                games: Cell::new(0),
+                signing_in,
+            };
+            worker.startup();
+            for cmd in cmd_rx {
+                // A bug in one command must not take the worker down with it.
+                // The worker holds no state between commands (settings are
+                // re-read each time), so carrying on after a panic is safe.
+                let handled = catch_unwind(AssertUnwindSafe(|| worker.handle(cmd)));
+                if handled.is_err() {
+                    worker.emit(Event::Error(
+                        "Something went wrong; please try again".into(),
+                    ));
+                }
+                worker.emit(Event::Idle);
+            }
+        })
+        .expect("spawning the worker thread");
+    let finish = Finish {
+        thread,
+        signing_in: finish_signing_in,
+    };
+    (cmd_tx, ev_rx, finish)
+}
+
+/// The end of the worker, for after the window has closed.
+pub struct Finish {
+    thread: JoinHandle<()>,
+    signing_in: Arc<AtomicBool>,
+}
+
+impl Finish {
+    /// Gives the worker a moment to end what it is doing, such as starting a
+    /// game or saving a renewed login. Drop the command sender first. Doesn't
+    /// wait for someone who is still signing in.
+    pub fn wait(self, at_most: Duration) {
+        let end = Instant::now() + at_most;
+        while !self.thread.is_finished()
+            && !self.signing_in.load(Ordering::Relaxed)
+            && Instant::now() < end
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Events {
+    to: Sender<Event>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Events {
+    fn send(&self, e: Event) {
+        // The window may already be gone; nothing to do then.
+        let _ = self.to.send(e);
+        (self.wake)();
+    }
+}
+
+struct Worker {
+    deps: Deps,
+    events: Events,
+    /// How many games were started, to tell them apart.
+    games: Cell<u64>,
+    /// While the sign-in window is open.
+    signing_in: Arc<AtomicBool>,
+}
+
+/// A failure already turned into the text the user sees.
+struct Shown(String);
+
+impl From<String> for Shown {
+    fn from(s: String) -> Self {
+        Shown(s)
+    }
+}
+
+impl From<&str> for Shown {
+    fn from(s: &str) -> Self {
+        Shown(s.to_owned())
+    }
+}
+
+impl From<SettingsError> for Shown {
+    fn from(e: SettingsError) -> Self {
+        Shown(e.to_string())
+    }
+}
+
+impl From<AccountError> for Shown {
+    fn from(e: AccountError) -> Self {
+        Shown(match e {
+            AccountError::Store(e) => return e.into(),
+            other => other.to_string(),
+        })
+    }
+}
+
+impl From<StoreError> for Shown {
+    fn from(e: StoreError) -> Self {
+        Shown(match e {
+            StoreError::Unavailable(what_to_do) => what_to_do.into(),
+            _ => STORE_MESSAGE.into(),
+        })
+    }
+}
+
+fn launch_message(e: &LaunchError) -> String {
+    match e {
+        LaunchError::Verify(inner) => format!("Refusing to launch: {inner}"),
+        LaunchError::RuneLiteNotFound => {
+            "RuneLite wasn't found — install it in Applications or choose it in Settings".into()
+        }
+        LaunchError::InvalidRuneLiteOverride => {
+            "The RuneLite you chose in Settings isn't valid — choose it again or use Find automatically"
+                .into()
+        }
+        LaunchError::RuneLite(e) => runelite_message(e),
+        _ => e.to_string(),
+    }
+}
+
+fn runelite_message(e: &RuneLiteError) -> String {
+    match e {
+        RuneLiteError::Download(DownloadError::Http(_)) => {
+            "Couldn't download RuneLite — check your connection or try again later".into()
+        }
+        RuneLiteError::Io(_) => {
+            "Couldn't install or start RuneLite — check your free disk space".into()
+        }
+        RuneLiteError::Home(_)
+        | RuneLiteError::HomeUnusable(_)
+        | RuneLiteError::UnreadableUserFolder => format!("Can't start RuneLite: {e}"),
+        _ => format!("Refusing to install RuneLite: {e}"),
+    }
+}
+
+fn rs3_message(e: &Rs3Error) -> String {
+    match e {
+        Rs3Error::Verify(_) => format!("Refusing to install RS3: {e}"),
+        Rs3Error::Http(_) => {
+            "Couldn't download RS3 — check your connection or try again later".into()
+        }
+        Rs3Error::Io(_) => {
+            "Couldn't download or install RS3 — check your connection and free disk space".into()
+        }
+        _ => format!("RS3 update failed: {e}"),
+    }
+}
+
+/// A short, user-facing class for why an RS3 update did not happen.
+fn rs3_reason(e: &Rs3Error) -> &'static str {
+    match e {
+        Rs3Error::Http(_) => "network problem",
+        Rs3Error::Malformed(_)
+        | Rs3Error::BadUrl(_)
+        | Rs3Error::UnsafePath(_)
+        | Rs3Error::TooLarge(_) => "unexpected update data",
+        Rs3Error::DigestMismatch | Rs3Error::SizeMismatch { .. } => "download was corrupted",
+        Rs3Error::Io(_) | Rs3Error::RestoreFailed { .. } => "disk problem",
+        Rs3Error::Verify(_) => "the download failed verification",
+    }
+}
+
+enum Game {
+    RuneLite,
+    Rs3,
+}
+
+impl Worker {
+    fn emit(&self, e: Event) {
+        self.events.send(e);
+    }
+
+    /// Tells the window about a started game, and later that it ended.
+    fn watch(&self, game: Running, character: &Character, client: &'static str) {
+        let id = self.games.get();
+        self.games.set(id + 1);
+        self.emit(Event::GameStarted {
+            character_id: character.account_id.clone(),
+            id,
+            character: character.name().to_owned(),
+            client,
+        });
+        let events = self.events.clone();
+        std::thread::spawn(move || {
+            game.wait();
+            events.send(Event::GameClosed(id));
+        });
+    }
+
+    fn accounts(&self) -> Accounts<'_> {
+        Accounts {
+            store: self.deps.store.as_ref(),
+            api: self.deps.api.as_ref(),
+            jwks: self.deps.jwks.as_ref(),
+            home: &self.deps.home,
+        }
+    }
+
+    fn load(&self) -> Result<Settings, Shown> {
+        Ok(Settings::load(&self.deps.settings_path)?)
+    }
+
+    fn save(&self, settings: &Settings) -> Result<(), Shown> {
+        Ok(settings.save(&self.deps.settings_path)?)
+    }
+
+    fn publish(&self, settings: &Settings) {
+        self.emit(Event::AccountsChanged(settings.accounts.clone()));
+        self.emit(Event::SettingsChanged {
+            runelite_app: settings.runelite_app.clone(),
+            runelite_version: self.deps.launcher.runelite_version(),
+            runelite_found: self
+                .deps
+                .launcher
+                .find_runelite(settings.runelite_app.as_deref()),
+            rs3_version: settings.rs3_installed_version.clone(),
+        });
+    }
+
+    fn startup(&self) {
+        match self.load() {
+            Ok(s) => self.publish(&s),
+            Err(Shown(msg)) => self.emit(Event::Error(msg)),
+        }
+        self.emit(Event::Idle);
+    }
+
+    fn handle(&self, cmd: Command) {
+        let result = match cmd {
+            Command::AddAccount => self.sign_in(None),
+            Command::ReSignIn { sub } => self.sign_in(Some(&sub)),
+            Command::Remove { sub } => self.remove(&sub),
+            Command::LaunchRuneLite { sub, character_id } => {
+                self.launch(&sub, &character_id, Game::RuneLite)
+            }
+            Command::LaunchRs3 { sub, character_id } => self.launch(&sub, &character_id, Game::Rs3),
+            Command::UpdateRs3 => self.update_rs3(false).map(drop),
+            Command::SetRuneLiteHome { sub, path } => self.set_runelite_home(&sub, path),
+            Command::SetRuneLiteApp { path } => self.set_runelite_app(path),
+        };
+        if let Err(Shown(msg)) = result {
+            self.emit(Event::Error(msg));
+        }
+    }
+
+    fn sign_in(&self, reauth_of: Option<&str>) -> Result<(), Shown> {
+        // Read settings first: never run a sign-in we could not record.
+        let mut settings = self.load()?;
+        let expected = match reauth_of {
+            Some(sub) => Some(nickname(&settings, sub)?),
+            None => None,
+        };
+        self.deps.store.check()?;
+        self.emit(Event::Busy(
+            match &expected {
+                Some(nick) => format!("Sign in as {nick} in the sign-in window…"),
+                None => "Sign in to your Jagex account in the sign-in window…".into(),
+            } + " Finish or close the sign-in window to continue.",
+        ));
+        let attempt = LoginAttempt::new();
+        self.signing_in.store(true, Ordering::Relaxed);
+        let resp = (self.deps.helper)(&attempt.request);
+        self.signing_in.store(false, Ordering::Relaxed);
+        let new = match attempt.finish(
+            resp,
+            self.deps.api.as_ref(),
+            self.deps.jwks.as_ref(),
+            (self.deps.now)(),
+        ) {
+            Ok(n) => n,
+            Err(AuthError::Cancelled) => {
+                self.emit(Event::Info("Sign-in cancelled".into()));
+                return Ok(());
+            }
+            Err(AuthError::Helper(reason)) => {
+                // Helper reasons stay hidden, except a blocked host: rebuilt
+                // here from the validated host name alone.
+                return Err(Shown(match blocked_host_in(&reason) {
+                    Some(host) => blocked_host_reason(host),
+                    None => LOGIN_START_MESSAGE.into(),
+                }));
+            }
+            Err(e) => return Err(Shown(format!("Sign-in failed: {e}"))),
+        };
+        if let (Some(sub), Some(nick)) = (reauth_of, &expected)
+            && new.sub != sub
+        {
+            // The tokens belong to an account we will not keep: give them back.
+            if let Some(rt) = &new.refresh_token {
+                let _ = self.deps.api.revoke(rt);
+            }
+            return Err(format!(
+                "That was a different Jagex account. Sign in as {nick} to fix this account."
+            )
+            .into());
+        }
+        let nick = new.nickname.clone();
+        let reused = self.accounts().add(&mut settings, new, reauth_of)?;
+        self.save(&settings)?;
+        self.publish(&settings);
+        self.emit(Event::Info(format!("Signed in as {nick}")));
+        if let Some(folder) = reused {
+            let name = folder
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.emit(Event::Info(format!(
+                "Using your existing RuneLite folder “{name}” for {nick} — change it under Accounts"
+            )));
+        }
+        Ok(())
+    }
+
+    fn remove(&self, sub: &str) -> Result<(), Shown> {
+        let mut settings = self.load()?;
+        let nick = nickname(&settings, sub)?;
+        self.emit(Event::Busy(format!("Removing {nick}…")));
+        self.accounts().remove(&mut settings, sub)?;
+        self.save(&settings)?;
+        self.publish(&settings);
+        self.emit(Event::Info(format!("Removed {nick}")));
+        Ok(())
+    }
+
+    fn launch(&self, sub: &str, character_id: &str, game: Game) -> Result<(), Shown> {
+        let mut settings = self.load()?;
+        let nick = nickname(&settings, sub)?;
+        self.emit(Event::Busy(format!("Checking {nick}’s session…")));
+        let before = settings.accounts.clone();
+        let status = self
+            .accounts()
+            .ensure_session(&mut settings, sub, (self.deps.now)());
+        // `ensure_session` may have refreshed characters or flagged the
+        // account even when it then fails, so also persist and publish then.
+        // A game can start without that, such as on a full disk.
+        let unsaved = if settings.accounts == before {
+            None
+        } else {
+            self.save(&settings).err().map(|Shown(text)| text)
+        };
+        self.emit(Event::AccountsChanged(settings.accounts.clone()));
+        let (session_id, characters) = match status? {
+            SessionStatus::Ready {
+                session_id,
+                characters,
+            } => (session_id, characters),
+            SessionStatus::NeedsSignIn => {
+                return Err(format!("{nick} needs to sign in again").into());
+            }
+            SessionStatus::Offline => {
+                return Err("Offline — check your connection and try again".into());
+            }
+        };
+        let character = characters
+            .into_iter()
+            .find(|c| c.account_id == character_id)
+            .ok_or_else(|| Shown("That character is no longer on this account".into()))?;
+        let id = LaunchIdentity {
+            session_id,
+            character_id: character.account_id.clone(),
+            display_name: character.display_name.clone(),
+        };
+        let name = character.name();
+        let note = RefCell::new(unsaved);
+        let launched = match game {
+            Game::RuneLite => {
+                let home = &settings
+                    .accounts
+                    .iter()
+                    .find(|a| a.sub == sub)
+                    .ok_or(AccountError::NotFound)?
+                    .runelite_home;
+                let starting = format!("Starting RuneLite as {name}…");
+                self.emit(Event::Busy(starting.clone()));
+                let before = self.deps.launcher.runelite_version();
+                let result = self.deps.launcher.runelite(
+                    settings.runelite_app.as_deref(),
+                    home,
+                    &id,
+                    &|step| match step {
+                        Step::Downloading { bytes } => self.emit(Event::Busy(format!(
+                            "Downloading RuneLite and Java (~{} MB)…",
+                            bytes.div_ceil(1_000_000)
+                        ))),
+                        Step::Progress(p) => self.emit(Event::Progress(p)),
+                        Step::Note(text) => {
+                            self.emit(Event::Info(text.clone()));
+                            self.emit(Event::Busy(starting.clone()));
+                            note.replace(Some(text));
+                        }
+                    },
+                );
+                if self.deps.launcher.runelite_version() != before {
+                    self.publish(&settings);
+                }
+                result
+            }
+            Game::Rs3 => {
+                if let Some(text) = self.update_rs3(true)? {
+                    note.replace(Some(text));
+                }
+                self.emit(Event::Busy(format!("Starting RS3 as {name}…")));
+                self.deps
+                    .launcher
+                    .rs3(&self.deps.rs3_dir.join(RS3_ENTRY), &id)
+            }
+        };
+        let running = launched.map_err(|e| Shown(launch_message(&e)))?;
+        let client = match game {
+            Game::RuneLite => "RuneLite",
+            Game::Rs3 => "RuneScape",
+        };
+        self.watch(running, &character, client);
+        // Repeated here, or it would be gone before anyone could read it.
+        let note = note
+            .into_inner()
+            .map_or(String::new(), |n| format!(". {n}"));
+        self.emit(Event::Info(format!("Launched {name}{note}")));
+        Ok(())
+    }
+
+    /// Installs or updates RS3 if needed and records what is installed.
+    ///
+    /// With `use_installed_on_failure` (launching), any update failure is not
+    /// fatal when a copy is already installed: the launch goes on with it, and
+    /// `launch_rs3` verifies it before starting. That includes a downloaded
+    /// candidate failing verification, since a refused candidate is never
+    /// installed. Only a missing installed copy makes the failure an error.
+    /// Returns what the user should know about such a failure.
+    fn update_rs3(&self, use_installed_on_failure: bool) -> Result<Option<String>, Shown> {
+        let mut settings = self.load()?;
+        let installed = self.deps.rs3_dir.join(RS3_ENTRY);
+        let first_time = !installed.exists();
+        self.emit(Event::Busy(if first_time {
+            format!("Downloading RS3 (first time, {RS3_DOWNLOAD_SIZE})…")
+        } else {
+            "Checking for RS3 updates…".into()
+        }));
+        let events = self.events.clone();
+        let progress = move |p: f32| {
+            events.send(Event::Progress(p));
+        };
+        let result = self.deps.rs3.ensure(
+            &self.deps.rs3_dir,
+            settings.rs3_installed_id.as_deref(),
+            &progress,
+        );
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(e) if use_installed_on_failure && installed.exists() => {
+                let note = format!(
+                    "Couldn't update RS3 ({}); using the installed version",
+                    rs3_reason(&e)
+                );
+                self.emit(Event::Info(note.clone()));
+                return Ok(Some(note));
+            }
+            Err(e) => return Err(Shown(rs3_message(&e))),
+        };
+        if let InstallOutcome::Installed { id, version } = &outcome {
+            settings.rs3_installed_id = Some(id.clone());
+            settings.rs3_installed_version = Some(version.clone());
+            self.save(&settings)?;
+            self.publish(&settings);
+            self.emit(Event::Info(format!("RS3 updated to {version}")));
+        } else {
+            self.emit(Event::Info("RS3 is up to date".into()));
+        }
+        Ok(None)
+    }
+
+    fn set_runelite_home(&self, sub: &str, path: PathBuf) -> Result<(), Shown> {
+        let mut settings = self.load()?;
+        let entry = settings
+            .accounts
+            .iter_mut()
+            .find(|a| a.sub == sub)
+            .ok_or(AccountError::NotFound)?;
+        entry.runelite_home = path;
+        let msg = format!("{}’s RuneLite home folder changed", entry.nickname);
+        self.save(&settings)?;
+        self.publish(&settings);
+        self.emit(Event::Info(msg));
+        Ok(())
+    }
+
+    fn set_runelite_app(&self, path: Option<PathBuf>) -> Result<(), Shown> {
+        let mut settings = self.load()?;
+        settings.runelite_app = path;
+        self.save(&settings)?;
+        self.publish(&settings);
+        self.emit(Event::Info("RuneLite location saved".into()));
+        Ok(())
+    }
+}
+
+fn nickname(settings: &Settings, sub: &str) -> Result<String, Shown> {
+    settings
+        .accounts
+        .iter()
+        .find(|a| a.sub == sub)
+        .map(|a| a.nickname.clone())
+        .ok_or_else(|| AccountError::NotFound.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use jsonwebtoken::Algorithm::RS256;
+    use serde_json::json;
+    use url::Url;
+
+    use std::path::Path;
+
+    use super::*;
+    use crate::auth::api::{Character, TokenSet};
+    use crate::auth::consts::{
+        CONSENT_CLIENT_ID, LAUNCHER_CLIENT_ID, LAUNCHER_REDIRECT, PROFILES_DIR,
+    };
+    use crate::auth::test_support::{FakeApi, StaticJwks, sign};
+    use crate::clients::rs3::install::{Fetch, FetchInstaller, Layout};
+    use crate::secret::Secret;
+    use crate::store::{AccountSecrets, MemoryStore};
+    use crate::verify::VerifyError;
+
+    const NOW: i64 = 1500;
+
+    fn token(sub: &str, aud: &str, nonce: Option<&str>) -> String {
+        let mut c = json!({"sub":sub,"nickname":"Main","aud":aud,
+                           "iss":"https://account.jagex.com/","exp":2000,"iat":1000});
+        if let Some(n) = nonce {
+            c["nonce"] = json!(n);
+        }
+        sign(c, "test-1", RS256)
+    }
+
+    fn query(url: &str, key: &str) -> String {
+        Url::parse(url)
+            .unwrap()
+            .query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.into_owned())
+            .unwrap()
+    }
+
+    /// What the helper would capture for `sub` signing in through `req`.
+    fn captured(req: &HelperRequest, sub: &str) -> HelperResponse {
+        let state1 = query(&req.launcher_auth_url, "state");
+        let state2 = query(&req.consent_auth_url, "state");
+        let nonce = query(&req.consent_auth_url, "nonce");
+        let id = token(sub, CONSENT_CLIENT_ID, Some(&nonce));
+        HelperResponse::Captured {
+            launcher_callback: Secret::new(format!(
+                "{LAUNCHER_REDIRECT}?code=SEKRIT-code&state={state1}"
+            )),
+            consent_callback: Secret::new(format!("http://localhost#id_token={id}&state={state2}")),
+        }
+    }
+
+    struct FailFetch;
+    impl Fetch for FailFetch {
+        fn get(&self, _url: &Url) -> Result<Vec<u8>, Rs3Error> {
+            Err(Rs3Error::Http("no network in tests".into()))
+        }
+    }
+
+    /// Reports a fresh install without touching the network or disk.
+    struct InstallsVersion;
+    impl Rs3Installer for InstallsVersion {
+        fn ensure(
+            &self,
+            _dir: &Path,
+            installed_id: Option<&str>,
+            progress: &dyn Fn(f32),
+        ) -> Result<InstallOutcome, Rs3Error> {
+            assert_eq!(installed_id, None);
+            progress(0.5);
+            Ok(InstallOutcome::Installed {
+                id: "ab12".into(),
+                version: "9.9".into(),
+            })
+        }
+    }
+
+    /// Records launches instead of starting anything.
+    #[derive(Clone, Default)]
+    struct FakeLauncher {
+        launched: Arc<Mutex<Vec<(String, String)>>>,
+        /// Dropping one ends that game.
+        running: Arc<Mutex<Vec<Sender<()>>>>,
+        steps: Vec<Step>,
+        refuse: bool,
+        panic: bool,
+    }
+
+    impl FakeLauncher {
+        fn record(&self, game: &str, id: &LaunchIdentity) -> Result<Running, LaunchError> {
+            assert!(!self.panic, "launcher blew up");
+            if self.refuse {
+                return Err(LaunchError::Verify(VerifyError::ConfigUnreadable(
+                    "test".into(),
+                )));
+            }
+            self.launched
+                .lock()
+                .unwrap()
+                .push((game.into(), id.session_id.expose().to_owned()));
+            let (end, running) = Running::fake();
+            self.running.lock().unwrap().push(end);
+            Ok(running)
+        }
+    }
+
+    impl Launcher for FakeLauncher {
+        fn runelite(
+            &self,
+            _app: Option<&Path>,
+            _home: &Path,
+            id: &LaunchIdentity,
+            tell: &dyn Fn(Step),
+        ) -> Result<Running, LaunchError> {
+            for step in &self.steps {
+                tell(step.clone());
+            }
+            self.record("runelite", id)
+        }
+        fn rs3(&self, _app: &Path, id: &LaunchIdentity) -> Result<Running, LaunchError> {
+            self.record("rs3", id)
+        }
+        /// Pretends an explicit choice is valid and nothing is auto-detected.
+        fn find_runelite(&self, app: Option<&Path>) -> Option<PathBuf> {
+            app.map(Path::to_path_buf)
+        }
+    }
+
+    /// Lets a test inspect the `FakeApi` after handing it to the worker.
+    struct SharedApi(Arc<FakeApi>);
+
+    impl AuthApi for SharedApi {
+        fn exchange_code(&self, c: &Secret, v: &Secret) -> Result<TokenSet, AuthError> {
+            self.0.exchange_code(c, v)
+        }
+        fn refresh(&self, t: &Secret) -> Result<TokenSet, AuthError> {
+            self.0.refresh(t)
+        }
+        fn revoke(&self, t: &Secret) -> Result<(), AuthError> {
+            self.0.revoke(t)
+        }
+        fn create_session(&self, t: &Secret) -> Result<Secret, AuthError> {
+            self.0.create_session(t)
+        }
+        fn list_characters(&self, s: &Secret) -> Result<Vec<Character>, AuthError> {
+            self.0.list_characters(s)
+        }
+    }
+
+    struct Harness {
+        api: Arc<FakeApi>,
+        tx: Sender<Command>,
+        rx: Receiver<Event>,
+        finish: Finish,
+        settings_path: PathBuf,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Harness {
+        /// Sends `cmd` and returns every event up to and including `Idle`.
+        fn run(&self, cmd: Command) -> Vec<Event> {
+            self.tx.send(cmd).unwrap();
+            self.until_idle()
+        }
+
+        fn until_idle(&self) -> Vec<Event> {
+            let mut out = vec![];
+            loop {
+                let e = self.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+                let done = e == Event::Idle;
+                out.push(e);
+                if done {
+                    return out;
+                }
+            }
+        }
+
+        fn settings(&self) -> Settings {
+            Settings::load(&self.settings_path).unwrap()
+        }
+    }
+
+    struct Setup {
+        api: FakeApi,
+        store: Box<dyn SecretStore>,
+        launcher: FakeLauncher,
+        rs3: Box<dyn Rs3Installer>,
+        helper: HelperFn,
+        accounts: Vec<AccountEntry>,
+        /// RuneLite profile folders (each with a `.runelite`) to create under
+        /// the fake home's PROFILES_DIR.
+        profiles: Vec<&'static str>,
+    }
+
+    impl Setup {
+        fn new() -> Self {
+            let mut api = FakeApi::new(Some(token("u1", LAUNCHER_CLIENT_ID, None)));
+            api.refresh_token = Some("SEKRIT-refresh".into());
+            Self {
+                api,
+                store: Box::new(MemoryStore::new()),
+                launcher: FakeLauncher::default(),
+                rs3: Box::new(FetchInstaller {
+                    fetch: FailFetch,
+                    layout: Layout {
+                        entry: RS3_ENTRY,
+                        manifest_url: "https://example.com/list.json",
+                        verify: |_| Ok(()),
+                    },
+                }),
+                helper: Box::new(|req| captured(req, "u1")),
+                accounts: vec![],
+                profiles: vec![],
+            }
+        }
+
+        /// An existing account `u1` whose stored session is `session`.
+        fn with_account(mut self, session: &str) -> Self {
+            self.store
+                .save(
+                    "u1",
+                    &AccountSecrets {
+                        refresh_token: Some(Secret::new("SEKRIT-refresh")),
+                        session_id: Secret::new(session),
+                    },
+                )
+                .unwrap();
+            self.accounts.push(AccountEntry {
+                sub: "u1".into(),
+                nickname: "Main".into(),
+                runelite_home: "/nonexistent/home".into(),
+                characters: vec![Character {
+                    account_id: "a1".into(),
+                    display_name: "Zezima".into(),
+                }],
+                needs_sign_in: false,
+            });
+            self
+        }
+
+        fn start(self) -> Harness {
+            let dir = tempfile::tempdir().unwrap();
+            let settings_path = dir.path().join("settings.json");
+            let home = dir.path().join("home");
+            std::fs::create_dir(&home).unwrap();
+            for name in &self.profiles {
+                let runelite = home
+                    .join(PROFILES_DIR.iter().collect::<PathBuf>())
+                    .join(name)
+                    .join(".runelite");
+                std::fs::create_dir_all(runelite).unwrap();
+            }
+            Settings {
+                accounts: self.accounts,
+                ..Default::default()
+            }
+            .save(&settings_path)
+            .unwrap();
+            let api = Arc::new(self.api);
+            let (tx, rx, finish) = spawn(
+                Deps {
+                    store: self.store,
+                    api: Box::new(SharedApi(api.clone())),
+                    jwks: Box::new(StaticJwks::fixture()),
+                    rs3: self.rs3,
+                    launcher: Box::new(self.launcher),
+                    helper: self.helper,
+                    settings_path: settings_path.clone(),
+                    rs3_dir: dir.path().join("rs3"),
+                    home,
+                    now: Box::new(|| NOW),
+                },
+                || {},
+            );
+            let h = Harness {
+                api,
+                tx,
+                rx,
+                finish,
+                settings_path,
+                _dir: dir,
+            };
+            h.until_idle();
+            h
+        }
+    }
+
+    fn launch_rl() -> Command {
+        Command::LaunchRuneLite {
+            sub: "u1".into(),
+            character_id: "a1".into(),
+        }
+    }
+
+    fn errors(events: &[Event]) -> Vec<&str> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Error(m) => Some(m.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn last_accounts(events: &[Event]) -> Option<&Vec<AccountEntry>> {
+        events.iter().rev().find_map(|e| match e {
+            Event::AccountsChanged(a) => Some(a),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn startup_publishes_accounts() {
+        let s = Setup::new().with_account("x");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        Settings {
+            accounts: s.accounts.clone(),
+            ..Default::default()
+        }
+        .save(&path)
+        .unwrap();
+        let (_tx, rx, _) = spawn(
+            Deps {
+                store: s.store,
+                api: Box::new(s.api),
+                jwks: Box::new(StaticJwks::fixture()),
+                rs3: s.rs3,
+                launcher: Box::new(s.launcher),
+                helper: s.helper,
+                settings_path: path,
+                rs3_dir: dir.path().into(),
+                home: dir.path().join("home"),
+                now: Box::new(|| NOW),
+            },
+            || {},
+        );
+        let first = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(matches!(first, Event::AccountsChanged(a) if a.len() == 1));
+    }
+
+    #[test]
+    fn add_account_emits_accounts_changed() {
+        let h = Setup::new().start();
+        let events = h.run(Command::AddAccount);
+        assert!(errors(&events).is_empty(), "{events:?}");
+        assert_eq!(last_accounts(&events).unwrap().len(), 1);
+        assert!(events.contains(&Event::Info("Signed in as Main".into())));
+        assert_eq!(h.settings().accounts[0].sub, "u1");
+        assert_eq!(events.last(), Some(&Event::Idle));
+    }
+
+    /// Setup for adding a second account (`u2`) next to the existing `u1`.
+    fn second_account(profiles: Vec<&'static str>) -> Setup {
+        let mut s = Setup::new().with_account("x");
+        s.helper = Box::new(|req| captured(req, "u2"));
+        s.api.launcher_id_token = Some(token("u2", LAUNCHER_CLIENT_ID, None));
+        s.profiles = profiles;
+        s
+    }
+
+    #[test]
+    fn adding_an_account_reuses_the_only_unused_runelite_folder_and_says_so() {
+        let h = second_account(vec!["alt"]).start();
+        let events = h.run(Command::AddAccount);
+        assert!(errors(&events).is_empty(), "{events:?}");
+        assert!(
+            events.contains(&Event::Info(
+                "Using your existing RuneLite folder “alt” for Main — change it under Accounts"
+                    .into()
+            )),
+            "{events:?}"
+        );
+        let accounts = h.settings().accounts;
+        assert_eq!(accounts.len(), 2);
+        assert!(
+            accounts[1]
+                .runelite_home
+                .ends_with("home/Games/Jagex-Profiles/alt")
+        );
+    }
+
+    #[test]
+    fn adding_an_account_without_a_single_unused_folder_says_nothing_extra() {
+        for profiles in [vec![], vec!["alt", "alt2"]] {
+            let h = second_account(profiles).start();
+            let events = h.run(Command::AddAccount);
+            let infos: Vec<_> = events
+                .iter()
+                .filter(|e| matches!(e, Event::Info(_)))
+                .collect();
+            assert_eq!(infos, [&Event::Info("Signed in as Main".into())]);
+            assert!(
+                h.settings().accounts[1]
+                    .runelite_home
+                    .ends_with("home/Games/Jagex-Profiles/Main")
+            );
+        }
+    }
+
+    #[test]
+    fn cancelled_sign_in_is_info_not_error() {
+        let mut s = Setup::new();
+        s.helper = Box::new(|_| HelperResponse::Cancelled);
+        let h = s.start();
+        let events = h.run(Command::AddAccount);
+        assert!(events.contains(&Event::Info("Sign-in cancelled".into())));
+        assert!(errors(&events).is_empty());
+        assert!(h.settings().accounts.is_empty());
+    }
+
+    #[test]
+    fn re_sign_in_as_other_account_is_refused_and_revoked() {
+        let mut s = Setup::new().with_account("x");
+        s.helper = Box::new(|req| captured(req, "u2"));
+        s.api.launcher_id_token = Some(token("u2", LAUNCHER_CLIENT_ID, None));
+        let h = s.start();
+        let events = h.run(Command::ReSignIn { sub: "u1".into() });
+        let errs = errors(&events);
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].contains("different Jagex account"), "{errs:?}");
+        let settings = h.settings();
+        assert_eq!(settings.accounts.len(), 1);
+        assert_eq!(settings.accounts[0].sub, "u1");
+        assert_eq!(h.api.revoked(), ["SEKRIT-refresh"]);
+    }
+
+    #[test]
+    fn launch_when_offline_reports_offline_and_keeps_account() {
+        let mut s = Setup::new().with_account("session-1");
+        s.api.list_offline = true;
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let events = h.run(launch_rl());
+        let errs = errors(&events);
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].contains("Offline"), "{errs:?}");
+        assert!(!h.settings().accounts[0].needs_sign_in);
+        assert!(launcher.launched.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn launch_when_rejected_marks_needs_sign_in() {
+        let s = Setup::new().with_account("stale-session");
+        s.api.set_refresh_response(Err(AuthError::Http {
+            what: "refreshing",
+            status: 401,
+        }));
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let events = h.run(launch_rl());
+        assert!(last_accounts(&events).unwrap()[0].needs_sign_in);
+        assert_eq!(errors(&events), ["Main needs to sign in again"]);
+        assert!(h.settings().accounts[0].needs_sign_in);
+        assert!(launcher.launched.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn launch_with_valid_session_starts_runelite() {
+        let s = Setup::new().with_account("session-1");
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let events = h.run(launch_rl());
+        assert!(errors(&events).is_empty(), "{events:?}");
+        assert!(events.contains(&Event::Info("Launched Zezima".into())));
+        assert_eq!(
+            *launcher.launched.lock().unwrap(),
+            [("runelite".to_owned(), "session-1".to_owned())]
+        );
+        // The refreshed character list (two characters) was saved.
+        assert_eq!(h.settings().accounts[0].characters.len(), 2);
+    }
+
+    #[test]
+    fn closing_the_window_lets_the_current_command_end() {
+        let s = Setup::new().with_account("session-1");
+        let h = s.start();
+        h.tx.send(launch_rl()).unwrap();
+        drop(h.tx);
+        h.finish.wait(Duration::from_secs(30));
+        let events: Vec<_> = h.rx.try_iter().collect();
+        assert!(events.contains(&Event::Idle), "{events:?}");
+    }
+
+    #[test]
+    fn closing_the_window_does_not_wait_for_a_sign_in() {
+        let mut s = Setup::new();
+        let (open, opened) = channel();
+        let (close, closed) = channel::<()>();
+        let closed = Mutex::new(closed);
+        s.helper = Box::new(move |_| {
+            open.send(()).unwrap();
+            let _ = closed.lock().unwrap().recv();
+            HelperResponse::Cancelled
+        });
+        let h = s.start();
+        h.tx.send(Command::AddAccount).unwrap();
+        opened.recv().unwrap();
+        drop(h.tx);
+        let start = Instant::now();
+        h.finish.wait(Duration::from_secs(30));
+        assert!(start.elapsed() < Duration::from_secs(10));
+        drop(close);
+    }
+
+    #[test]
+    fn a_start_that_changes_nothing_does_not_write_the_settings() {
+        let h = Setup::new().with_account("session-1").start();
+        // The first start still learns about new characters.
+        h.run(launch_rl());
+        // Saving replaces the file, and would lose this.
+        let mut text = std::fs::read(&h.settings_path).unwrap();
+        text.extend(b"\n\n");
+        std::fs::write(&h.settings_path, &text).unwrap();
+        let events = h.run(launch_rl());
+        assert!(errors(&events).is_empty(), "{events:?}");
+        assert_eq!(std::fs::read(&h.settings_path).unwrap(), text);
+    }
+
+    #[test]
+    fn a_started_game_is_reported_until_it_ends() {
+        let s = Setup::new().with_account("session-1");
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let started = |id| Event::GameStarted {
+            id,
+            character_id: "a1".into(),
+            character: "Zezima".into(),
+            client: "RuneLite",
+        };
+        assert!(h.run(launch_rl()).contains(&started(0)));
+        assert!(h.run(launch_rl()).contains(&started(1)));
+        // The first one ends; the worker isn't doing anything.
+        launcher.running.lock().unwrap().remove(0);
+        let next = h.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(next, Event::GameClosed(0));
+    }
+
+    #[test]
+    fn the_window_is_woken_after_every_event() {
+        let (to, events) = channel();
+        let woken = Arc::new(Mutex::new(0));
+        let count = woken.clone();
+        let events_out = Events {
+            to,
+            wake: Arc::new(move || *count.lock().unwrap() += 1),
+        };
+        events_out.send(Event::Idle);
+        events_out.send(Event::Idle);
+        assert_eq!(
+            (events.iter().take(2).count(), *woken.lock().unwrap()),
+            (2, 2)
+        );
+    }
+
+    #[test]
+    fn verification_failure_says_refusing_to_launch() {
+        let mut s = Setup::new().with_account("session-1");
+        s.launcher.refuse = true;
+        let h = s.start();
+        let errs: Vec<String> = errors(&h.run(launch_rl()))
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            errs,
+            ["Refusing to launch: RuneLite's config could not be read: test"]
+        );
+    }
+
+    #[test]
+    fn rs3_install_failure_blocks_launch() {
+        let s = Setup::new().with_account("session-1");
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let events = h.run(Command::LaunchRs3 {
+            sub: "u1".into(),
+            character_id: "a1".into(),
+        });
+        let errs = errors(&events);
+        assert_eq!(errs.len(), 1);
+        assert_eq!(
+            errs[0], "Couldn't download RS3 — check your connection or try again later",
+            "{errs:?}"
+        );
+        assert!(launcher.launched.lock().unwrap().is_empty());
+    }
+
+    fn busy(events: &[Event]) -> Vec<&str> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Busy(m) => Some(m.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn first_rs3_install_says_downloading_and_later_checks_say_checking() {
+        let launch = || Command::LaunchRs3 {
+            sub: "u1".into(),
+            character_id: "a1".into(),
+        };
+        let h = Setup::new().with_account("session-1").start();
+        let events = h.run(launch());
+        assert!(
+            busy(&events)
+                .iter()
+                .any(|m| m.starts_with("Downloading RS3 (first time, ~")),
+            "{events:?}"
+        );
+        std::fs::create_dir_all(h._dir.path().join("rs3").join(RS3_ENTRY)).unwrap();
+        let events = h.run(launch());
+        assert!(
+            busy(&events).contains(&"Checking for RS3 updates…"),
+            "{events:?}"
+        );
+        assert!(!busy(&events).iter().any(|m| m.starts_with("Downloading")));
+    }
+
+    #[test]
+    fn sign_in_status_says_to_finish_or_close_the_window() {
+        let h = Setup::new().start();
+        let events = h.run(Command::AddAccount);
+        assert!(
+            busy(&events)
+                .iter()
+                .any(|m| m.ends_with("Finish or close the sign-in window to continue.")),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn helper_failure_is_actionable_and_hides_the_reason() {
+        let mut s = Setup::new();
+        s.helper = Box::new(|_| HelperResponse::Failed {
+            reason: "SECRET-detail".into(),
+        });
+        let events = s.start().run(Command::AddAccount);
+        assert_eq!(errors(&events), [LOGIN_START_MESSAGE]);
+    }
+
+    #[test]
+    fn blocked_host_failure_names_the_host() {
+        let mut s = Setup::new();
+        s.helper = Box::new(|_| HelperResponse::Failed {
+            reason: crate::ipc::blocked_host_reason("www.jagex.com"),
+        });
+        let events = s.start().run(Command::AddAccount);
+        assert_eq!(
+            errors(&events),
+            ["The sign-in page needed www.jagex.com, which Lodestone doesn't allow yet"]
+        );
+    }
+
+    #[test]
+    fn helper_failure_that_only_resembles_a_blocked_host_stays_hidden() {
+        let mut s = Setup::new();
+        s.helper = Box::new(|_| {
+            HelperResponse::Failed {
+            reason: "The sign-in page needed https://x.example/?code=SECRET, which Lodestone doesn't allow yet".into(),
+        }
+        });
+        let events = s.start().run(Command::AddAccount);
+        assert_eq!(errors(&events), [LOGIN_START_MESSAGE]);
+    }
+
+    #[test]
+    fn common_failures_have_actionable_messages() {
+        assert_eq!(
+            Shown::from(AccountError::Store(StoreError::Refused(-128))).0,
+            STORE_MESSAGE
+        );
+        assert_eq!(
+            Shown::from(StoreError::Unavailable("Unlock it first")).0,
+            "Unlock it first"
+        );
+        assert!(
+            launch_message(&LaunchError::RuneLiteNotFound)
+                .contains("install it in Applications or choose it in Settings")
+        );
+        assert!(
+            rs3_message(&Rs3Error::Io(std::io::Error::other("x")))
+                == "Couldn't download or install RS3 — check your connection and free disk space"
+        );
+    }
+
+    #[test]
+    fn rs3_update_check_offline_uses_installed_copy() {
+        let s = Setup::new().with_account("session-1");
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        std::fs::create_dir_all(h._dir.path().join("rs3").join(RS3_ENTRY)).unwrap();
+        let events = h.run(Command::LaunchRs3 {
+            sub: "u1".into(),
+            character_id: "a1".into(),
+        });
+        assert!(errors(&events).is_empty(), "{events:?}");
+        assert!(events.contains(&Event::Info(
+            "Couldn't update RS3 (network problem); using the installed version".into()
+        )));
+        assert_eq!(launcher.launched.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn runelite_download_is_shown_and_its_note_stays_readable() {
+        let mut s = Setup::new().with_account("session-1");
+        s.launcher.steps = vec![
+            Step::Downloading { bytes: 47_200_000 },
+            Step::Progress(0.5),
+            Step::Note("Couldn't update".into()),
+        ];
+        let events = s.start().run(launch_rl());
+        assert!(busy(&events).contains(&"Downloading RuneLite and Java (~48 MB)…"));
+        assert!(events.contains(&Event::Progress(0.5)));
+        let last = &events[events.len() - 2];
+        assert_eq!(
+            *last,
+            Event::Info("Launched Zezima. Couldn't update".into())
+        );
+    }
+
+    /// Can't keep a login right now.
+    struct NoStore;
+    impl SecretStore for NoStore {
+        fn check(&self) -> Result<(), StoreError> {
+            Err(StoreError::Unavailable("Set up a password store"))
+        }
+        fn load(&self, _: &str) -> Result<Option<AccountSecrets>, StoreError> {
+            self.check().map(|()| None)
+        }
+        fn save(&self, _: &str, _: &AccountSecrets) -> Result<(), StoreError> {
+            self.check()
+        }
+        fn delete(&self, _: &str) -> Result<(), StoreError> {
+            self.check()
+        }
+    }
+
+    #[test]
+    fn without_a_store_no_sign_in_starts_and_no_account_is_marked() {
+        let mut s = Setup::new().with_account("session-1");
+        s.store = Box::new(NoStore);
+        s.helper = Box::new(|_| panic!("the sign-in window opened"));
+        let h = s.start();
+        for cmd in [Command::AddAccount, launch_rl()] {
+            assert_eq!(errors(&h.run(cmd)), ["Set up a password store"]);
+        }
+        assert!(!h.settings().accounts[0].needs_sign_in);
+    }
+
+    type MakeRs3Error = fn() -> Rs3Error;
+
+    /// Fails every update check with the error its function builds.
+    struct FailsWith(MakeRs3Error);
+    impl Rs3Installer for FailsWith {
+        fn ensure(
+            &self,
+            _: &Path,
+            _: Option<&str>,
+            _: &dyn Fn(f32),
+        ) -> Result<InstallOutcome, Rs3Error> {
+            Err((self.0)())
+        }
+    }
+
+    fn rs3_failures() -> Vec<(MakeRs3Error, &'static str)> {
+        vec![
+            (|| Rs3Error::Http("x".into()), "network problem"),
+            (|| Rs3Error::Malformed("x".into()), "unexpected update data"),
+            (|| Rs3Error::BadUrl("x".into()), "unexpected update data"),
+            (
+                || Rs3Error::UnsafePath("x".into()),
+                "unexpected update data",
+            ),
+            (|| Rs3Error::TooLarge("x".into()), "unexpected update data"),
+            (|| Rs3Error::DigestMismatch, "download was corrupted"),
+            (
+                || Rs3Error::SizeMismatch {
+                    expected: 1,
+                    actual: 2,
+                },
+                "download was corrupted",
+            ),
+            (
+                || Rs3Error::Io(std::io::Error::other("disk full")),
+                "disk problem",
+            ),
+            (
+                || Rs3Error::RestoreFailed {
+                    update: "a".into(),
+                    restore: "b".into(),
+                },
+                "disk problem",
+            ),
+            (
+                || Rs3Error::Verify(VerifyError::ConfigUnreadable("x".into())),
+                "the download failed verification",
+            ),
+        ]
+    }
+
+    #[test]
+    fn any_rs3_update_failure_falls_back_to_installed_copy() {
+        for (make, reason) in rs3_failures() {
+            let mut s = Setup::new().with_account("session-1");
+            s.rs3 = Box::new(FailsWith(make));
+            let launcher = s.launcher.clone();
+            let h = s.start();
+            std::fs::create_dir_all(h._dir.path().join("rs3").join(RS3_ENTRY)).unwrap();
+            let events = h.run(Command::LaunchRs3 {
+                sub: "u1".into(),
+                character_id: "a1".into(),
+            });
+            assert!(errors(&events).is_empty(), "{reason}: {events:?}");
+            let info = format!("Couldn't update RS3 ({reason}); using the installed version");
+            assert!(events.contains(&Event::Info(info)), "{events:?}");
+            assert_eq!(launcher.launched.lock().unwrap().len(), 1, "{reason}");
+        }
+    }
+
+    #[test]
+    fn rs3_update_failure_without_installed_copy_blocks_launch() {
+        for (make, reason) in rs3_failures() {
+            let mut s = Setup::new().with_account("session-1");
+            s.rs3 = Box::new(FailsWith(make));
+            let launcher = s.launcher.clone();
+            let h = s.start();
+            let events = h.run(Command::LaunchRs3 {
+                sub: "u1".into(),
+                character_id: "a1".into(),
+            });
+            assert_eq!(errors(&events).len(), 1, "{reason}: {events:?}");
+            assert!(launcher.launched.lock().unwrap().is_empty(), "{reason}");
+        }
+    }
+
+    #[test]
+    fn explicit_rs3_update_offline_is_still_an_error() {
+        let h = Setup::new().with_account("session-1").start();
+        std::fs::create_dir_all(h._dir.path().join("rs3").join(RS3_ENTRY)).unwrap();
+        let events = h.run(Command::UpdateRs3);
+        assert_eq!(errors(&events).len(), 1, "{events:?}");
+    }
+
+    #[test]
+    fn unknown_character_is_not_launched() {
+        let s = Setup::new().with_account("session-1");
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let events = h.run(Command::LaunchRuneLite {
+            sub: "u1".into(),
+            character_id: "nope".into(),
+        });
+        assert_eq!(errors(&events).len(), 1);
+        assert!(launcher.launched.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn remove_and_settings_commands_update_settings() {
+        let h = Setup::new().with_account("session-1").start();
+        h.run(Command::SetRuneLiteHome {
+            sub: "u1".into(),
+            path: "/tmp/rl-home".into(),
+        });
+        assert_eq!(
+            h.settings().accounts[0].runelite_home,
+            PathBuf::from("/tmp/rl-home")
+        );
+        let events = h.run(Command::SetRuneLiteApp {
+            path: Some("/Applications/RuneLite.app".into()),
+        });
+        assert!(events.iter().any(|e| matches!(
+            e,
+            Event::SettingsChanged { runelite_app: Some(p), runelite_found: Some(f), .. }
+                if p == Path::new("/Applications/RuneLite.app") && f == p
+        )));
+        let events = h.run(Command::Remove { sub: "u1".into() });
+        assert_eq!(last_accounts(&events).unwrap().len(), 0);
+        assert!(h.settings().accounts.is_empty());
+        assert_eq!(h.api.revoked(), ["SEKRIT-refresh"]);
+    }
+
+    #[test]
+    fn worker_survives_a_panicking_command() {
+        let mut s = Setup::new().with_account("session-1");
+        s.launcher.panic = true;
+        let h = s.start();
+        let events = h.run(launch_rl());
+        assert_eq!(errors(&events), ["Something went wrong; please try again"]);
+        assert_eq!(events.last(), Some(&Event::Idle));
+        // The worker is still there and serving commands.
+        let events = h.run(Command::SetRuneLiteApp { path: None });
+        assert!(events.contains(&Event::Info("RuneLite location saved".into())));
+    }
+
+    #[test]
+    fn rs3_install_is_recorded_in_settings() {
+        let mut s = Setup::new();
+        s.rs3 = Box::new(InstallsVersion);
+        let h = s.start();
+        let events = h.run(Command::UpdateRs3);
+        assert!(errors(&events).is_empty(), "{events:?}");
+        assert!(events.contains(&Event::Progress(0.5)));
+        assert!(events.contains(&Event::SettingsChanged {
+            runelite_app: None,
+            runelite_found: None,
+            runelite_version: None,
+            rs3_version: Some("9.9".into()),
+        }));
+        assert!(events.contains(&Event::Info("RS3 updated to 9.9".into())));
+        let settings = h.settings();
+        assert_eq!(settings.rs3_installed_id.as_deref(), Some("ab12"));
+        assert_eq!(settings.rs3_installed_version.as_deref(), Some("9.9"));
+    }
+
+    #[test]
+    fn re_sign_in_same_account_clears_needs_sign_in() {
+        let mut s = Setup::new().with_account("dead-session");
+        s.accounts[0].needs_sign_in = true;
+        let h = s.start();
+        let events = h.run(Command::ReSignIn { sub: "u1".into() });
+        assert!(errors(&events).is_empty(), "{events:?}");
+        let accounts = last_accounts(&events).unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert!(!accounts[0].needs_sign_in);
+        assert!(!h.settings().accounts[0].needs_sign_in);
+        assert!(h.api.revoked().is_empty());
+    }
+
+    #[test]
+    fn invalid_settings_file_is_reported_and_left_alone() {
+        let h = Setup::new().start();
+        std::fs::write(&h.settings_path, "not json").unwrap();
+        let events = h.run(Command::AddAccount);
+        assert_eq!(errors(&events).len(), 1);
+        assert_eq!(std::fs::read(&h.settings_path).unwrap(), b"not json");
+    }
+
+    #[test]
+    fn events_never_contain_secrets() {
+        let mut all = vec![];
+        let collect = |h: &Harness, cmds: Vec<Command>, all: &mut Vec<Event>| {
+            for c in cmds {
+                all.extend(h.run(c));
+            }
+        };
+        // Sign-in, launches with a working session, removal.
+        let h = Setup::new().start();
+        collect(
+            &h,
+            vec![
+                Command::AddAccount,
+                launch_rl(),
+                Command::LaunchRs3 {
+                    sub: "u1".into(),
+                    character_id: "a1".into(),
+                },
+                Command::Remove { sub: "u1".into() },
+            ],
+            &mut all,
+        );
+        // A dead session that renewal cannot fix.
+        let s = Setup::new().with_account("SEKRIT-session");
+        s.api.set_refresh_response(Err(AuthError::Http {
+            what: "refreshing",
+            status: 401,
+        }));
+        collect(&s.start(), vec![launch_rl()], &mut all);
+        // Offline, a refused launch, cancelled and failed sign-ins.
+        let mut s = Setup::new().with_account("SEKRIT-session");
+        s.api.list_offline = true;
+        collect(&s.start(), vec![launch_rl()], &mut all);
+        let mut s = Setup::new().with_account("session-1");
+        s.launcher.refuse = true;
+        collect(&s.start(), vec![launch_rl()], &mut all);
+        let mut s = Setup::new();
+        s.helper = Box::new(|_| HelperResponse::Cancelled);
+        collect(&s.start(), vec![Command::AddAccount], &mut all);
+        let mut s = Setup::new();
+        s.helper = Box::new(|req| {
+            // A state mismatch: the callback is rejected.
+            let HelperResponse::Captured {
+                consent_callback, ..
+            } = captured(req, "u1")
+            else {
+                unreachable!()
+            };
+            HelperResponse::Captured {
+                launcher_callback: Secret::new(format!(
+                    "{LAUNCHER_REDIRECT}?code=SEKRIT-code&state=SEKRIT-state"
+                )),
+                consent_callback,
+            }
+        });
+        collect(&s.start(), vec![Command::AddAccount], &mut all);
+
+        assert!(all.len() > 20);
+        assert!(!errors(&all).is_empty());
+        for e in &all {
+            let text = format!("{e:?}");
+            for needle in ["SEKRIT", "session-1", "eyJ", "access"] {
+                assert!(!text.contains(needle), "{needle} leaked in {text}");
+            }
+        }
+    }
+}

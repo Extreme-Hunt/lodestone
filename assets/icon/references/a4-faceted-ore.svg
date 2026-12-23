@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <!-- Reference concept A4 "Faceted ore" (flat). -->
+  <defs>
+    <linearGradient id="a4b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B2F38"/><stop offset="1" stop-color="#15171C"/></linearGradient>
+  </defs>
+  <rect width="200" height="200" rx="46" fill="url(#a4b)"/>
+  <polygon points="100,40 50,72 100,100" fill="#E6C877"/>
+  <polygon points="100,40 150,72 100,100" fill="#C8A24A"/>
+  <polygon points="150,72 150,128 100,100" fill="#9C7C32"/>
+  <polygon points="150,128 100,160 100,100" fill="#5B616B"/>
+  <polygon points="100,160 50,128 100,100" fill="#3A3F48"/>
+  <polygon points="50,128 50,72 100,100" fill="#7A808A"/>
+</svg>

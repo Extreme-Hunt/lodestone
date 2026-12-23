@@ -1,0 +1,245 @@
+//! What every game launch shares: who logs in, a clean environment, and
+//! starting the process on its own. What is started, and how it is checked
+//! first, is per system in `platform`.
+
+use std::ffi::{OsStr, OsString};
+use std::fmt;
+use std::process::{Command, Stdio};
+#[cfg(test)]
+use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use crate::clients::runelite::RuneLiteError;
+use crate::platform;
+use crate::secret::Secret;
+use crate::verify::VerifyError;
+
+/// Variables that can inject code or options into Java or RuneLite, on every
+/// system. `platform::is_injection_var` adds the ones for one system.
+const INJECTION_VARS: [&str; 5] = [
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+    "JAVA_OPTIONS",
+    "CLASSPATH",
+];
+
+/// Whole families that are ours to set (`JX_`) or that RuneLite's launcher
+/// takes options from (`RUNELITE_ARGS`, `RUNELITE_VMARGS`).
+const REMOVED_PREFIXES: [&str; 2] = ["JX_", "RUNELITE_"];
+
+/// Everything the game needs to log in as one character.
+pub struct LaunchIdentity {
+    pub session_id: Secret,
+    pub character_id: String,
+    pub display_name: String,
+}
+
+impl fmt::Debug for LaunchIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LaunchIdentity")
+            .field("session_id", &self.session_id)
+            .field("character_id", &self.character_id)
+            .field("display_name", &self.display_name)
+            .finish()
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum LaunchError {
+    #[error("RuneLite was not found")]
+    RuneLiteNotFound,
+    #[error("The chosen RuneLite.app is not valid")]
+    InvalidRuneLiteOverride,
+    #[error(transparent)]
+    RuneLite(#[from] RuneLiteError),
+    #[error("RuneScape is not installed")]
+    Rs3NotInstalled,
+    #[error("verification failed: {0}")]
+    Verify(#[from] VerifyError),
+    #[error("could not start the game: {0}")]
+    Spawn(String),
+}
+
+/// A command with a scrubbed environment and our `JX_*` variables.
+pub fn base_command(exe: impl AsRef<OsStr>, id: &LaunchIdentity) -> Command {
+    base_command_with(exe, id, std::env::vars_os().map(|(name, _)| name))
+}
+
+/// `base_command` with the parent's variable names injected, so tests can
+/// supply hostile ones without mutating the process environment.
+fn base_command_with(
+    exe: impl AsRef<OsStr>,
+    id: &LaunchIdentity,
+    parent_env_names: impl IntoIterator<Item = OsString>,
+) -> Command {
+    let mut cmd = Command::new(exe);
+    for name in INJECTION_VARS {
+        cmd.env_remove(name);
+    }
+    for name in parent_env_names {
+        // Windows ignores case in variable names, so compare in one case.
+        let upper = name.to_string_lossy().to_ascii_uppercase();
+        if REMOVED_PREFIXES.iter().any(|p| upper.starts_with(p))
+            || platform::is_injection_var(&upper)
+        {
+            cmd.env_remove(&name);
+        }
+    }
+    cmd.env("JX_SESSION_ID", id.session_id.expose());
+    cmd.env("JX_CHARACTER_ID", &id.character_id);
+    cmd.env("JX_DISPLAY_NAME", &id.display_name);
+    cmd
+}
+
+const FAMILY_CHECK: Duration = Duration::from_secs(1);
+/// Long enough for a launcher that first downloads the game.
+const LAUNCHER_AT_MOST: Duration = Duration::from_secs(5 * 60);
+
+/// A started game.
+pub struct Running(Receiver<()>);
+
+impl Running {
+    /// Waits until the program that was started, and all that it started, ended.
+    pub fn wait(self) {
+        // Nothing is ever sent: the other end is dropped with the process.
+        let _ = self.0.recv();
+    }
+
+    #[cfg(test)]
+    pub fn fake() -> (Sender<()>, Self) {
+        let (end, running) = channel();
+        (end, Self(running))
+    }
+}
+
+/// Start the child on its own, detached from our stdio, so it keeps running
+/// when Lodestone closes.
+pub fn spawn_detached(mut cmd: Command) -> Result<Running, LaunchError> {
+    platform::detach(&mut cmd);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| LaunchError::Spawn(e.kind().to_string()))?;
+    let (end, running) = channel();
+    let family = platform::Family::of(&child);
+    let started = Instant::now();
+    std::thread::spawn(move || {
+        // Reap it when it exits so it does not linger as a zombie.
+        let _ = child.wait();
+        // RuneLite's launcher ends once it has started the game itself. What is
+        // left after a longer time is something else, such as a browser that
+        // was opened from the game.
+        let was_launcher = started.elapsed() < LAUNCHER_AT_MOST;
+        while was_launcher && family.is_running() {
+            std::thread::sleep(FAMILY_CHECK);
+        }
+        drop(end);
+    });
+    Ok(Running(running))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub fn id() -> LaunchIdentity {
+        LaunchIdentity {
+            session_id: Secret::new("sess-123"),
+            character_id: "char-9".into(),
+            display_name: "Lone Pine".into(),
+        }
+    }
+
+    /// `None`: untouched. `Some(None)`: removed. `Some(Some(v))`: set to `v`.
+    pub fn env_of(cmd: &Command, key: &str) -> Option<Option<OsString>> {
+        cmd.get_envs()
+            .find(|(k, _)| *k == OsStr::new(key))
+            .map(|(_, v)| v.map(|v| v.to_os_string()))
+    }
+
+    #[test]
+    fn injection_vars_are_always_removed() {
+        let cmd = base_command_with("/a", &id(), []);
+        // Named literally so shrinking or mistyping the list is caught.
+        for name in [
+            "JAVA_TOOL_OPTIONS",
+            "_JAVA_OPTIONS",
+            "JDK_JAVA_OPTIONS",
+            "JAVA_OPTIONS",
+            "CLASSPATH",
+        ] {
+            assert_eq!(env_of(&cmd, name), Some(None), "{name}");
+        }
+    }
+
+    #[test]
+    fn inherited_jx_and_runelite_vars_are_removed_and_ours_win() {
+        let parent = [
+            "JX_STALE",
+            "JX_SESSION_ID",
+            "JX_CHARACTER_ID",
+            "JX_DISPLAY_NAME",
+            "RUNELITE_ARGS",
+            "RUNELITE_VMARGS",
+            "PATH",
+        ]
+        .map(OsString::from);
+        let cmd = base_command_with("/a", &id(), parent);
+        for gone in ["JX_STALE", "RUNELITE_ARGS", "RUNELITE_VMARGS"] {
+            assert_eq!(env_of(&cmd, gone), Some(None), "{gone}");
+        }
+        // The parent's JX_* are scrubbed first, then ours are set: ours win.
+        assert_eq!(env_of(&cmd, "JX_SESSION_ID"), Some(Some("sess-123".into())));
+        assert_eq!(env_of(&cmd, "JX_CHARACTER_ID"), Some(Some("char-9".into())));
+        assert_eq!(
+            env_of(&cmd, "JX_DISPLAY_NAME"),
+            Some(Some("Lone Pine".into()))
+        );
+        // Unrelated variables are left alone.
+        assert_eq!(env_of(&cmd, "PATH"), None);
+    }
+
+    #[test]
+    fn this_systems_injection_vars_are_removed() {
+        for name in platform::INJECTION_EXAMPLES {
+            let cmd = base_command_with("/a", &id(), [OsString::from(name)]);
+            assert_eq!(env_of(&cmd, name), Some(None), "{name}");
+        }
+    }
+
+    #[test]
+    fn launch_identity_debug_redacts() {
+        assert!(!format!("{:?}", id()).contains("sess-123"));
+    }
+
+    #[test]
+    fn a_game_runs_until_what_it_started_ends_too() {
+        let started = Instant::now();
+        // Ends at once and leaves another program behind.
+        #[cfg(windows)]
+        let cmd = {
+            let mut cmd = Command::new("cmd");
+            cmd.args(["/c", "start", "/b", "ping", "-n", "4", "127.0.0.1"]);
+            cmd
+        };
+        #[cfg(unix)]
+        let cmd = {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", "sleep 3 &"]);
+            cmd
+        };
+        spawn_detached(cmd).unwrap().wait();
+        let took = started.elapsed();
+        assert!(took > Duration::from_secs(2), "{took:?}");
+    }
+
+    #[test]
+    fn spawn_failure_is_reported_without_details() {
+        let cmd = Command::new("/nonexistent/binary");
+        assert!(matches!(spawn_detached(cmd), Err(LaunchError::Spawn(_))));
+    }
+}

@@ -1,0 +1,139 @@
+//! What the window remembers. Only the window reads and writes this file;
+//! `settings.json` belongs to the worker.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::feeds::Game;
+use crate::{files, platform};
+
+pub const NEWS_COUNTS: [usize; 4] = [3, 6, 9, 12];
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Background {
+    #[default]
+    Castle,
+    Ruin,
+    Official,
+    Own,
+}
+
+impl Background {
+    pub const ALL: [Background; 4] = [
+        Background::Castle,
+        Background::Ruin,
+        Background::Official,
+        Background::Own,
+    ];
+}
+
+/// One character of one account.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Chosen {
+    pub sub: String,
+    pub character_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    pub game: Game,
+    /// Each tab remembers its last character.
+    pub chosen: BTreeMap<Game, Chosen>,
+    /// The accounts from top to bottom, once the user has moved one.
+    pub account_order: Vec<String>,
+    /// Only a list of characters with buttons.
+    pub simple_view: bool,
+    pub minimise_on_launch: bool,
+    pub show_notices: bool,
+    pub news_count: usize,
+    pub background: Background,
+    /// The name of the picture behind `Background::Own`.
+    pub own_picture: Option<String>,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            game: Game::default(),
+            chosen: BTreeMap::new(),
+            account_order: vec![],
+            simple_view: false,
+            minimise_on_launch: false,
+            show_notices: true,
+            news_count: 6,
+            background: Background::default(),
+            own_picture: None,
+        }
+    }
+}
+
+impl Preferences {
+    /// Nothing here is worth an error at start: a file that can't be read
+    /// gives the defaults.
+    pub fn load(path: &Path) -> Self {
+        let mut found: Self = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        if !NEWS_COUNTS.contains(&found.news_count) {
+            found.news_count = Self::default().news_count;
+        }
+        found
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            platform::create_private_dir(dir)?;
+        }
+        files::replace(path, &serde_json::to_vec_pretty(self)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comes_back_as_it_was_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new/window.json");
+        let mut p = Preferences {
+            game: Game::RuneScape,
+            news_count: 12,
+            background: Background::Own,
+            own_picture: Some("a.png".into()),
+            show_notices: false,
+            account_order: vec!["u2".into(), "u1".into()],
+            ..Default::default()
+        };
+        let chosen = Chosen {
+            sub: "u1".into(),
+            character_id: "1".into(),
+        };
+        p.chosen.insert(Game::OldSchool, chosen);
+        p.save(&path).unwrap();
+        assert_eq!(Preferences::load(&path), p);
+    }
+
+    #[test]
+    fn missing_damaged_and_older_files_give_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        assert_eq!(Preferences::load(&path), Preferences::default());
+        for text in [
+            "",
+            "{",
+            "[]",
+            r#"{"game":"chess"}"#,
+            r#"{"news_count":7}"#,
+            "{}",
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(Preferences::load(&path), Preferences::default(), "{text}");
+        }
+    }
+}

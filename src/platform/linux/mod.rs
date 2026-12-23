@@ -1,0 +1,122 @@
+//! Linux: logins in the desktop's password store, Jagex's own OpenPGP
+//! signature, and Lodestone's own copy of RuneLite.
+
+mod appimage;
+pub mod login;
+mod rs3;
+mod store;
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use super::unix::open_with;
+pub use super::unix::{Family, create_file, create_private_dir, detach};
+use crate::clients::managed::ManagedLauncher;
+use crate::clients::{Launcher, Rs3Installer};
+use crate::store::SecretStore;
+
+pub const STORE_MESSAGE: &str = "Your password store couldn't read or save this login — unlock it (GNOME Keyring or KDE Wallet) and try again";
+pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again";
+pub const CHOOSES_RUNELITE: bool = false;
+pub const RS3_ENTRY: &str = "RuneScape.AppImage";
+pub const RS3_DOWNLOAD_SIZE: &str = "~8 MB";
+
+#[cfg(test)]
+pub const INJECTION_EXAMPLES: [&str; 3] = ["LD_PRELOAD", "LD_AUDIT", "TARGET_APPIMAGE"];
+
+/// `name` is in upper case. The first two load code into any program, the
+/// third makes an AppImage run another file than itself.
+pub fn is_injection_var(name: &str) -> bool {
+    matches!(name, "LD_PRELOAD" | "LD_AUDIT" | "TARGET_APPIMAGE")
+}
+
+pub fn cache_dir() -> PathBuf {
+    xdg_dir(std::env::var_os("XDG_CACHE_HOME"), ".cache")
+}
+
+/// Opens a web or Steam address in the program the user has for it.
+pub fn open_address(address: &str) -> std::io::Result<()> {
+    open_with("xdg-open", address)
+}
+
+/// The XDG rules: a value that isn't a full path counts as not set.
+fn xdg_dir(value: Option<OsString>, default: &str) -> PathBuf {
+    value
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(default))
+        .join("lodestone")
+}
+
+pub fn settings_dir() -> PathBuf {
+    xdg_dir(std::env::var_os("XDG_CONFIG_HOME"), ".config")
+}
+
+pub fn data_dir() -> PathBuf {
+    xdg_dir(std::env::var_os("XDG_DATA_HOME"), ".local/share").join("games")
+}
+
+pub fn open_store() -> Box<dyn SecretStore> {
+    Box::new(store::PasswordStore)
+}
+
+pub fn system_launcher() -> Box<dyn Launcher> {
+    Box::new(ManagedLauncher::new(
+        data_dir().join("runelite"),
+        rs3::start,
+    ))
+}
+
+pub fn rs3_installer() -> Box<dyn Rs3Installer> {
+    Box::new(rs3::AppImageInstaller::new())
+}
+
+/// Java reads its options and file names in the locale's encoding.
+pub fn java_can_read(text: &str) -> bool {
+    text.is_ascii() || is_utf8_locale(|name| std::env::var(name).ok())
+}
+
+/// The first of these that is set decides.
+fn is_utf8_locale(var: impl Fn(&str) -> Option<String>) -> bool {
+    ["LC_ALL", "LC_CTYPE", "LANG"]
+        .into_iter()
+        .filter_map(var)
+        .find(|v| !v.is_empty())
+        .is_some_and(|v| {
+            let v = v.to_ascii_lowercase();
+            v.contains("utf-8") || v.contains("utf8")
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_locale_variable_that_is_set_decides() {
+        let check = |vars: &[(&str, &str)]| {
+            is_utf8_locale(|name| {
+                let found = vars.iter().find(|(n, _)| *n == name);
+                found.map(|(_, value)| (*value).to_owned())
+            })
+        };
+        assert!(check(&[("LANG", "nl_NL.UTF-8")]));
+        assert!(check(&[("LC_ALL", ""), ("LANG", "en_US.utf8")]));
+        assert!(!check(&[("LC_ALL", "C"), ("LANG", "en_US.UTF-8")]));
+        assert!(!check(&[("LANG", "nl_NL")]));
+        assert!(!check(&[]));
+        assert!(java_can_read("/home/someone"));
+    }
+
+    #[test]
+    fn xdg_folders_must_be_full_paths() {
+        assert_eq!(
+            xdg_dir(Some("/x/conf".into()), ".config"),
+            PathBuf::from("/x/conf/lodestone")
+        );
+        let default = std::env::home_dir().unwrap().join(".config/lodestone");
+        for unset in [None, Some("".into()), Some("relative".into())] {
+            assert_eq!(xdg_dir(unset, ".config"), default);
+        }
+    }
+}

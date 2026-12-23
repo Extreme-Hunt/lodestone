@@ -1,0 +1,6 @@
+.claude/worktrees/
+/target/
+*.app/
+/dist/
+# Plans and notes of the maker.
+/docs/private/

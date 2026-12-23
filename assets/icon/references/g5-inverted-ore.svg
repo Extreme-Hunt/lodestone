@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <!-- Reference concept G5 "Inverted ore" (flat). -->
+  <rect width="200" height="200" rx="46" fill="#C8A24A"/>
+  <polygon points="100,40 50,72 100,100" fill="#5B616B"/>
+  <polygon points="100,40 150,72 100,100" fill="#3A3F48"/>
+  <polygon points="150,72 150,128 100,100" fill="#22252B"/>
+  <polygon points="150,128 100,160 100,100" fill="#15171C"/>
+  <polygon points="100,160 50,128 100,100" fill="#2B2F38"/>
+  <polygon points="50,128 50,72 100,100" fill="#4A505B"/>
+  <polygon points="100,40 112,48 100,56 88,48" fill="#F6E4A6"/>
+</svg>

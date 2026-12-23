@@ -1,0 +1,966 @@
+//! The launcher window: what it knows and what happens to it. Each region is
+//! drawn by its own file. All slow work happens elsewhere: the worker signs in
+//! and starts games, the loader fetches news and pictures.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use eframe::egui::{
+    self, ColorImage, Id, Rect, TextureHandle, TextureOptions, UiBuilder, Vec2, vec2,
+};
+use image::RgbImage;
+use url::Url;
+
+use super::{theme, widgets};
+use crate::auth::api::Character;
+use crate::controller::{Command, Event};
+use crate::feeds::loader::{Got, Loader, Want};
+use crate::feeds::news::Post;
+use crate::feeds::notice::Notice;
+use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
+use crate::preferences::{Background, Chosen, Preferences};
+use crate::settings::AccountEntry;
+
+/// How long a message stays once somebody can see it.
+const MESSAGE_SECONDS: f64 = 7.0;
+const OPENING: Duration = Duration::from_secs(10);
+const NOTICE_SECONDS: f64 = 5.0 * 60.0;
+/// The feeds ask not to be read more often.
+const NEWS_SECONDS: f64 = 30.0 * 60.0;
+/// Below this the news gets two columns and the play panel is narrower.
+const WIDE: f32 = 860.0;
+pub const START_SIZE: Vec2 = vec2(1240.0, 850.0);
+/// The simple view needs less.
+pub const SIMPLE_SIZE: Vec2 = vec2(720.0, 600.0);
+/// The least room that everything fits in.
+const SMALLEST: Vec2 = vec2(650.0, 460.0);
+
+pub type OpenAddress = Arc<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;
+
+/// What the window works with, so tests can use their own.
+pub struct Parts {
+    pub commands: Sender<Command>,
+    pub events: Receiver<Event>,
+    pub loader: Loader,
+    pub preferences: PathBuf,
+    pub open_address: OpenAddress,
+}
+
+/// What the worker is doing for us.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Task {
+    /// Shown on the Play button of that tab.
+    Launch(Game),
+    /// Shown in the settings.
+    UpdateRs3,
+    /// Shown as a message.
+    Other,
+}
+
+pub(super) struct Message {
+    pub text: String,
+    pub is_error: bool,
+    /// Set once it can be seen.
+    pub until: Option<f64>,
+}
+
+pub(super) enum Feed {
+    Loading,
+    Failed,
+    Posts(Vec<Post>),
+}
+
+pub(super) struct News {
+    pub feed: Feed,
+    asked_at: f64,
+}
+
+pub(super) enum Picture {
+    Loading,
+    Failed,
+    Ready(TextureHandle),
+}
+
+pub(super) enum Dialog {
+    Settings(super::settings::Page),
+    Account { sub: String, removing: bool },
+}
+
+/// What to choose in the system's file dialog.
+#[derive(Clone)]
+pub(super) enum Pick {
+    Home(AccountEntry),
+    RuneLiteApp,
+    Wall,
+}
+
+struct Picked(Pick, PathBuf);
+
+/// What the Play button does right now.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Play {
+    InSteam,
+    SignIn,
+    SignInAgain(String),
+    Start { sub: String, character_id: String },
+    NoCharacter,
+}
+
+/// A game to start with a character.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Start {
+    pub game: Game,
+    pub sub: String,
+    pub character_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum StartState {
+    Ready,
+    /// For an earlier one.
+    Waiting,
+    /// With how far a download is.
+    Starting(Option<f32>),
+}
+
+pub(super) struct RunningGame {
+    pub character_id: String,
+    id: u64,
+    pub character: String,
+    pub client: &'static str,
+}
+
+pub struct LodestoneApp {
+    commands: Sender<Command>,
+    events: Receiver<Event>,
+    pub(super) loader: Loader,
+    preferences_path: PathBuf,
+    open_address: OpenAddress,
+    pub(super) prefs: Preferences,
+
+    pub(super) accounts: Vec<AccountEntry>,
+    pub(super) runelite_app: Option<PathBuf>,
+    pub(super) runelite_found: Option<PathBuf>,
+    pub(super) runelite_version: Option<String>,
+    pub(super) rs3_version: Option<String>,
+    pub(super) running: Vec<RunningGame>,
+
+    /// What the worker is busy with, until it reports `Idle`.
+    pub(super) task: Option<Task>,
+    /// Games to start. The worker is at the first while `task` is `Launch`.
+    starts: VecDeque<Start>,
+    /// Commands that the worker got while it was busy. Each ends with an
+    /// `Idle` of its own.
+    queued: usize,
+    pub(super) busy_text: String,
+    pub(super) progress: Option<f32>,
+    worker_gone: bool,
+    placed: bool,
+    /// To go back to from the simple view.
+    full_size: Option<Vec2>,
+    pub(super) message: Option<Message>,
+
+    pub(super) news: BTreeMap<Game, News>,
+    pub(super) pictures: HashMap<Url, Picture>,
+    notices: BTreeMap<Game, Notice>,
+    notices_asked_at: Option<f64>,
+    wall: Option<(Background, TextureHandle)>,
+    /// The background that is being loaded, and what to go back to.
+    pub(super) wall_wanted: Option<Background>,
+    /// A picture of the user's own is being read and copied.
+    pub(super) copying_wall: bool,
+    pub(super) previews: BTreeMap<Background, Picture>,
+
+    pub(super) dialog: Option<Dialog>,
+    /// What gets the keyboard back when the dialog closes, if it came from there.
+    opened_from: Option<Id>,
+    /// The keyboard goes to a dialog that just opened.
+    pub(super) focus_dialog: bool,
+    /// What to choose once this frame is drawn.
+    pub(super) pick: Option<Pick>,
+    /// Gives the user's choice when the file dialog closes.
+    picking: Option<Receiver<Picked>>,
+    opening: Vec<Receiver<String>>,
+}
+
+impl LodestoneApp {
+    pub fn new(ctx: &egui::Context, parts: Parts) -> Self {
+        theme::apply(ctx);
+        let prefs = Preferences::load(&parts.preferences);
+        let app = Self {
+            commands: parts.commands,
+            events: parts.events,
+            loader: parts.loader,
+            preferences_path: parts.preferences,
+            open_address: parts.open_address,
+            accounts: vec![],
+            runelite_app: None,
+            runelite_found: None,
+            runelite_version: None,
+            rs3_version: None,
+            running: vec![],
+            // The worker reports the accounts, then `Idle`.
+            task: Some(Task::Other),
+            starts: VecDeque::new(),
+            queued: 0,
+            busy_text: String::new(),
+            progress: None,
+            worker_gone: false,
+            placed: false,
+            full_size: None,
+            message: None,
+            news: BTreeMap::new(),
+            pictures: HashMap::new(),
+            notices: BTreeMap::new(),
+            notices_asked_at: None,
+            wall: None,
+            wall_wanted: None,
+            copying_wall: false,
+            previews: BTreeMap::new(),
+            dialog: None,
+            opened_from: None,
+            focus_dialog: false,
+            pick: None,
+            picking: None,
+            opening: vec![],
+            prefs,
+        };
+        app.loader.ask(Want::Wall(app.prefs.background));
+        // Also shown at news without a picture.
+        app.loader.ask(Want::Preview(Background::Castle));
+        app
+    }
+
+    // ---- What happens to the window ----
+
+    pub(super) fn send(&mut self, task: Task, command: Command) {
+        self.message = None;
+        self.progress = None;
+        self.busy_text.clear();
+        if self.commands.send(command).is_ok() {
+            self.task = Some(task);
+        } else {
+            self.stop_without_worker();
+        }
+    }
+
+    /// For a choice made in a file dialog: a game may have been started while
+    /// that was open. The worker then does this afterwards, and Play keeps
+    /// showing what it is doing now.
+    pub(super) fn send_or_queue(&mut self, command: Command) {
+        if self.task.is_none() {
+            self.send(Task::Other, command);
+        } else if self.commands.send(command).is_ok() {
+            self.queued += 1;
+        } else {
+            self.stop_without_worker();
+        }
+    }
+
+    fn stop_without_worker(&mut self) {
+        self.task = None;
+        self.starts.clear();
+        if !self.worker_gone {
+            self.worker_gone = true;
+            self.error("Something stopped working — restart Lodestone");
+        }
+    }
+
+    pub(super) fn can_act(&self) -> bool {
+        self.task.is_none() && !self.worker_gone
+    }
+
+    pub(super) fn say(&mut self, text: impl Into<String>) {
+        self.message = Some(Message {
+            text: text.into(),
+            is_error: false,
+            until: None,
+        });
+    }
+
+    pub(super) fn error(&mut self, text: impl Into<String>) {
+        self.message = Some(Message {
+            text: text.into(),
+            is_error: true,
+            until: None,
+        });
+    }
+
+    fn take_events(&mut self, ctx: &egui::Context) {
+        loop {
+            match self.events.try_recv() {
+                Ok(event) => self.apply(ctx, event),
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => return self.stop_without_worker(),
+            }
+        }
+    }
+
+    fn apply(&mut self, ctx: &egui::Context, event: Event) {
+        match event {
+            Event::AccountsChanged(accounts) => {
+                let before = std::mem::replace(&mut self.accounts, accounts);
+                self.forget_removed(&before);
+                self.sort_accounts();
+            }
+            Event::SettingsChanged {
+                runelite_app,
+                runelite_found,
+                runelite_version,
+                rs3_version,
+            } => {
+                self.runelite_app = runelite_app;
+                self.runelite_found = runelite_found;
+                self.runelite_version = runelite_version;
+                self.rs3_version = rs3_version;
+            }
+            Event::Busy(text) => {
+                self.progress = None;
+                self.busy_text = text;
+            }
+            Event::Progress(p) => self.progress = Some(p.clamp(0.0, 1.0)),
+            // With several starts in a row, what went wrong with one stays
+            // readable while the next one succeeds. A click clears it.
+            Event::Info(_) if self.message.as_ref().is_some_and(|m| m.is_error) => {}
+            Event::Info(text) => self.say(text),
+            Event::Error(text) => match &mut self.message {
+                Some(earlier) if earlier.is_error => {
+                    if !earlier.text.contains(&text) {
+                        earlier.text += "\n";
+                        earlier.text += &text;
+                    }
+                }
+                _ => self.error(text),
+            },
+            Event::GameStarted {
+                character_id,
+                id,
+                character,
+                client,
+            } => {
+                self.running.push(RunningGame {
+                    character_id,
+                    id,
+                    character,
+                    client,
+                });
+                // The simple view is for starting the next one.
+                if self.prefs.minimise_on_launch && !self.prefs.simple_view {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+            }
+            Event::GameClosed(id) => self.running.retain(|game| game.id != id),
+            Event::Idle => self.finish_task(),
+        }
+    }
+
+    fn finish_task(&mut self) {
+        if let Some(Task::Launch(_)) = self.task.take() {
+            self.starts.pop_front();
+        }
+        self.progress = None;
+        self.busy_text.clear();
+        if self.queued > 0 {
+            self.queued -= 1;
+            self.task = Some(Task::Other);
+        } else {
+            self.start_next();
+        }
+    }
+
+    fn take_answers(&mut self, ctx: &egui::Context) {
+        while let Some((want, got)) = self.loader.answer() {
+            let picture = |got: Option<Got>, name: &str| match got {
+                Some(Got::Picture(p)) => Picture::Ready(texture(ctx, name, &p)),
+                _ => Picture::Failed,
+            };
+            match want {
+                Want::News(game) => self.take_news(game, got),
+                Want::Notice(game) => {
+                    // Without an answer the last one stays: it says more than
+                    // nothing, and the next question is minutes away.
+                    if let Some(Got::Notice(notice)) = got {
+                        self.notices.insert(game, notice);
+                    }
+                }
+                Want::Picture(url) => {
+                    let ready = picture(got, "news");
+                    self.pictures.insert(url, ready);
+                }
+                Want::Preview(wall) => {
+                    self.previews.insert(wall, picture(got, "preview"));
+                }
+                Want::Wall(wall) => self.take_wall(wall, picture(got, "wall")),
+                Want::NewWall(path) => {
+                    self.copying_wall = false;
+                    if let Picture::Ready(new) = picture(got, "wall") {
+                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                        self.prefs.own_picture = name;
+                        self.loader.ask(Want::Preview(Background::Own));
+                        // Unless another one was chosen in the meantime.
+                        if self.wall_wanted == Some(Background::Own) {
+                            self.prefs.background = Background::Own;
+                            self.wall = Some((Background::Own, new));
+                        }
+                        self.save_preferences();
+                    } else {
+                        self.error(
+                            "That file couldn’t be used as an image. Choose a JPG, PNG or WebP, \
+                             or a smaller one. \
+                             Your background hasn’t changed.",
+                        );
+                    }
+                    if self.wall_wanted == Some(Background::Own) {
+                        self.wall_wanted = None;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Nothing about a removed account stays behind.
+    fn forget_removed(&mut self, before: &[AccountEntry]) {
+        let has = |accounts: &[AccountEntry], sub: &str| accounts.iter().any(|a| a.sub == sub);
+        let now = &self.accounts;
+        let stays = |sub: &str| has(now, sub) || !has(before, sub);
+        let prefs = &mut self.prefs;
+        let count = prefs.chosen.len() + prefs.account_order.len();
+        prefs.chosen.retain(|_, c| stays(&c.sub));
+        prefs.account_order.retain(|sub| stays(sub));
+        if prefs.chosen.len() + prefs.account_order.len() < count {
+            self.save_preferences();
+        }
+    }
+
+    fn take_news(&mut self, game: Game, got: Option<Got>) {
+        let Some(news) = self.news.get_mut(&game) else {
+            return;
+        };
+        match got {
+            Some(Got::News(posts)) => news.feed = Feed::Posts(posts),
+            // Older news is better than none.
+            _ if matches!(news.feed, Feed::Posts(_)) => {}
+            _ => news.feed = Feed::Failed,
+        }
+    }
+
+    fn take_wall(&mut self, wall: Background, picture: Picture) {
+        let chosen = self.wall_wanted == Some(wall);
+        if chosen {
+            self.wall_wanted = None;
+        }
+        match picture {
+            // Without any wall this is the one instead of what didn't load.
+            Picture::Ready(new)
+                if chosen || wall == self.prefs.background || self.wall.is_none() =>
+            {
+                self.wall = Some((wall, new));
+                if chosen {
+                    self.prefs.background = wall;
+                    self.save_preferences();
+                }
+            }
+            Picture::Ready(_) => {}
+            _ if chosen && wall == Background::Own => {
+                // The next click asks for a picture.
+                self.prefs.own_picture = None;
+                self.previews.remove(&Background::Own);
+                self.save_preferences();
+                self.error("Your picture is gone or damaged — choose it again");
+            }
+            _ if chosen => self.error(
+                "Couldn’t load that background — check your connection. \
+                 Your background hasn’t changed.",
+            ),
+            // At start, such as when the file is gone. Not remembered: the
+            // next start tries again.
+            _ if wall != Background::Castle => self.loader.ask(Want::Wall(Background::Castle)),
+            _ => {}
+        }
+    }
+
+    /// `take_wall` finishes this when the picture is there.
+    pub(super) fn choose_wall(&mut self, wall: Background) {
+        self.message = None;
+        self.wall_wanted = Some(wall);
+        self.loader.ask(Want::Wall(wall));
+    }
+
+    pub(super) fn use_picture(&mut self, path: PathBuf) {
+        self.message = None;
+        self.wall_wanted = Some(Background::Own);
+        self.copying_wall = true;
+        self.loader.ask(Want::NewWall(path));
+    }
+
+    pub(super) fn save_preferences(&mut self) {
+        if self.prefs.save(&self.preferences_path).is_err() {
+            self.error("Couldn’t save this choice — check your free disk space");
+        }
+    }
+
+    /// Which background is on screen.
+    pub(super) fn wall_shown(&self) -> Option<Background> {
+        self.wall.as_ref().map(|(name, _)| *name)
+    }
+
+    // ---- News and notices ----
+
+    fn load_what_is_due(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let game = self.prefs.game;
+        let with_news = !self.prefs.simple_view;
+        let due = |asked: f64, every: f64| now - asked >= every;
+        match self.news.get_mut(&game) {
+            None if with_news => self.load_news(ctx, game),
+            Some(news) if with_news && due(news.asked_at, NEWS_SECONDS) => {
+                news.asked_at = now;
+                self.loader.ask(Want::News(game));
+                self.forget_failed_pictures();
+            }
+            _ => {}
+        }
+        if self.prefs.show_notices {
+            if self.notices_asked_at.is_none_or(|t| due(t, NOTICE_SECONDS)) {
+                self.notices_asked_at = Some(now);
+                for game in Game::ALL {
+                    self.loader.ask(Want::Notice(game));
+                }
+            }
+            ctx.request_repaint_after(Duration::from_secs_f64(NOTICE_SECONDS));
+        } else {
+            self.notices.clear();
+            self.notices_asked_at = None;
+        }
+    }
+
+    pub(super) fn load_news(&mut self, ctx: &egui::Context, game: Game) {
+        let asked_at = ctx.input(|i| i.time);
+        let feed = Feed::Loading;
+        self.news.insert(game, News { feed, asked_at });
+        self.loader.ask(Want::News(game));
+        self.forget_failed_pictures();
+    }
+
+    /// They get another chance.
+    fn forget_failed_pictures(&mut self) {
+        self.pictures
+            .retain(|_, picture| !matches!(picture, Picture::Failed));
+    }
+
+    /// Which games have something to say, on every tab.
+    pub(super) fn notices(&self) -> Vec<(Game, String)> {
+        let text = |notice: &Notice| match (&notice.message, notice.offline) {
+            (Some(message), _) => Some(message.clone()),
+            (None, true) => Some("Jagex has taken this game offline for now.".into()),
+            (None, false) => None,
+        };
+        self.notices
+            .iter()
+            .filter_map(|(game, notice)| Some((*game, text(notice)?)))
+            .collect()
+    }
+
+    pub(super) fn is_offline(&self, game: Game) -> bool {
+        self.notices.get(&game).is_some_and(|n| n.offline)
+    }
+
+    // ---- Playing ----
+
+    /// The account and character that this tab plays with. Without an earlier
+    /// choice that still exists: the first that can play.
+    pub(super) fn current(&self) -> Option<(&AccountEntry, Option<&Character>)> {
+        let chosen = self.prefs.chosen.get(&self.prefs.game);
+        let account = chosen
+            .and_then(|c| self.accounts.iter().find(|a| a.sub == c.sub))
+            .or_else(|| {
+                let ready = |a: &&AccountEntry| !a.needs_sign_in && !a.characters.is_empty();
+                self.accounts.iter().find(ready)
+            })
+            .or_else(|| self.accounts.first())?;
+        let character = chosen
+            .and_then(|chosen| {
+                let same = |c: &&Character| c.account_id == chosen.character_id;
+                account.characters.iter().find(same)
+            })
+            .or_else(|| account.characters.first());
+        Some((account, character))
+    }
+
+    pub(super) fn choose_character(&mut self, sub: String, character_id: String) {
+        let chosen = Chosen { sub, character_id };
+        self.prefs.chosen.insert(self.prefs.game, chosen);
+        self.save_preferences();
+    }
+
+    pub(super) fn play(&self) -> Play {
+        if self.prefs.game == Game::Dragonwilds {
+            return Play::InSteam;
+        }
+        match self.current() {
+            None => Play::SignIn,
+            Some((account, _)) if account.needs_sign_in => Play::SignInAgain(account.sub.clone()),
+            Some((account, Some(character))) => Play::Start {
+                sub: account.sub.clone(),
+                character_id: character.account_id.clone(),
+            },
+            Some((_, None)) => Play::NoCharacter,
+        }
+    }
+
+    pub(super) fn do_play(&mut self, ctx: &egui::Context) {
+        let game = self.prefs.game;
+        match self.play() {
+            Play::InSteam => self.open_dragonwilds(ctx),
+            Play::SignIn => self.send(Task::Other, Command::AddAccount),
+            Play::SignInAgain(sub) => self.send(Task::Other, Command::ReSignIn { sub }),
+            Play::NoCharacter => {}
+            Play::Start { sub, character_id } => self.start(Start {
+                game,
+                sub,
+                character_id,
+            }),
+        }
+    }
+
+    pub(super) fn open_dragonwilds(&mut self, ctx: &egui::Context) {
+        self.say("Opening Dragonwilds in Steam…");
+        self.open(
+            ctx,
+            DRAGONWILDS_IN_STEAM,
+            "Couldn’t open Steam — check that it is installed",
+        );
+    }
+
+    /// Several can be asked for in a row; they start one after another.
+    pub(super) fn can_start(&self) -> bool {
+        self.can_act() || matches!(self.task, Some(Task::Launch(_)))
+    }
+
+    pub(super) fn start_state(&self, start: &Start) -> StartState {
+        match self.starts.iter().position(|s| s == start) {
+            None => StartState::Ready,
+            Some(0) if self.task == Some(Task::Launch(start.game)) => {
+                StartState::Starting(self.progress)
+            }
+            Some(_) => StartState::Waiting,
+        }
+    }
+
+    pub(super) fn start(&mut self, start: Start) {
+        if !self.can_start() || self.starts.contains(&start) {
+            return;
+        }
+        self.message = None;
+        self.starts.push_back(start);
+        if self.task.is_none() {
+            self.start_next();
+        }
+    }
+
+    /// Leaves the message alone: it may say why the one before it failed.
+    fn start_next(&mut self) {
+        let Some(start) = self.starts.front() else {
+            return;
+        };
+        let (sub, character_id) = (start.sub.clone(), start.character_id.clone());
+        self.task = Some(Task::Launch(start.game));
+        let command = match start.game {
+            Game::OldSchool => Command::LaunchRuneLite { sub, character_id },
+            _ => Command::LaunchRs3 { sub, character_id },
+        };
+        if self.commands.send(command).is_err() {
+            self.stop_without_worker();
+        }
+    }
+
+    // ---- Things outside the window ----
+
+    /// Opens a web address in the user's browser.
+    pub(super) fn browse(&mut self, ctx: &egui::Context, address: &str) {
+        self.open(ctx, address, "Couldn’t open your browser");
+    }
+
+    /// Can take a moment, so not on the window's own thread.
+    fn open(&mut self, ctx: &egui::Context, address: &str, failure: &'static str) {
+        let (sender, receiver) = channel();
+        self.opening.push(receiver);
+        let (open, address, ctx) = (self.open_address.clone(), address.to_owned(), ctx.clone());
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            // On Linux this can last as long as the program that it opens; how
+            // that one ends is no concern of ours.
+            let failed = open(&address).is_err() && started.elapsed() < OPENING;
+            if failed {
+                let _ = sender.send(failure.to_owned());
+            }
+            drop(sender);
+            ctx.request_repaint();
+        });
+    }
+
+    fn take_failures(&mut self) {
+        let mut failed = None;
+        self.opening.retain(|opening| match opening.try_recv() {
+            Ok(text) => {
+                failed = Some(text);
+                false
+            }
+            Err(TryRecvError::Empty) => true,
+            Err(TryRecvError::Disconnected) => false,
+        });
+        if let Some(text) = failed {
+            self.error(text);
+        }
+    }
+
+    pub(super) fn is_picking(&self) -> bool {
+        self.picking.is_some()
+    }
+
+    /// Opens the file dialog without making this window wait for it, or the
+    /// system would say that Lodestone doesn't respond.
+    fn open_file_dialog(&mut self, pick: Pick, frame: &eframe::Frame, ctx: &egui::Context) {
+        // macOS wants the dialog created on the main thread, which is this one.
+        let dialog = rfd::AsyncFileDialog::new().set_parent(frame);
+        let choice: Pin<Box<dyn Future<Output = _> + Send>> = match &pick {
+            Pick::Home(account) => Box::pin(
+                dialog
+                    .set_title(format!("RuneLite folder for {}", account.nickname))
+                    .set_directory(&account.runelite_home)
+                    .pick_folder(),
+            ),
+            Pick::RuneLiteApp => Box::pin(
+                dialog
+                    .set_title("Choose RuneLite.app")
+                    .set_directory("/Applications")
+                    .add_filter("Application", &["app"])
+                    .pick_file(),
+            ),
+            Pick::Wall => Box::pin(
+                dialog
+                    .set_title("Choose a background")
+                    .add_filter("Pictures", &["jpg", "jpeg", "png", "webp"])
+                    .pick_file(),
+            ),
+        };
+        let (sender, receiver) = channel();
+        self.picking = Some(receiver);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            if let Some(chosen) = pollster::block_on(choice) {
+                let _ = sender.send(Picked(pick, chosen.path().to_owned()));
+            }
+            drop(sender);
+            ctx.request_repaint();
+        });
+    }
+
+    fn take_choice(&mut self) {
+        let picked = match self.picking.as_ref().map(Receiver::try_recv) {
+            Some(Ok(picked)) => picked,
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.picking = None;
+                return;
+            }
+            Some(Err(TryRecvError::Empty)) | None => return,
+        };
+        self.picking = None;
+        match picked {
+            Picked(Pick::Home(account), path) => {
+                let sub = account.sub;
+                self.send_or_queue(Command::SetRuneLiteHome { sub, path });
+            }
+            Picked(Pick::RuneLiteApp, path) => {
+                let path = Some(path);
+                self.send_or_queue(Command::SetRuneLiteApp { path });
+            }
+            Picked(Pick::Wall, path) => {
+                self.use_picture(path);
+            }
+        }
+    }
+
+    // ---- Drawing ----
+
+    /// Once, when the window with its title and the taskbar wouldn't fit.
+    fn fill_small_screen(&mut self, ctx: &egui::Context) {
+        if self.placed || self.prefs.simple_view {
+            return;
+        }
+        if let Some(screen) = ctx.input(|i| i.viewport().monitor_size) {
+            self.placed = true;
+            if screen.x < START_SIZE.x || screen.y < START_SIZE.y + 90.0 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            }
+        }
+    }
+
+    pub(super) fn switch_view(&mut self, ctx: &egui::Context) {
+        egui::Popup::close_all(ctx);
+        self.prefs.simple_view ^= true;
+        self.save_preferences();
+        let (size, is_large) = ctx.input(|i| {
+            let window = i.viewport();
+            let is_large = window.maximized == Some(true) || window.fullscreen == Some(true);
+            (i.content_rect().size(), is_large)
+        });
+        if is_large {
+            return;
+        }
+        let size = if self.prefs.simple_view {
+            self.full_size = Some(size);
+            SIMPLE_SIZE
+        } else {
+            // Also for a window that started in the simple view.
+            self.placed = false;
+            self.full_size.unwrap_or(START_SIZE)
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+    }
+
+    /// Everything except what needs the real window behind it.
+    pub fn draw(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.take_events(&ctx);
+        self.take_answers(&ctx);
+        self.take_choice();
+        self.take_failures();
+        self.load_what_is_due(&ctx);
+
+        let window = ui.max_rect();
+        limit_zoom(&ctx, window.size());
+        let wide = window.width() > WIDE;
+        let bar = window.with_max_y(window.top() + super::top_bar::HEIGHT);
+        self.top_bar(ui, bar);
+        let mut body = window.with_min_y(bar.bottom());
+        body.min.y += self.notice_bar(ui, body);
+        let side = if wide { 310.0 } else { 270.0 };
+        let (left, right) = body.split_left_right_at_x(body.right() - side);
+        ui.painter().rect_filled(body, 0.0, theme::NO_WALL);
+        if let Some((_, wall)) = &self.wall {
+            widgets::cover(ui.painter(), body, wall);
+        }
+        if self.prefs.simple_view {
+            region(ui, "simple", body, |ui| self.simple_view(ui));
+        } else {
+            // The play panel comes first for the keyboard and screen readers.
+            region(ui, "play", right, |ui| self.play_panel(ui));
+            region(ui, "news", left, |ui| self.news(ui, wide));
+        }
+        super::top_bar::ornament(ui, bar, wide);
+
+        self.dialogs(&ctx);
+        self.messages(&ctx);
+    }
+
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        match self.dialog.take() {
+            Some(Dialog::Settings(page)) => self.settings_dialog(ctx, page),
+            Some(Dialog::Account { sub, removing }) => self.account_dialog(ctx, sub, removing),
+            None => {
+                if ctx.memory(|m| m.top_modal_layer()).is_none()
+                    && let Some(id) = self.opened_from.take()
+                {
+                    ctx.memory_mut(|m| m.request_focus(id));
+                }
+            }
+        }
+        // The window behind a dialog takes no clicks or keys until one frame
+        // after it closed.
+        if self.dialog.is_none() && ctx.memory(|m| m.top_modal_layer()).is_some() {
+            ctx.request_repaint();
+        }
+    }
+
+    /// `clicked` opened it; `back` gets the keyboard afterwards.
+    pub(super) fn open_dialog(&mut self, dialog: Dialog, clicked: &egui::Response, back: Id) {
+        self.focus_dialog = clicked.has_focus();
+        self.opened_from = self.focus_dialog.then_some(back);
+        self.dialog = Some(dialog);
+    }
+
+    pub(super) fn message_seconds(ctx: &egui::Context, message: &mut Message) -> f64 {
+        let (now, looked_at) = ctx.input(|i| (i.time, i.viewport().focused != Some(false)));
+        // Nobody reads a message in a minimised window.
+        if !looked_at {
+            message.until = None;
+            return MESSAGE_SECONDS;
+        }
+        *message.until.get_or_insert(now + MESSAGE_SECONDS) - now
+    }
+}
+
+impl eframe::App for LodestoneApp {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.fill_small_screen(ui.ctx());
+        self.draw(ui);
+        if let Some(pick) = self.pick.take() {
+            let ctx = ui.ctx().clone();
+            self.open_file_dialog(pick, frame, &ctx);
+        }
+    }
+}
+
+/// Ctrl and + make everything larger, but only as far as the parts still fit.
+fn limit_zoom(ctx: &egui::Context, window: Vec2) {
+    let zoom = ctx.zoom_factor();
+    let most = (window * zoom / SMALLEST).min_elem().max(1.0);
+    if zoom > most {
+        ctx.set_zoom_factor(most);
+    }
+}
+
+/// Draws a part of the window that can't draw outside `rect`.
+fn region(ui: &mut egui::Ui, name: &str, rect: Rect, draw: impl FnOnce(&mut egui::Ui)) {
+    ui.scope_builder(UiBuilder::new().id_salt(name).max_rect(rect), |ui| {
+        ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+        draw(ui);
+    });
+}
+
+fn texture(ctx: &egui::Context, name: &str, picture: &RgbImage) -> TextureHandle {
+    let size = [picture.width() as usize, picture.height() as usize];
+    let image = ColorImage::from_rgb(size, picture.as_raw());
+    ctx.load_texture(name, image, TextureOptions::LINEAR)
+}
+
+/// The game's own time, such as "09:05 UTC", and how long it stays right.
+pub(super) fn utc_clock() -> (String, Duration) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let minutes = now.as_secs() / 60;
+    let text = format!("{:02}:{:02} UTC", minutes / 60 % 24, minutes % 60);
+    (text, Duration::from_secs(60 - now.as_secs() % 60))
+}
+
+/// Shown instead of the launcher when it is already running.
+pub struct AlreadyOpen;
+
+impl AlreadyOpen {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::apply(&cc.egui_ctx);
+        Self
+    }
+}
+
+impl eframe::App for AlreadyOpen {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme::CARD).inner_margin(18))
+            .show(ui, |ui| {
+                ui.label(egui::RichText::new("Lodestone is already open").font(theme::bold(18.0)));
+                ui.label("Switch to the window that is open.");
+                ui.add_space(8.0);
+                let close = widgets::button(ui, "Close", "Close");
+                if close.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+    }
+}

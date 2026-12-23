@@ -1,0 +1,144 @@
+//! Logins in the desktop's password store (Secret Service): GNOME Keyring,
+//! KDE Wallet and others. There is no fallback to a plain file.
+
+use std::collections::HashMap;
+
+use secret_service::blocking::{Item, SecretService};
+use secret_service::{EncryptionType, Error};
+use zeroize::Zeroizing;
+
+use crate::auth::consts::STORE_SERVICE;
+use crate::store::{AccountSecrets, SecretStore, StoreError};
+
+/// Connects for every action: a password store that was started or unlocked
+/// meanwhile then simply works.
+pub struct PasswordStore;
+
+const NO_STORE: &str = "Lodestone keeps logins in your desktop's password store, but none is running — set up GNOME Keyring or KDE Wallet and try again";
+const LOCKED: &str = "Your password store is locked — unlock it when asked, then try again";
+const NO_ANSWER: &str = "Your password store didn't answer — try again";
+
+fn store_error(e: Error) -> StoreError {
+    StoreError::Unavailable(match e {
+        Error::Unavailable | Error::NoResult => NO_STORE,
+        Error::Locked | Error::Prompt | Error::PromptDisconnected => LOCKED,
+        _ => NO_ANSWER,
+    })
+}
+
+/// Secrets cross D-Bus encrypted, never as plain text. Failing here means that
+/// there is no D-Bus session or nothing in it that stores passwords.
+fn connect<'a>() -> Result<SecretService<'a>, StoreError> {
+    SecretService::connect(EncryptionType::Dh).map_err(|_| StoreError::Unavailable(NO_STORE))
+}
+
+fn attributes(sub: &str) -> HashMap<&str, &str> {
+    HashMap::from([("service", STORE_SERVICE), ("account", sub)])
+}
+
+/// This account's items, the ones that are already unlocked first.
+fn items<'a>(service: &'a SecretService<'a>, sub: &str) -> Result<Vec<Item<'a>>, StoreError> {
+    let found = service.search_items(attributes(sub)).map_err(store_error)?;
+    Ok(found.unlocked.into_iter().chain(found.locked).collect())
+}
+
+/// Does nothing if it is unlocked; else the desktop asks for the password.
+fn unlock(item: &Item<'_>) -> Result<(), StoreError> {
+    item.unlock().map_err(store_error)
+}
+
+impl SecretStore for PasswordStore {
+    fn check(&self) -> Result<(), StoreError> {
+        let service = connect()?;
+        let keyring = service.get_default_collection().map_err(store_error)?;
+        keyring.unlock().map_err(store_error)
+    }
+
+    /// Something unreadable counts as missing: signing in again replaces it.
+    fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
+        let service = connect()?;
+        // Logins are saved here. Unlocked, it comes before other keyrings.
+        if let Ok(keyring) = service.get_default_collection() {
+            keyring.unlock().map_err(store_error)?;
+        }
+        let Some(item) = items(&service, sub)?.into_iter().next() else {
+            return Ok(None);
+        };
+        unlock(&item)?;
+        let json = Zeroizing::new(item.get_secret().map_err(store_error)?);
+        Ok(serde_json::from_slice(&json).ok())
+    }
+
+    fn save(&self, sub: &str, s: &AccountSecrets) -> Result<(), StoreError> {
+        let json = Zeroizing::new(serde_json::to_vec(s).map_err(|_| StoreError::Encode)?);
+        let service = connect()?;
+        let keyring = service.get_default_collection().map_err(store_error)?;
+        keyring.unlock().map_err(store_error)?;
+        let new = keyring
+            .create_item(
+                "Lodestone: Jagex account",
+                attributes(sub),
+                &json,
+                true,
+                "application/json",
+            )
+            .map_err(store_error)?;
+        // An older login in another keyring must not be read instead. The new
+        // one is saved, so failing here, such as on a keyring that the user
+        // can't unlock any more, is no reason to refuse it.
+        for old in items(&service, sub).unwrap_or_default() {
+            if old != new {
+                let _ = old.unlock().and_then(|()| old.delete());
+            }
+        }
+        Ok(())
+    }
+
+    fn delete(&self, sub: &str) -> Result<(), StoreError> {
+        let service = connect()?;
+        for item in items(&service, sub)? {
+            unlock(&item)?;
+            item.delete().map_err(store_error)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::secret::Secret;
+
+    #[test]
+    fn every_failure_tells_what_to_do() {
+        for (error, message) in [
+            (Error::Unavailable, NO_STORE),
+            (Error::NoResult, NO_STORE),
+            (Error::Locked, LOCKED),
+            (Error::Prompt, LOCKED),
+            (Error::Crypto("detail"), NO_ANSWER),
+        ] {
+            assert_eq!(store_error(error).to_string(), message);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a running, unlocked password store"]
+    fn live_roundtrip() {
+        let store = PasswordStore;
+        let sub = "lodestone-test-account";
+        let secrets = |session: &str| AccountSecrets {
+            refresh_token: Some(Secret::new("refresh")),
+            session_id: Secret::new(session),
+        };
+        store.check().unwrap();
+        store.delete(sub).unwrap();
+        assert_eq!(store.load(sub).unwrap(), None);
+        store.save(sub, &secrets("one")).unwrap();
+        store.save(sub, &secrets("two")).unwrap();
+        assert_eq!(store.load(sub).unwrap(), Some(secrets("two")));
+        assert_eq!(store.load("lodestone-test-other").unwrap(), None);
+        store.delete(sub).unwrap();
+        assert_eq!(store.load(sub).unwrap(), None);
+    }
+}

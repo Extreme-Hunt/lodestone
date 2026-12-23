@@ -1,0 +1,243 @@
+//! Windows: DPAPI-encrypted logins, Authenticode signatures, and Lodestone's
+//! own copy of RuneLite.
+
+mod launch;
+pub mod login;
+mod store;
+mod verify;
+
+use std::fs::{File, OpenOptions};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::ptr::{null, null_mut};
+
+use windows_sys::Win32::Globalization::{CP_ACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte};
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JobObjectBasicAccountingInformation, QueryInformationJobObject,
+};
+use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+use crate::clients::managed::ManagedLauncher;
+use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout};
+use crate::clients::{Launcher, Rs3Installer};
+use crate::store::SecretStore;
+
+pub const STORE_MESSAGE: &str =
+    "Windows couldn't read or save this login — restart Lodestone and try again";
+pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again. If it keeps failing, install Microsoft's WebView2 Runtime";
+pub const CHOOSES_RUNELITE: bool = false;
+pub const RS3_ENTRY: &str = "RuneScape.exe";
+pub const RS3_DOWNLOAD_SIZE: &str = "~6 MB";
+
+const RS3: Layout = Layout {
+    entry: RS3_ENTRY,
+    manifest_url: "https://jagex.akamaized.net/direct6/runescape-win/runescape-win.json",
+    verify: verify::verify_rs3,
+};
+
+/// Java and RuneScape are ordinary programs here: nothing beyond the shared
+/// list can inject code into them.
+#[cfg(test)]
+pub const INJECTION_EXAMPLES: [&str; 0] = [];
+
+pub fn is_injection_var(_name: &str) -> bool {
+    false
+}
+
+/// `%LOCALAPPDATA%`: logins are bound to this computer, so nothing here may
+/// roam to another one.
+fn base_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| {
+            std::env::home_dir()
+                .unwrap_or_default()
+                .join("AppData\\Local")
+        })
+        .join("Lodestone")
+}
+
+pub fn settings_dir() -> PathBuf {
+    base_dir()
+}
+
+pub fn data_dir() -> PathBuf {
+    base_dir().join("games")
+}
+
+pub fn cache_dir() -> PathBuf {
+    base_dir().join("cache")
+}
+
+/// Opens a web or Steam address in the program the user has for it.
+pub fn open_address(address: &str) -> std::io::Result<()> {
+    let (verb, address) = (wide("open".as_ref()), wide(address.as_ref()));
+    // SAFETY: both texts end with a zero and outlive the call; the other
+    // pointers may be null.
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            verb.as_ptr(),
+            address.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Not a real handle: up to 32 is an error code.
+    if result as usize > 32 {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("no program opens this address"))
+    }
+}
+
+/// Folders in the user profile are already closed to other users.
+pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)
+}
+
+/// Creates a new file. Fails if anything, including a link, is there.
+pub fn create_file(path: &Path, _executable: bool) -> std::io::Result<File> {
+    OpenOptions::new().write(true).create_new(true).open(path)
+}
+
+/// Without a visible console. RuneLite starts a second, console Java, which
+/// takes over this hidden one instead of opening a black window.
+pub fn detach(cmd: &mut Command) {
+    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+}
+
+/// A program and everything it starts.
+pub struct Family(Option<OwnedHandle>);
+
+impl Family {
+    pub fn of(child: &Child) -> Self {
+        // SAFETY: plain calls with valid handles.
+        unsafe {
+            let job = CreateJobObjectW(null(), null());
+            if job.is_null() {
+                return Self(None);
+            }
+            let job = OwnedHandle::from_raw_handle(job);
+            let added = AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0;
+            Self(added.then_some(job))
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        let Some(job) = &self.0 else { return false };
+        let mut now = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: `now` has the size that is passed and outlives the call.
+        let known = unsafe {
+            QueryInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&raw mut now).cast(),
+                size_of_val(&now) as u32,
+                null_mut(),
+            )
+        };
+        known != 0 && now.ActiveProcesses > 0
+    }
+}
+
+/// A zero-terminated UTF-16 copy for the Windows API.
+fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
+    text.encode_wide().chain([0]).collect()
+}
+
+/// Java reads its options in the ANSI code page. Anything that page can't
+/// hold would silently turn into another path.
+pub fn java_can_read(text: &str) -> bool {
+    if text.is_empty() {
+        return true;
+    }
+    let text: Vec<u16> = text.encode_utf16().collect();
+    let Ok(len) = i32::try_from(text.len()) else {
+        return false;
+    };
+    let mut lossy = 0;
+    // SAFETY: `text` holds `len` units; no output buffer is given, so only
+    // the size and the "used a default character" flag are written.
+    let size = unsafe {
+        WideCharToMultiByte(
+            CP_ACP,
+            WC_NO_BEST_FIT_CHARS,
+            text.as_ptr(),
+            len,
+            null_mut(),
+            0,
+            null(),
+            &mut lossy,
+        )
+    };
+    size > 0 && lossy == 0
+}
+
+pub fn open_store() -> Box<dyn SecretStore> {
+    Box::new(store::DpapiStore::new(base_dir().join("accounts")))
+}
+
+pub fn system_launcher() -> Box<dyn Launcher> {
+    Box::new(ManagedLauncher::new(
+        data_dir().join("runelite"),
+        launch::start_rs3,
+    ))
+}
+
+pub fn rs3_installer() -> Box<dyn Rs3Installer> {
+    Box::new(FetchInstaller {
+        fetch: HttpFetch::new(),
+        layout: RS3,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn java_reads_plain_paths_but_not_every_letter() {
+        assert!(java_can_read("C:\\Users\\Some One"));
+        assert!(java_can_read(""));
+        // No ANSI code page holds both of these (UTF-8 does).
+        // SAFETY: takes no arguments and only returns a number.
+        let utf8 = unsafe { windows_sys::Win32::Globalization::GetACP() } == 65001;
+        assert_eq!(java_can_read("C:\\Users\\Жук\\日本"), utf8);
+    }
+
+    #[test]
+    fn folders_are_under_local_app_data() {
+        assert!(settings_dir().is_absolute());
+        assert!(settings_dir().ends_with("Lodestone"));
+        assert!(data_dir().starts_with(settings_dir()));
+    }
+
+    #[test]
+    #[ignore = "downloads ~6 MB from Jagex's CDN"]
+    fn live_rs3_install_verifies() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = rs3_installer().ensure(dir.path(), None, &|_| {}).unwrap();
+        let id = match out {
+            crate::clients::rs3::install::InstallOutcome::Installed { id, .. } => id,
+            other => panic!("{other:?}"),
+        };
+        verify::verify_rs3(&dir.path().join(RS3_ENTRY)).unwrap();
+        // Nothing to do the second time.
+        let again = rs3_installer()
+            .ensure(dir.path(), Some(&id), &|_| {})
+            .unwrap();
+        assert_eq!(
+            again,
+            crate::clients::rs3::install::InstallOutcome::UpToDate
+        );
+    }
+}

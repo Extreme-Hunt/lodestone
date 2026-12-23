@@ -1,0 +1,114 @@
+# Developing Lodestone
+
+Lodestone is written in Rust, with egui for the window.
+
+- `src/controller.rs` does the work on a thread of its own: accounts, downloads, starting games. The window in
+  `src/ui/` sends it commands and shows its events, so it never waits.
+- Signing in happens in a second process with only a web view (`src/helper.rs`), which hands the result over and
+  ends. `src/auth/` checks everything that comes back.
+- What differs per system is in `src/platform/`.
+
+## Building
+
+### Windows
+
+1. Install [Rust](https://rustup.rs). You can skip the Visual Studio tools it asks
+   for; Lodestone doesn't use them.
+2. `rustup toolchain install stable-x86_64-pc-windows-gnu`
+3. Install [MSYS2](https://www.msys2.org), run `pacman -S mingw-w64-x86_64-gcc` in
+   its window, and add `C:\msys64\mingw64\bin` to `PATH`.
+4. In the Lodestone folder:
+
+       powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+
+Installs to `%LOCALAPPDATA%\Programs\Lodestone` with a Start menu entry. Add
+`-Uninstall` to remove it.
+
+An error about `link.exe` means that the Microsoft (MSVC) toolchain was used. To
+always use GNU here, run `rustup override set stable-x86_64-pc-windows-gnu` in the
+Lodestone folder. After a plain `cargo build --release`, start
+`target\release\lodestone.exe`; it needs the `WebView2Loader.dll` next to it.
+
+### Linux
+
+`scripts/install-linux.sh` builds and installs it, and says which packages are missing.
+
+### macOS
+
+Needs the Xcode Command Line Tools (`xcode-select --install`) and
+[Rust](https://rustup.rs).
+
+One-time, create the stable local signing identity (macOS asks for your
+password once to trust it):
+
+    scripts/create-signing-identity.sh
+
+Then build, sign and install `~/Applications/Lodestone.app`:
+
+    scripts/bundle.sh --install
+
+Every build asks for permission to use the signing key ("codesign wants to
+sign using key …"). Click **Allow**, never **Always Allow**: a key that codesign
+may use without asking would let any program running as you sign itself as
+Lodestone and read Lodestone's saved logins. This prompt is about the signing
+key only. Lodestone's own keychain items are tied to the signing identity, so
+rebuilding with the same identity causes no keychain prompts when the app runs.
+Without `--install` the app is left at `target/Lodestone.app`.
+`LODESTONE_SIGN_IDENTITY=-` signs ad-hoc for local validation only.
+
+Identities created by older versions of the script let codesign use the key
+without asking. To remove that, delete the identity and create it again:
+
+    security delete-identity -t -c "Lodestone Local Signing" ~/Library/Keychains/login.keychain-db
+    scripts/create-signing-identity.sh
+    scripts/bundle.sh --install
+
+The new identity has a different certificate, so macOS asks once per saved
+account for access to Lodestone's keychain item on the next launch (or re-add
+the accounts).
+
+Needs Apple Silicon and macOS 27.
+
+## Testing and changing
+
+    cargo test
+    cargo clippy --all-targets -- -D warnings
+    cargo test --lib live -- --ignored     # real downloads and password store
+
+Pictures of every state of the window, with today's news, in the folder that you name:
+
+    LODESTONE_PICTURES=<folder> cargo test --lib pictures -- --ignored
+
+On Windows add `+stable-x86_64-pc-windows-gnu` after `cargo` if that isn't your
+default toolchain. `scripts/ci/github-actions.yml` runs the checks on all three
+systems once it is copied to `.github/workflows/ci.yml`.
+
+| To change | Edit |
+|-----------|------|
+| Anything that differs per system | `src/platform/<system>/` |
+| Allow a new RuneLite JVM option (macOS) | `vmarg_allowed` in `src/platform/macos/verify.rs` (read what the option does first) |
+| Jagex endpoints and client ids | `src/auth/consts.rs` |
+| RuneLite and Java downloads (Windows, Linux) | `src/clients/runelite/` |
+| RS3 download (Windows, macOS) | `src/clients/rs3/` |
+| RS3 download and Jagex's key (Linux) | `src/platform/linux/rs3.rs`, `appimage.rs` |
+| What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |
+| Allow another host in the sign-in window (the error names it) | `LOGIN_ALLOWED_HOSTS` in `src/auth/consts.rs`. First check what the named host is: the first blocked host may be an unrelated frame, not the cause. Only add hosts the Jagex sign-in genuinely needs |
+| Windows installer | `packaging/windows/lodestone.wxs` |
+| Window look | `src/ui/theme.rs`, and one file per part of the window in `src/ui/` |
+| Addresses of news, notices and links | `src/feeds/mod.rs` |
+
+By hand: [smoke-test.md](smoke-test.md).
+
+### Making the Windows installer
+
+Raise `version` in `Cargo.toml`, then:
+
+    powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+    powershell -ExecutionPolicy Bypass -File scripts\test-installer.ps1
+
+The first makes `dist\lodestone-<version>-windows-x64.msi`; the top of the script says
+what it needs. The second installs, updates and removes a copy with another name, so
+your own Lodestone isn't touched.
+
+`LODESTONE_DEBUG=1` prints which hosts the login window visits, never addresses or logins. On Windows, use a
+debug build (`cargo run`) to see the output.

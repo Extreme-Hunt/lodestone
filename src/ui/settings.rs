@@ -1,0 +1,445 @@
+//! The settings, in Jagex's own layout: sections on the left, one page on the
+//! right.
+
+use eframe::egui::accesskit::{Node, Role};
+use eframe::egui::epaint::StrokeKind;
+use eframe::egui::{
+    self, Align, Color32, CursorIcon, Modal, Rect, RichText, ScrollArea, Sense, Stroke, Ui,
+    UiBuilder, UiKind, WidgetInfo, pos2, vec2,
+};
+
+use super::app::{Dialog, LodestoneApp, Pick, Picture, Task};
+use super::{theme, widgets};
+use crate::controller::Command;
+use crate::feeds::loader::Want;
+use crate::platform;
+use crate::preferences::{Background, NEWS_COUNTS};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Page {
+    General,
+    Background,
+    OldSchool,
+    RuneScape,
+    Dragonwilds,
+    About,
+}
+
+const PAGES: [(Page, &str); 6] = [
+    (Page::General, "General"),
+    (Page::Background, "Background"),
+    (Page::OldSchool, "Old School"),
+    (Page::RuneScape, "RuneScape"),
+    (Page::Dragonwilds, "Dragonwilds"),
+    (Page::About, "About"),
+];
+
+const GOLD_LINE: Color32 = theme::hex(0xF0CF82);
+const HEADER: f32 = 60.0;
+const SECTIONS: f32 = 200.0;
+
+/// A window in the middle with a title and a way out. Returns whether to
+/// close it.
+pub(super) fn dialog(
+    ctx: &egui::Context,
+    title: &str,
+    size: egui::Vec2,
+    take_keyboard: bool,
+    content: impl FnOnce(&mut Ui, Rect),
+) -> bool {
+    let room = ctx.content_rect().size() - vec2(24.0, 24.0);
+    let size = size.min(room);
+    let frame = egui::Frame::new()
+        .fill(theme::hex(0x1F1F1F))
+        .stroke(Stroke::new(1.0, GOLD_LINE))
+        .corner_radius(8);
+    let shown = Modal::new(egui::Id::unique(title))
+        .frame(frame)
+        .backdrop_color(Color32::from_black_alpha(187))
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            let header = rect.with_max_y(rect.top() + HEADER);
+            ui.painter()
+                .hline(rect.x_range(), header.bottom(), Stroke::new(1.0, GOLD_LINE));
+            let text = header
+                .shrink2(vec2(20.0, 0.0))
+                .with_max_x(header.right() - 60.0);
+            let label = ui.interact(text, ui.scope_id().with("title"), Sense::hover());
+            label.widget_info(|| WidgetInfo::labeled(Role::Heading, true, title));
+            let font = theme::carved(23.0);
+            widgets::line_in(ui, text, Align::Min, title, font, theme::hex(0xE8BD7C));
+            let corner = pos2(header.right() - 30.0, header.center().y);
+            let corner = Rect::from_center_size(corner, vec2(44.0, 44.0));
+            let name_it = |node: &mut Node| {
+                node.set_modal();
+                node.set_label(title);
+            };
+            if let Some(whole) = ui.stack().iter().find(|s| s.kind() == Some(UiKind::Modal)) {
+                ctx.accesskit_node_builder(whole.unique_id, name_it);
+            }
+            content(ui, rect.with_min_y(header.bottom() + 1.0));
+            let shut = widgets::area(ui, corner, "close", &format!("Close {title}"));
+            let color = if shut.hovered() {
+                Color32::WHITE
+            } else {
+                theme::GOLD
+            };
+            widgets::cross(ui.painter(), corner.center(), color);
+            widgets::focus_ring(ui, &shut);
+            if take_keyboard {
+                shut.request_focus();
+            }
+            shut.clicked()
+        });
+    shown.inner || shown.should_close()
+}
+
+/// Scrolls when the content doesn't fit.
+pub(super) fn pane(ui: &mut Ui, rect: Rect, name: &str, content: impl FnOnce(&mut Ui)) {
+    ui.scope_builder(UiBuilder::new().id_salt(name).max_rect(rect), |ui| {
+        ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+        ScrollArea::vertical()
+            .id_salt(name)
+            .auto_shrink(false)
+            .content_margin(egui::Margin::symmetric(22, 18))
+            .show(ui, content);
+    });
+}
+
+/// A name with an explanation, and room for a button on the right.
+pub(super) fn entry(ui: &mut Ui, title: &str, detail: &str, action: impl FnOnce(&mut Ui)) {
+    // A line between this and what is above it.
+    if ui.min_rect().height() > 0.0 {
+        let line = ui.available_rect_before_wrap();
+        let stroke = Stroke::new(1.0, theme::HAIRLINE);
+        ui.painter().hline(line.x_range(), line.top(), stroke);
+        ui.add_space(10.0);
+    }
+    egui::Sides::new().height(44.0).shrink_left().show(
+        ui,
+        |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(title);
+                let detail = RichText::new(detail).size(14.0).color(theme::WEAK_TEXT);
+                ui.add(egui::Label::new(detail).wrap());
+            });
+        },
+        action,
+    );
+    ui.add_space(8.0);
+}
+
+impl LodestoneApp {
+    pub(super) fn settings_dialog(&mut self, ctx: &egui::Context, mut page: Page) {
+        let size = vec2(780.0, 550.0);
+        let take_keyboard = std::mem::take(&mut self.focus_dialog);
+        let close = dialog(ctx, "Launcher settings", size, take_keyboard, |ui, rect| {
+            let (left, right) = rect.split_left_right_at_x(rect.left() + SECTIONS);
+            ui.painter()
+                .vline(left.right(), rect.y_range(), Stroke::new(1.0, GOLD_LINE));
+            ui.scope_builder(UiBuilder::new().id_salt("sections").max_rect(left), |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.add_space(12.0);
+                for (this, name) in PAGES {
+                    if section(ui, name, this == page) {
+                        page = this;
+                    }
+                }
+            });
+            pane(ui, right, PAGES[page as usize].1, |ui| {
+                ui.label(RichText::new(PAGES[page as usize].1).font(theme::semibold(19.0)));
+                ui.add_space(8.0);
+                match page {
+                    Page::General => self.general(ui),
+                    Page::Background => self.backgrounds(ui),
+                    Page::OldSchool => self.old_school(ui),
+                    Page::RuneScape => self.runescape(ui),
+                    Page::Dragonwilds => {
+                        ui.label("Steam handles buying, installing and updating this game.");
+                    }
+                    Page::About => self.about(ui),
+                }
+            });
+        });
+        if !close {
+            self.dialog = Some(Dialog::Settings(page));
+        }
+    }
+
+    fn general(&mut self, ui: &mut Ui) {
+        let before = self.prefs.clone();
+        let minimise = "Minimise Lodestone when a game starts (not in the simple view)";
+        if widgets::checkbox(ui, before.minimise_on_launch, minimise).clicked() {
+            self.prefs.minimise_on_launch ^= true;
+        }
+        let notices = "Show maintenance notices";
+        if widgets::checkbox(ui, before.show_notices, notices).clicked() {
+            self.prefs.show_notices ^= true;
+        }
+        ui.add_space(8.0);
+        let detail = "Scroll the news to see them all";
+        entry(ui, "Recent updates to show", detail, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            // From the right.
+            for count in NEWS_COUNTS.into_iter().rev() {
+                if segment(ui, count, count == self.prefs.news_count) {
+                    self.prefs.news_count = count;
+                }
+            }
+        });
+        if self.prefs != before {
+            self.save_preferences();
+        }
+    }
+
+    fn backgrounds(&mut self, ui: &mut Ui) {
+        let width = (ui.available_width() - 24.0) / 3.0;
+        for row in Background::ALL.chunks(3) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for wall in row {
+                    self.tile(ui, *wall, width);
+                }
+            });
+            ui.add_space(6.0);
+        }
+        let official = Background::Official;
+        let text = if self.wall_wanted.is_some() {
+            "Loading…"
+        } else if self.prefs.background == official {
+            "Artwork by Jagex. Lodestone doesn’t include it."
+        } else {
+            ""
+        };
+        ui.label(RichText::new(text).color(theme::SOFT_TEXT));
+    }
+
+    fn tile(&mut self, ui: &mut Ui, wall: Background, width: f32) {
+        let is_chosen = self.prefs.background == wall;
+        let own = self.prefs.own_picture.clone();
+        let (name, detail) = match wall {
+            Background::Castle => ("Castle wall", String::new()),
+            Background::Ruin => ("Torchlit ruin", String::new()),
+            Background::Official => ("Official wall", "From Jagex’s website".into()),
+            Background::Own if is_chosen => ("Your own image", "Click to change".into()),
+            Background::Own => (
+                "Your own image",
+                own.clone().unwrap_or_else(|| "JPG, PNG or WebP".into()),
+            ),
+        };
+        let picture_height = width * 9.0 / 16.0;
+        let size = vec2(width, picture_height + 54.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let spoken = format!("{name} {detail}");
+        response.widget_info(|| WidgetInfo::labeled(Role::RadioButton, true, spoken.trim_end()));
+        widgets::chosen(&response, Role::RadioButton, is_chosen);
+        ui.painter().rect_filled(rect, 0.0, theme::PLATE);
+        let picture = rect.with_max_y(rect.top() + picture_height).shrink(2.0);
+        self.preview(ui, wall, picture, own.is_some());
+
+        let text = Rect::from_min_max(pos2(rect.left(), picture.bottom()), rect.max);
+        let text = text.shrink2(vec2(9.0, 5.0));
+        let (first, second) = text.split_top_bottom_at_fraction(0.5);
+        let title = theme::semibold(16.0);
+        widgets::line_in(ui, first, Align::Min, name, title, theme::TEXT);
+        let small = theme::regular(14.0);
+        widgets::line_in(ui, second, Align::Min, &detail, small, theme::WEAK_TEXT);
+        let (thick, color) = match (is_chosen, response.hovered()) {
+            (true, _) => (3.0, theme::LINK),
+            (false, true) => (2.0, theme::FRAME_HOVER),
+            (false, false) => (2.0, theme::INNER_FRAME),
+        };
+        if is_chosen {
+            let at = pos2(text.right() - 6.0, first.center().y);
+            widgets::tick(ui.painter(), at, theme::GOLD);
+        }
+        let stroke = Stroke::new(thick, color);
+        ui.painter()
+            .rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
+        widgets::focus_ring(ui, &response);
+
+        if !response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            return;
+        }
+        let is_settled = is_chosen && self.wall_wanted.is_none();
+        if wall == Background::Own && self.copying_wall {
+            self.wall_wanted = Some(wall);
+        } else if wall == Background::Own && (own.is_none() || is_settled) {
+            if !self.is_picking() {
+                self.pick = Some(Pick::Wall);
+            }
+        } else if !is_chosen || self.wall_wanted.is_some() || self.wall_shown() != Some(wall) {
+            self.choose_wall(wall);
+        }
+    }
+
+    fn preview(&mut self, ui: &Ui, wall: Background, rect: Rect, have_own: bool) {
+        ui.painter().rect_filled(rect, 0.0, theme::MENU);
+        if wall == Background::Own && !have_own {
+            let stroke = Stroke::new(2.5, theme::GOLD);
+            let (center, arm) = (rect.center(), 11.0);
+            ui.painter()
+                .hline(center.x - arm..=center.x + arm, center.y, stroke);
+            ui.painter()
+                .vline(center.x, center.y - arm..=center.y + arm, stroke);
+            return;
+        }
+        let preview = self.previews.entry(wall).or_insert_with(|| {
+            self.loader.ask(Want::Preview(wall));
+            Picture::Loading
+        });
+        match preview {
+            Picture::Ready(picture) => widgets::cover(ui.painter(), rect, picture),
+            Picture::Loading => {}
+            Picture::Failed => {
+                let font = theme::regular(14.0);
+                widgets::line_in(
+                    ui,
+                    rect,
+                    Align::Center,
+                    "No preview",
+                    font,
+                    theme::SOFT_TEXT,
+                );
+            }
+        }
+    }
+
+    fn old_school(&mut self, ui: &mut Ui) {
+        if platform::CHOOSES_RUNELITE {
+            self.runelite_choice(ui);
+        } else {
+            let detail = match &self.runelite_version {
+                Some(v) => format!("Version {v}. Updates itself when you start it."),
+                None => "Not installed yet. The first start downloads it.".into(),
+            };
+            entry(ui, "RuneLite", &detail, |_| {});
+        }
+        if self.accounts.is_empty() {
+            return;
+        }
+        ui.add_space(10.0);
+        ui.label("Each account keeps its own RuneLite settings folder.");
+        ui.add_space(8.0);
+        for account in self.accounts.clone() {
+            self.runelite_folder(ui, &account, &account.nickname);
+        }
+    }
+
+    pub(super) fn runelite_folder(
+        &mut self,
+        ui: &mut Ui,
+        account: &crate::settings::AccountEntry,
+        title: &str,
+    ) {
+        let folder = account.runelite_home.display().to_string();
+        let can_choose = self.can_act() && !self.is_picking();
+        entry(ui, title, &folder, |ui| {
+            ui.add_enabled_ui(can_choose, |ui| {
+                let name = format!("Change the RuneLite folder of {}", account.nickname);
+                if widgets::quiet_button(ui, "Change", &name).clicked() {
+                    self.pick = Some(Pick::Home(account.clone()));
+                }
+            });
+        });
+    }
+
+    /// macOS: which RuneLite.app is used.
+    fn runelite_choice(&mut self, ui: &mut Ui) {
+        let detail = match (&self.runelite_found, &self.runelite_app) {
+            (Some(p), Some(_)) => format!("Using {}", p.display()),
+            (Some(p), None) => format!("Found automatically: {}", p.display()),
+            (None, _) => "Not found. Install RuneLite in Applications or choose it here.".into(),
+        };
+        let can_choose = self.can_act() && !self.is_picking();
+        let is_own_choice = self.runelite_app.is_some();
+        entry(ui, "RuneLite.app", &detail, |ui| {
+            ui.add_enabled_ui(can_choose, |ui| {
+                if widgets::button(ui, "Choose", "Choose RuneLite.app").clicked() {
+                    self.pick = Some(Pick::RuneLiteApp);
+                }
+            });
+        });
+        if is_own_choice {
+            ui.add_enabled_ui(can_choose, |ui| {
+                let text = "Find automatically";
+                if widgets::button(ui, text, "Find RuneLite.app automatically").clicked() {
+                    self.send(Task::Other, Command::SetRuneLiteApp { path: None });
+                }
+            });
+        }
+    }
+
+    fn runescape(&mut self, ui: &mut Ui) {
+        let updating = self.task == Some(Task::UpdateRs3);
+        let detail = match (&self.rs3_version, self.progress) {
+            (_, Some(p)) if updating => format!("Downloading {:.0}%", p * 100.0),
+            _ if updating => "Checking for updates…".into(),
+            (Some(v), _) => format!("Version {v}. Checked at every start."),
+            (None, _) => "Not installed yet. The first start downloads it.".into(),
+        };
+        let action = match self.rs3_version {
+            Some(_) => "Check for updates",
+            None => "Install",
+        };
+        entry(ui, "RuneScape client", &detail, |ui| {
+            ui.add_enabled_ui(self.can_act(), |ui| {
+                let name = format!("{action} RuneScape");
+                if widgets::button(ui, action, &name).clicked() {
+                    self.send(Task::UpdateRs3, Command::UpdateRs3);
+                }
+            });
+        });
+    }
+
+    fn about(&self, ui: &mut Ui) {
+        ui.label(concat!("Lodestone ", env!("CARGO_PKG_VERSION")));
+        ui.label("An unofficial launcher. Not made or endorsed by Jagex.");
+        ui.add_space(8.0);
+        let credits = "Castle wall and Torchlit ruin are made from free textures by Poly Haven. \
+                       The lettering is Cabin and Cinzel, under the SIL Open Font License.";
+        ui.label(RichText::new(credits).size(14.0).color(theme::WEAK_TEXT));
+    }
+}
+
+fn section(ui: &mut Ui, name: &str, is_open: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(SECTIONS - 1.0, 44.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    widgets::chosen(&response, Role::Tab, is_open);
+    if is_open {
+        let glow = Color32::from_rgba_unmultiplied(0x6B, 0x55, 0x30, 0x90);
+        ui.painter().rect_filled(rect, 0.0, glow);
+        let bar = rect.with_max_x(rect.left() + 4.0);
+        ui.painter().rect_filled(bar, 0.0, theme::LINK);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, 0.0, theme::HOVER);
+    }
+    let text = rect.with_min_x(rect.left() + 20.0);
+    let font = theme::regular(16.0);
+    widgets::line_in(ui, text, Align::Min, name, font, theme::TEXT);
+    if response.has_focus() {
+        let stroke = Stroke::new(3.0, Color32::WHITE);
+        let ring = rect.shrink(2.0);
+        ui.painter()
+            .rect_stroke(ring, 3.0, stroke, StrokeKind::Middle);
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+fn segment(ui: &mut Ui, count: usize, is_chosen: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(44.0, widgets::ROW), Sense::click());
+    let name = format!("{count} recent updates");
+    response.widget_info(|| WidgetInfo::labeled(Role::RadioButton, true, &name));
+    widgets::chosen(&response, Role::RadioButton, is_chosen);
+    let (fill, color) = match (is_chosen, response.hovered()) {
+        (true, _) => (theme::TEXT, theme::DARK_TEXT),
+        (false, true) => (theme::FIXED_STROKE, theme::TEXT),
+        (false, false) => (theme::MENU, theme::TEXT),
+    };
+    ui.painter().rect_filled(rect, 5.0, fill);
+    let font = theme::semibold(16.0);
+    widgets::line_in(ui, rect, Align::Center, &count.to_string(), font, color);
+    widgets::focus_ring(ui, &response);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}

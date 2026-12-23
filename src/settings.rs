@@ -1,0 +1,123 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::auth::api::Character;
+
+#[derive(Debug, Error)]
+pub enum SettingsError {
+    #[error("could not read or write the settings file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("the settings file is not valid; fix or delete {0}")]
+    Invalid(PathBuf),
+}
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub struct Settings {
+    pub accounts: Vec<AccountEntry>,
+    pub runelite_app: Option<PathBuf>,
+    pub rs3_installed_id: Option<String>,
+    pub rs3_installed_version: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AccountEntry {
+    pub sub: String,
+    pub nickname: String,
+    pub runelite_home: PathBuf,
+    pub characters: Vec<Character>,
+    pub needs_sign_in: bool,
+}
+
+impl Settings {
+    pub fn default_path() -> PathBuf {
+        crate::platform::settings_dir().join("settings.json")
+    }
+
+    pub fn load(path: &Path) -> Result<Settings, SettingsError> {
+        match fs::read(path) {
+            Ok(bytes) => {
+                serde_json::from_slice(&bytes).map_err(|_| SettingsError::Invalid(path.into()))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        if !dir.exists() {
+            crate::platform::create_private_dir(dir)?;
+        }
+        let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::from)?;
+        Ok(crate::files::replace(path, &json)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry() -> AccountEntry {
+        AccountEntry {
+            sub: "sub-1".into(),
+            nickname: "Main".into(),
+            runelite_home: "/tmp/home".into(),
+            characters: vec![Character {
+                account_id: "a1".into(),
+                display_name: "Zezima".into(),
+            }],
+            needs_sign_in: false,
+        }
+    }
+
+    #[test]
+    fn settings_missing_file_is_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Settings::load(&dir.path().join("nope.json")).unwrap();
+        assert!(s.accounts.is_empty());
+    }
+
+    #[test]
+    fn settings_roundtrip_and_no_secret_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub/settings.json");
+        let s = Settings {
+            accounts: vec![entry()],
+            rs3_installed_version: Some("1.2".into()),
+            ..Default::default()
+        };
+        s.save(&path).unwrap();
+        let back = Settings::load(&path).unwrap();
+        assert_eq!(back.accounts, vec![entry()]);
+        assert_eq!(back.rs3_installed_version.as_deref(), Some("1.2"));
+        let raw = std::fs::read_to_string(&path).unwrap().to_lowercase();
+        for word in ["token", "session", "secret"] {
+            assert!(!raw.contains(word), "found {word}");
+        }
+    }
+
+    #[test]
+    fn settings_save_is_atomic() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        Settings::default().save(&path).unwrap();
+        Settings::default().save(&path).unwrap();
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec!["settings.json"]);
+    }
+
+    #[test]
+    fn settings_invalid_error_hides_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, "{\"accounts\": \"SECRETVALUE\"}").unwrap();
+        let err = Settings::load(&path).map(|_| ()).unwrap_err();
+        assert!(!err.to_string().contains("SECRETVALUE"));
+    }
+}

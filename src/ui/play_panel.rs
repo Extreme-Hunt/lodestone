@@ -1,0 +1,374 @@
+//! The panel on the right: Play, and with whom.
+
+use eframe::egui::accesskit::Role;
+use eframe::egui::epaint::StrokeKind;
+use eframe::egui::{
+    self, Align, Align2, Color32, CursorIcon, Margin, Popup, Rect, RichText, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+};
+
+use super::app::{LodestoneApp, Play, Task, utc_clock};
+use super::{theme, widgets};
+use crate::controller::Command;
+use crate::feeds::{ACCOUNT_SETTINGS, Game};
+
+const FIELD: f32 = 58.0;
+
+impl LodestoneApp {
+    pub(super) fn play_panel(&mut self, ui: &mut Ui) {
+        let panel = ui.max_rect();
+        let (top, bottom) = (theme::hex(0x3A3630), theme::hex(0x26231F));
+        widgets::gradient(ui.painter(), panel, top, bottom);
+        let left = panel.with_max_x(panel.left() + 2.0);
+        ui.painter().rect_filled(left, 0.0, theme::RIDGE);
+        ScrollArea::vertical()
+            .auto_shrink(false)
+            .content_margin(Margin {
+                left: 16,
+                right: 16,
+                top: 32,
+                bottom: 20,
+            })
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                self.game_title(ui);
+                ui.add_space(20.0);
+                egui::Frame::new()
+                    .fill(theme::CARD)
+                    .stroke(Stroke::new(2.0, theme::GROOVE))
+                    .corner_radius(4)
+                    .inner_margin(15)
+                    .show(ui, |ui| self.play_card(ui));
+                ui.add_space(12.0);
+                self.links(ui);
+                self.running_now(ui, panel.bottom() - 20.0);
+            });
+    }
+
+    fn game_title(&self, ui: &mut Ui) {
+        // Two lines, also for a short name, so Play stays where it is.
+        let size = vec2(ui.available_width(), 66.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+        let title = self.prefs.game.title();
+        response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, title));
+        let mut job = egui::text::LayoutJob::simple(
+            title.into(),
+            theme::carved(26.0),
+            theme::CARVED,
+            rect.width(),
+        );
+        job.halign = Align::Center;
+        job.sections[0].format.line_height = Some(30.0);
+        let galley = ui.painter().layout_job(job);
+        let at = pos2(rect.center().x, rect.center().y - galley.size().y / 2.0);
+        let shadow = at + vec2(0.0, 2.0);
+        ui.painter()
+            .galley_with_override_text_color(shadow, galley.clone(), Color32::BLACK);
+        ui.painter().galley(at, galley, theme::CARVED);
+    }
+
+    fn play_card(&mut self, ui: &mut Ui) {
+        self.play_button(ui);
+        // What a game doesn't have keeps its space, so that nothing moves when
+        // another tab opens.
+        let has_characters = self.prefs.game != Game::Dragonwilds;
+        let characters = only_if(has_characters);
+        ui.scope_builder(characters, |ui| self.character(ui));
+        let has_clients = self.prefs.game == Game::OldSchool;
+        let clients = only_if(has_clients);
+        ui.scope_builder(clients, game_client);
+    }
+
+    fn character(&mut self, ui: &mut Ui) {
+        ui.add_space(16.0);
+        egui::Sides::new().height(24.0).show(
+            ui,
+            |ui| ui.label("Character"),
+            |ui| {
+                let (time, next) = utc_clock();
+                let time = RichText::new(time).size(14.0).color(theme::SOFT_TEXT);
+                ui.label(time).on_hover_text("Game time");
+                ui.ctx().request_repaint_after(next);
+            },
+        );
+        ui.add_space(5.0);
+        self.character_field(ui);
+    }
+
+    /// What the button says, and how far a download is.
+    fn play_text(&self, play: &Play) -> (String, Option<f32>) {
+        if self.task == Some(Task::Launch(self.prefs.game)) {
+            return match self.progress {
+                Some(p) => (format!("Downloading {:.0}%", p * 100.0), Some(p)),
+                None => ("Starting…".into(), None),
+            };
+        }
+        let text = match play {
+            Play::InSteam => "Play on Steam",
+            Play::SignIn => "Sign in to Jagex",
+            Play::SignInAgain(_) => "Sign in again",
+            Play::Start { .. } if self.is_offline(self.prefs.game) => "Play anyway",
+            Play::Start { .. } | Play::NoCharacter => "Play",
+        };
+        (text.into(), None)
+    }
+
+    fn play_button(&mut self, ui: &mut Ui) {
+        let play = self.play();
+        let works = play == Play::InSteam || (self.can_act() && play != Play::NoCharacter);
+        let (text, progress) = self.play_text(&play);
+        let ours = self.task == Some(Task::Launch(self.prefs.game));
+        ui.add_enabled_ui(works, |ui| {
+            let size = vec2(ui.available_width(), 62.0);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &text));
+            let (hot, down) = (response.hovered(), response.is_pointer_button_down_on());
+            paint_play(ui, rect, &text, works || ours, hot && !down, progress);
+            widgets::focus_ring(ui, &response);
+            let why = match play {
+                Play::NoCharacter => "This account has no characters yet",
+                _ => "Lodestone is busy with something else",
+            };
+            let response =
+                response.on_disabled_hover_text(if ours { &self.busy_text } else { why });
+            if works && response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                self.do_play(ui.ctx());
+            }
+        });
+    }
+
+    fn character_field(&mut self, ui: &mut Ui) {
+        let (name, account, warn) = match self.current() {
+            None => (
+                "No account yet".to_owned(),
+                "Your characters appear here".to_owned(),
+                false,
+            ),
+            Some((account, character)) => (
+                character.map_or("No characters yet".into(), |c| c.name().to_owned()),
+                account.nickname.clone(),
+                account.needs_sign_in,
+            ),
+        };
+        let is_menu = !self.accounts.is_empty();
+        let sense = if is_menu {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD), sense);
+        let spoken = format!("Character: {name}, {account}");
+        response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, is_menu, &spoken));
+        let stroke = match (is_menu, response.hovered()) {
+            (false, _) => theme::FIXED_STROKE,
+            (true, false) => theme::FIELD_STROKE,
+            (true, true) => theme::GOLD,
+        };
+        field(ui, rect, stroke);
+        let mut inside = rect.shrink2(vec2(14.0, 8.0));
+        if is_menu {
+            let at = pos2(inside.right() - 6.0, rect.center().y);
+            widgets::chevron(ui.painter(), at, theme::TEXT);
+            inside.max.x -= 22.0;
+        }
+        let first = inside.with_max_y(inside.top() + 24.0);
+        let second = inside.with_min_y(inside.bottom() - 18.0);
+        let (big, small) = (theme::regular(18.0), theme::regular(14.0));
+        widgets::line_in(ui, first, Align::Min, &name, big, theme::TEXT);
+        if warn {
+            let text = "Sign-in needed";
+            widgets::line_in(ui, second, Align::Max, text, small.clone(), theme::WARN);
+        }
+        widgets::line_in(ui, second, Align::Min, &account, small, theme::WEAK_TEXT);
+        widgets::focus_ring(ui, &response);
+        if is_menu {
+            let response = response.on_hover_cursor(CursorIcon::PointingHand);
+            widgets::opens_menu(&response);
+            self.character_menu(&response);
+        }
+    }
+
+    fn character_menu(&mut self, field: &egui::Response) {
+        let width = field.rect.width();
+        let just_opened =
+            !Popup::is_id_open(&field.ctx, Popup::default_response_id(field)) || field.clicked();
+        let menu = Popup::menu(field).width(width - 12.0);
+        menu.show(|ui| {
+            ui.set_width(width - 14.0);
+            let window = ui.ctx().content_rect();
+            // It opens on the side with the most room.
+            let below = window.bottom() - field.rect.bottom();
+            let room = below.max(field.rect.top() - window.top()) - 30.0;
+            ScrollArea::vertical().max_height(room).show(ui, |ui| {
+                let now = self
+                    .current()
+                    .and_then(|(a, c)| Some((a.sub.clone(), c?.account_id.clone())));
+                for account in self.accounts.clone() {
+                    group(ui, &account.nickname, account.needs_sign_in);
+                    if account.needs_sign_in {
+                        ui.add_enabled_ui(self.can_act(), |ui| {
+                            let again = widgets::menu_row(ui, "Sign in again", None);
+                            widgets::role(&again, Role::MenuItem);
+                            let name = format!("Sign in to {} again", account.nickname);
+                            if again.accessible_name(name).clicked() {
+                                let sub = account.sub.clone();
+                                self.send(Task::Other, Command::ReSignIn { sub });
+                            }
+                        });
+                        continue;
+                    }
+                    if account.characters.is_empty() {
+                        let text = RichText::new("No characters yet").color(theme::WEAK_TEXT);
+                        ui.horizontal(|ui| {
+                            ui.add_space(10.0);
+                            ui.label(text);
+                        });
+                    }
+                    for character in &account.characters {
+                        let this = (account.sub.clone(), character.account_id.clone());
+                        let is_now = now.as_ref() == Some(&this);
+                        let row = widgets::menu_choice(ui, character.name(), is_now);
+                        if is_now && just_opened {
+                            row.scroll_to_me(Some(Align::Center));
+                        }
+                        if row.clicked() {
+                            self.choose_character(this.0, this.1);
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    fn links(&mut self, ui: &mut Ui) {
+        let game = self.prefs.game;
+        if panel_link(ui, "Community website") {
+            self.browse(ui.ctx(), game.website());
+        }
+        // Dragonwilds is played with a Steam account.
+        if game != Game::Dragonwilds && panel_link(ui, "Account and character settings") {
+            let account = self.current().map(|(a, _)| a.nickname.clone());
+            // The browser may be signed in with another account.
+            self.say(match account {
+                Some(name) => {
+                    format!("Opened in your browser. Make sure you’re signed in there with {name}.")
+                }
+                None => "Opened in your browser.".into(),
+            });
+            self.browse(ui.ctx(), ACCOUNT_SETTINGS);
+        }
+    }
+
+    /// At the bottom when there is room, else after the rest.
+    fn running_now(&self, ui: &mut Ui, bottom: f32) {
+        if self.running.is_empty() {
+            return;
+        }
+        let height = 26.0 + 30.0 * self.running.len() as f32;
+        ui.add_space((bottom - height - ui.cursor().top()).max(16.0));
+        let title = RichText::new("Running now")
+            .font(theme::semibold(16.0))
+            .color(theme::GOLD);
+        ui.label(title);
+        ui.add_space(4.0);
+        for game in &self.running {
+            let size = vec2(ui.available_width(), 30.0);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+            let spoken = format!("{}, {}", game.character, game.client);
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
+            let line = Stroke::new(1.0, theme::HAIRLINE);
+            ui.painter().hline(rect.x_range(), rect.top(), line);
+            let (left, right) = rect.split_left_right_at_fraction(0.65);
+            let (big, small) = (theme::regular(16.0), theme::regular(14.0));
+            widgets::line_in(ui, left, Align::Min, &game.character, big, theme::TEXT);
+            widgets::line_in(ui, right, Align::Max, game.client, small, theme::WEAK_TEXT);
+        }
+    }
+}
+
+/// Without `shown` it only takes its space.
+fn only_if(shown: bool) -> UiBuilder {
+    UiBuilder {
+        invisible: !shown,
+        ..Default::default()
+    }
+}
+
+/// A menu once there is more than one.
+fn game_client(ui: &mut Ui) {
+    ui.add_space(14.0);
+    ui.label("Game client");
+    ui.add_space(6.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, "Game client: RuneLite"));
+    field(ui, rect, theme::FIXED_STROKE);
+    let inside = rect.shrink2(vec2(14.0, 0.0));
+    let font = theme::regular(18.0);
+    widgets::line_in(ui, inside, Align::Min, "RuneLite", font, theme::TEXT);
+}
+
+fn field(ui: &Ui, rect: Rect, stroke: Color32) {
+    let stroke = Stroke::new(1.0, stroke);
+    ui.painter()
+        .rect_stroke(rect, 2.0, stroke, StrokeKind::Inside);
+}
+
+/// The name of an account above its characters.
+fn group(ui: &mut Ui, name: &str, needs_sign_in: bool) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
+    let inside = rect.shrink2(vec2(10.0, 0.0));
+    let mut left = inside;
+    if needs_sign_in {
+        let small = theme::regular(14.0);
+        let text = widgets::lines(ui, "Sign-in needed", small, theme::WARN, f32::INFINITY, 1);
+        left.max.x -= text.size().x + 8.0;
+        let at = Align2::RIGHT_CENTER.align_size_within_rect(text.size(), inside);
+        ui.painter().galley(at.min, text, theme::WARN);
+    }
+    let font = theme::semibold(14.0);
+    widgets::line_in(ui, left, Align::Min, name, font, theme::GOLD);
+}
+
+fn panel_link(ui: &mut Ui, text: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
+    let color = if response.hovered() {
+        Color32::WHITE
+    } else {
+        theme::LINK
+    };
+    let inside = rect.shrink2(vec2(4.0, 0.0));
+    let font = theme::regular(15.0);
+    widgets::line_in(ui, inside, Align::Min, text, font, color);
+    let arrow = pos2(inside.right() - 6.0, rect.center().y);
+    widgets::outward(ui.painter(), arrow, color);
+    widgets::focus_ring(ui, &response);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+fn paint_play(ui: &Ui, rect: Rect, text: &str, lit: bool, hot: bool, progress: Option<f32>) {
+    let painter = widgets::undimmed(ui);
+    let (top, bottom, edge) = if !lit {
+        (0xA89E8A, 0x8E8470, 0xA89E8A)
+    } else if hot {
+        (0xFFE5AB, 0xE6A244, 0xFFEBBB)
+    } else {
+        (0xFFD377, 0xD98F2B, 0xF7D58D)
+    };
+    painter.rect_filled(rect.expand(1.0), 4.0, theme::hex(0x6B4313));
+    painter.rect_filled(rect, 3.0, theme::hex(edge));
+    let inside = rect.shrink(3.0);
+    painter.rect_filled(inside, 0.0, theme::hex(0xA8651C));
+    let face = inside.shrink(2.0);
+    widgets::gradient(&painter, face, theme::hex(top), theme::hex(bottom));
+    if let Some(done) = progress {
+        let left = face.with_min_x(face.left() + face.width() * done);
+        painter.rect_filled(left, 0.0, theme::hex(0xA9834A));
+    }
+    let font = theme::carved(20.0);
+    let color = theme::DARK_TEXT;
+    let galley = widgets::lines(ui, text, font, color, face.width() - 8.0, 1);
+    let at = face.center() - galley.size() / 2.0;
+    painter.galley(at, galley, color);
+}

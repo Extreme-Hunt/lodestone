@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Lodestone app icon: concept G1 "Ore on rock", laid out on the macOS 1024 px icon grid
+       (824 px tile, 100 px margin, soft shadow). Regenerate AppIcon.icns with scripts/make-icon.sh. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2B2F38"/>
+      <stop offset="1" stop-color="#15171C"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  </g>
+  <g transform="translate(100 100) scale(4.12)">
+    <polygon points="34,170 48,138 82,126 122,128 156,138 168,170" fill="#5B616B"/>
+    <polygon points="48,138 82,126 122,128 156,138 128,150 72,150" fill="#7A808A"/>
+    <polygon points="100,46 64,68 100,92" fill="#E6C877"/>
+    <polygon points="100,46 136,68 100,92" fill="#C8A24A"/>
+    <polygon points="136,68 136,112 100,92" fill="#9C7C32"/>
+    <polygon points="136,112 100,136 100,92" fill="#6E5420"/>
+    <polygon points="100,136 64,112 100,92" fill="#86682A"/>
+    <polygon points="64,112 64,68 100,92" fill="#D2B05A"/>
+  </g>
+</svg>

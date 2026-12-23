@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Licences of Lodestone</title>
+<style>body{font:16px/1.5 system-ui;max-width:50rem;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;font-size:13px}</style>
+<h1>Lodestone</h1>
+<p>Copyright (C) 2026 Extreme-Hunt. Lodestone is free software: you can share and change it under the GNU General Public License as published by the Free Software Foundation, version 3 or (at your option) any later version. It comes without any warranty. Its source code is at <a href="https://github.com/Extreme-Hunt/lodestone">github.com/Extreme-Hunt/lodestone</a>.</p>
+<p>Additional permission under section 7 of that licence: you may combine Lodestone with Microsoft's WebView2 loader (WebView2Loader.dll), or a changed version of it, and share the result. The source code that you have to offer doesn't need to include that of the loader.</p>
+<pre>@LICENSE@</pre>
+<h1>Made by others</h1>
+<p>Lodestone contains the work below. The Castle wall and Torchlit ruin were made from pictures by Poly Haven (CC0).</p>
+<h2>Lettering: Cabin</h2>
+<pre>@CABIN@</pre>
+<h2>Lettering: Cinzel</h2>
+<pre>@CINZEL@</pre>
+<h2>Lettering: Hack, for symbols that Cabin lacks</h2>
+<pre>@HACK@</pre>
+<h2>Emoji Icon Font</h2>
+<pre>@EMOJIICONS@</pre>
+<h2>WebView2Loader.dll</h2>
+<pre>@WEBVIEW2LOADER@</pre>
+{{#each licenses}}
+<h2>{{name}}</h2>
+<ul>{{#each used_by}}<li>{{crate.name}} {{crate.version}}</li>{{/each}}</ul>
+<pre>{{text}}</pre>
+{{/each}}
+</html>

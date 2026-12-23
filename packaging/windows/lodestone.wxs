@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Windows installer, built by scripts\package-windows.ps1.
+
+     For the current user only, so it never needs an administrator: Lodestone's
+     settings and logins belong to one user anyway. It uses the folder and Start
+     menu entry of scripts\install-windows.ps1, so it takes over from that.
+
+     Never change the UpgradeCode: a new version finds the old one by it.
+     Name and UpgradeCode are variables for scripts\test-installer.ps1 only. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="$(var.Name)" Manufacturer="Extreme-Hunt" Version="$(var.Version)"
+           UpgradeCode="$(var.UpgradeCode)" Scope="perUser" Compressed="yes" Language="1033">
+    <SummaryInformation Description="Launcher for your Jagex accounts" Manufacturer="Extreme-Hunt" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Lodestone is already installed." />
+    <!-- Also replaces files of the same version, such as those that the script put there. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <!-- Windows Installer can't close an open Lodestone itself: it stops halfway with an unclear message.
+         So look first. LODESTONE_OPEN is how many are open. Don't use MSIRESTARTMANAGERCONTROL=Disable
+         instead: that waits forever when some other program's window doesn't answer. -->
+    <util:CloseApplication Target="Lodestone.exe" Property="LODESTONE_OPEN" CloseMessage="no" RebootPrompt="no" />
+    <CustomAction Id="FindOpen" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixCloseApplications" />
+    <CustomAction Id="ForgetOpen" Property="LODESTONE_OPEN" Value="0" />
+    <CustomAction Id="RefuseOpen" Error="Lodestone is open. Close it and try again." />
+    <InstallExecuteSequence>
+      <Custom Action="ForgetOpen" Before="FindOpen" />
+      <Custom Action="FindOpen" Before="RefuseOpen" />
+      <Custom Action="RefuseOpen" Before="InstallValidate" Condition="LODESTONE_OPEN &lt;&gt; 0" />
+    </InstallExecuteSequence>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="Lodestone.ico" SourceFile="$(var.Root)\assets\icon\AppIcon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Lodestone.ico" />
+    <!-- Repair and Remove are enough. -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="$(var.Name)" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="Lodestone">
+      <Component Directory="INSTALLFOLDER">
+        <File Id="App" Source="$(var.Files)\Lodestone.exe" KeyPath="yes">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="$(var.Name)"
+                    Description="Launcher for your Jagex accounts" WorkingDirectory="INSTALLFOLDER" />
+        </File>
+        <!-- When it is empty. By itself Windows Installer leaves a folder that the script had made. -->
+        <RemoveFolder Id="INSTALLFOLDER" On="uninstall" />
+        <!-- scripts\install-windows.ps1 looks for this. -->
+        <RegistryValue Root="HKCU" Key="Software\$(var.Name)" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(var.Files)\WebView2Loader.dll" KeyPath="yes" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(var.Files)\Licences.html" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <!-- The pages: ready to install, progress, and done with "Open Lodestone". WiX's own sets all
+         have a licence page, which Lodestone has no use for. -->
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.Root)\packaging\windows\page.jpg" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.Root)\packaging\windows\banner.jpg" />
+    <Property Id="OPEN_LODESTONE" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#App]" />
+    <CustomAction Id="OpenLodestone" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixShellExec"
+                  Impersonate="yes" Return="ignore" />
+    <UI Id="LodestoneUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <Dialog Id="ReadyDlg" Width="370" Height="270" Title="[ProductName] Setup" NoMinimize="yes">
+        <Control Id="Install" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Install">
+          <Publish Event="DoAction" Value="ForgetOpen" Order="1" />
+          <Publish Event="DoAction" Value="FindOpen" Order="2" />
+          <Publish Event="SpawnDialog" Value="OpenDlg" Order="3" Condition="LODESTONE_OPEN &lt;&gt; 0" />
+          <Publish Event="EndDialog" Value="Return" Order="4" Condition="LODESTONE_OPEN = 0" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Bigger}Install Lodestone [ProductVersion]" />
+        <Control Id="About" Type="Text" X="135" Y="70" Width="220" Height="130" Transparent="yes" NoPrefix="yes"
+                 Text="Lodestone is an unofficial launcher for your Jagex accounts, not made by Jagex. It is installed for you only, so no administrator is needed.&#13;&#10;&#13;&#10;An update keeps your accounts and settings." />
+      </Dialog>
+
+      <Dialog Id="OpenDlg" Width="260" Height="85" Title="[ProductName] Setup" NoMinimize="yes">
+        <Control Id="Back" Type="PushButton" X="102" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="OK">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Text" Type="Text" X="20" Y="15" Width="220" Height="30" NoPrefix="yes"
+                 Text="Lodestone is open. Close it, then press Install again." />
+      </Dialog>
+
+      <Dialog Id="DoneDlg" Width="370" Height="270" Title="[ProductName] Setup" NoMinimize="yes">
+        <Control Id="Finish" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="&amp;Finish">
+          <Publish Event="DoAction" Value="OpenLodestone" Order="1" Condition="OPEN_LODESTONE = 1 AND NOT Installed" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Open" Type="CheckBox" X="10" Y="243" Width="200" Height="17" Property="OPEN_LODESTONE" CheckBoxValue="1"
+                 Text="&amp;Open Lodestone" HideCondition="Installed" />
+        <Control Id="Picture" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
+        <Control Id="Line" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Installed" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Bigger}Lodestone is installed" HideCondition="Installed" />
+        <Control Id="Where" Type="Text" X="135" Y="70" Width="220" Height="60" Transparent="yes" NoPrefix="yes"
+                 Text="You find it in the Start menu." HideCondition="Installed" />
+        <Control Id="Removed" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 Text="{\WixUI_Font_Bigger}Lodestone is removed" ShowCondition="WixUI_InstallMode = &quot;Remove&quot;" />
+        <Control Id="Kept" Type="Text" X="135" Y="70" Width="220" Height="130" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 Text="Your logins, settings and games are kept in [LocalAppDataFolder]Lodestone. Delete that folder yourself if you want to." ShowCondition="WixUI_InstallMode = &quot;Remove&quot;" />
+        <Control Id="Repaired" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 Text="{\WixUI_Font_Bigger}Lodestone is repaired" ShowCondition="WixUI_InstallMode = &quot;Repair&quot;" />
+      </Dialog>
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="MaintenanceTypeDlg" />
+      <DialogRef Id="MaintenanceWelcomeDlg" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <InstallUISequence>
+        <Show Dialog="ReadyDlg" Before="ProgressDlg" Condition="NOT Installed" />
+        <Show Dialog="DoneDlg" OnExit="success" />
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Package>
+</Wix>

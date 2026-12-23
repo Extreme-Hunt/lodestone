@@ -1,0 +1,82 @@
+[package]
+name = "lodestone"
+version = "0.2.1"
+license = "GPL-3.0-or-later"
+publish = false
+description = "An unofficial launcher for RuneScape with several Jagex accounts"
+repository = "https://github.com/Extreme-Hunt/lodestone"
+edition = "2024"
+
+[lib]
+name = "lodestone"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lodestone"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.23.1"
+getrandom = "0.4.3"
+jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+roxmltree = "0.21.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+tao = "0.38.0"
+thiserror = "2.0.21"
+ureq = { version = "3.5.2", features = ["platform-verifier"] }
+url = "2.5.9"
+wry = "0.58.2"
+zeroize = "1.9.2"
+flate2 = "1.1.11"
+tar = { version = "0.4.47", default-features = false }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+eframe = { version = "0.38.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "clipboard", "system_fonts"] }
+pollster = "1.0.3"
+rfd = "0.18.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10.1"
+muda = "0.22.0"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSURL"] }
+security-framework = "3.7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["process"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["wayland", "x11"] }
+rsa = { version = "0.10.0", default-features = false, features = ["std"] }
+secret-service = { version = "6.0.0", default-features = false, features = ["rt-default", "crypto-rust"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.0", features = ["eframe", "wgpu"] }
+httpmock = "0.9.0"
+tempfile = "3.27.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

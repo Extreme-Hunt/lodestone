@@ -1,0 +1,161 @@
+# Lodestone
+
+A launcher for RuneScape and Old School RuneScape with several Jagex accounts. Sign in once per
+account, then start any of your characters with one click, on Windows and Linux.
+
+![Lodestone's simple view: three accounts, each character with a button for RuneLite and one for RuneScape](docs/simple-view.png)
+
+**Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
+a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.
+
+## What it does
+
+- Keeps several Jagex accounts signed in, and starts games for different accounts one after another.
+- Starts **RuneLite** and **RuneScape 3**, and opens **Dragonwilds** in Steam. It downloads RuneLite and
+  RuneScape 3 from their makers, keeps them up to date and checks them before every start.
+- Gives each account its own RuneLite settings.
+- Shows the news and the maintenance notices of each game.
+- Has a simple view, with only your characters and their buttons.
+
+## Install
+
+### Windows
+
+You need 64-bit Windows 10 or 11.
+
+1. Download `lodestone-<version>-windows-x64.msi` from the
+   [latest release](https://github.com/Extreme-Hunt/lodestone/releases/latest), and from nowhere else.
+2. Open it and press Install. It doesn't need an administrator.
+
+Windows may warn about an unknown publisher, because the file isn't signed: choose "More info", then "Run
+anyway". To make sure that the file is the real one, compare what `Get-FileHash <file>` says in PowerShell with
+the SHA-256 on the release page.
+
+To update, install a newer version. To remove Lodestone, go to Settings, Apps.
+
+Signing in uses Microsoft's WebView2 Runtime, which most computers have. If the sign-in window doesn't open,
+[install it](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+### Linux
+
+The Linux version passes its automatic tests, but nobody has tried it with a real account yet. Please report
+[how it goes](https://github.com/Extreme-Hunt/lodestone/issues).
+
+There is no ready-made package yet. You need x86-64, X11 or Wayland, a password store such as GNOME Keyring or
+KDE Wallet, [Rust](https://rustup.rs), and the development packages of WebKitGTK 4.1 and GTK 3 (Ubuntu 22.04
+or newer has them). Download the source and run this in its folder; it tells you what is missing:
+
+    scripts/install-linux.sh
+
+RuneScape 3 also needs the ALSA library (`libasound2`), which most desktops have.
+
+This installs to `~/.local/bin` with a menu entry. Run it again to update; add `--uninstall` to remove it.
+
+### macOS
+
+Only for people who build it themselves, and not tried on a real Mac since Windows and Linux support was
+added. See [Building on macOS](docs/developing.md#macos).
+
+## First start
+
+1. Press "Sign in to Jagex" and sign in in the window that opens. Add more accounts under **Accounts**.
+2. Choose a character and press Play. The first start downloads the game.
+
+**Simple view**, at the top, shows every character with a button per game. You can click the next one straight
+away: it starts after the one before it.
+
+To change the order of your accounts, drag them by their dots, in the **Accounts** menu or in the simple view.
+The up and down keys work too, after a click on the dots.
+
+## How safe the saved logins are
+
+Lodestone never writes a login unencrypted, but the systems differ:
+
+| | Where | Protects against |
+|---|---|---|
+| macOS | Login keychain, tied to Lodestone's signature | Other users, a stolen disk, and your other programs (macOS asks first) |
+| Windows | A file encrypted by Windows for your user | Other users and a stolen disk. **Not** other programs that run as you |
+| Linux | Your desktop's password store | Other users and a stolen disk. **Usually not** other programs that run as you while the store is unlocked |
+
+So on Windows and Linux, a malicious program running as you can read your saved
+logins. Without asking for a password at every start, a launcher can't prevent that.
+
+Lodestone sends no usage data. It talks only to:
+
+| Who | For what |
+|---|---|
+| Jagex | Signing in, RuneScape, news with its pictures, maintenance notices |
+| GitHub, Adoptium | RuneLite and Java, on Windows and Linux |
+| Cloudflare | The "are you human" check on Jagex's sign-in page |
+| Steam | News of Dragonwilds with its pictures, when you open that tab |
+| framerusercontent.com, which hosts Jagex's website | The official wall, when you open the Background settings or use it |
+
+Like any website, these see your internet address, but no account details with the
+news. The games connect to their own servers.
+
+## Where the games come from
+
+| | RuneLite | RuneScape 3 |
+|---|---|---|
+| Windows | RuneLite's official jar (GitHub) and a Java 17 (Adoptium), checked against their published checksums, about 48 MB | Jagex's own download, must be signed by Jagex Limited, about 6 MB |
+| Linux | The same | Jagex's AppImage, must be signed with Jagex's key, about 8 MB |
+| macOS | Your own RuneLite.app; choose it in Settings if it isn't found | Jagex's own download, must be signed by Jagex, about 15 MB |
+
+Every file is checked again before each launch. RuneLite is updated at most once
+a day, RS3 at every launch. A RuneLite you installed yourself on Windows or
+Linux is left alone, but its settings in your home folder are shared with your
+first account.
+
+## Where things are
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Settings | `%LOCALAPPDATA%\Lodestone` | `~/.config/lodestone` | `~/Library/Application Support/Lodestone` |
+| Games and Java | `%LOCALAPPDATA%\Lodestone\games` | `~/.local/share/lodestone/games` | the same folder |
+| Logins | `%LOCALAPPDATA%\Lodestone\accounts` | password store | login keychain |
+
+Small copies of news pictures are kept for 30 days: in `cache` in the settings folder
+on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone` on
+macOS. You can delete them at any time.
+
+The first account uses your normal RuneLite folder. Later ones get their own in
+`Games/Jagex-Profiles` in your home folder.
+
+Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first.
+
+## When something goes wrong
+
+- Lodestone says what it couldn't do at the bottom of its window. Errors stay until
+  you close them.
+- Ctrl and + make everything in the window larger, Ctrl and - smaller.
+- RuneLite's own logs are in `.runelite/logs` in the account's RuneLite folder.
+- Settings file damaged: Lodestone names the file. Delete it and add the accounts again.
+- Overlays that work through `LD_PRELOAD` don't reach the games on Linux:
+  Lodestone removes it, since it can load any code into them.
+- Anything else: [report it](https://github.com/Extreme-Hunt/lodestone/issues). Leave out your logins and
+  character names.
+
+## Building and changing it
+
+See [Developing Lodestone](docs/developing.md).
+
+## Licence
+
+Copyright (C) 2026 Extreme-Hunt. Lodestone is free to use, change and share under the
+[GNU General Public License](LICENSE), version 3 or any later version. Whoever shares a changed version has to share its
+source code too. It comes without any warranty.
+
+As an additional permission under section 7 of that licence, you may combine Lodestone with Microsoft's WebView2 loader
+(`WebView2Loader.dll`), or a changed version of it, and share the result. The source code that you have to offer doesn't
+need to include that of the loader.
+
+## Made by others
+
+- Lettering: [Cabin](https://github.com/impallari/Cabin) and
+  [Cinzel](https://github.com/NDISCOVER/Cinzel), under the SIL Open Font License
+  (in `assets/fonts`).
+- Castle wall and Torchlit ruin: made from `japanese_stone_wall` and `broken_wall` by
+  [Poly Haven](https://polyhaven.com), free for any use (CC0).
+
+Lodestone is not made or endorsed by Jagex. News pictures and the official wall belong
+to their makers and are loaded from their own sites, never shipped with Lodestone.

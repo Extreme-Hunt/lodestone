@@ -34,6 +34,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P22 | Windows installer: open it on a computer without Rust | installs without asking for an administrator, "Open Lodestone" starts it, listed with its icon under Settings, Apps | | n/a |
 | P23 | Open a newer installer while Lodestone is open | asks to close it first, then updates; accounts and settings are still there | | n/a |
 | P24 | Drag an account by its dots, in the simple view and in the Accounts menu | same new order in both, also after a restart | | |
+| P25 | During a weekly update of a game: the light above Play | orange once Jagex announces it, red while the worlds are down, green within two minutes after they are back | | |
 
 ## macOS: setup checks
 

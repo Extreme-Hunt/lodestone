@@ -8,6 +8,7 @@ use eframe::egui::{
 };
 
 use super::app::{LodestoneApp, Play, Task, utc_clock};
+use super::status::Light;
 use super::{theme, widgets};
 use crate::controller::Command;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
@@ -32,7 +33,14 @@ impl LodestoneApp {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                 self.game_title(ui);
-                ui.add_space(20.0);
+                ui.add_space(8.0);
+                // Dragonwilds has no servers of Jagex; it keeps the space.
+                let size = vec2(ui.available_width(), 22.0);
+                let (line, _) = ui.allocate_exact_size(size, Sense::hover());
+                if self.prefs.game != Game::Dragonwilds {
+                    self.status(ui, self.prefs.game, line, Align::Center, false);
+                }
+                ui.add_space(14.0);
                 egui::Frame::new()
                     .fill(theme::CARD)
                     .stroke(Stroke::new(2.0, theme::GROOVE))
@@ -107,7 +115,7 @@ impl LodestoneApp {
             Play::InSteam => "Play on Steam",
             Play::SignIn => "Sign in to Jagex",
             Play::SignInAgain(_) => "Sign in again",
-            Play::Start { .. } if self.is_offline(self.prefs.game) => "Play anyway",
+            Play::Start { .. } if self.light(self.prefs.game) == Light::Offline => "Play anyway",
             Play::Start { .. } | Play::NoCharacter => "Play",
         };
         (text.into(), None)

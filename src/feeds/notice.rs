@@ -23,6 +23,11 @@ pub struct Notice {
 }
 
 impl Notice {
+    /// Whether something with a time is still to come or going on.
+    pub fn is_announcement(&self, now: SystemTime) -> bool {
+        self.message.is_some() && self.until.is_some_and(|until| now < until)
+    }
+
     /// What to show at `now`, if anything.
     pub fn text(&self, now: SystemTime) -> Option<&str> {
         if self.offline {
@@ -248,6 +253,8 @@ mod tests {
         let text = Some("Reboot at 11:30 UTC");
         assert_eq!(file(false).text(at("13:29:59")), text);
         assert_eq!(file(false).text(at("13:30:00")), None);
+        assert!(file(false).is_announcement(at("13:29:59")));
+        assert!(!file(false).is_announcement(at("13:30:00")));
         assert_eq!(file(true).text(at("18:33:00")), text);
         let unknown = parse(br#"{"psaEnabled":true,"psaMessage":"At 11:30 UTC"}"#, None).unwrap();
         assert_eq!(unknown.text(at("18:33:00")), Some("At 11:30 UTC"));

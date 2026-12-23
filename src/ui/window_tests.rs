@@ -18,6 +18,7 @@ use crate::auth::api::Character;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Loader, Sources};
+use crate::feeds::servers;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::preferences::{Background, Preferences};
 use crate::settings::AccountEntry;
@@ -29,6 +30,8 @@ struct FakeWeb {
     notice: Arc<Mutex<String>>,
     /// When the notice was written.
     written: Arc<Mutex<Option<String>>>,
+    /// The game servers whose names start like this don't answer.
+    silent: Arc<Mutex<Vec<&'static str>>>,
 }
 
 impl Web for FakeWeb {
@@ -46,6 +49,12 @@ impl Web for FakeWeb {
                 ..answer(self.notice.lock().unwrap().clone())
             });
         }
+        if url.as_str() == servers::WORLD_LIST {
+            return Ok(Reply {
+                body: worlds(),
+                ..Default::default()
+            });
+        }
         if url.path().contains("news") {
             let item = |n: usize| {
                 format!(
@@ -61,6 +70,15 @@ impl Web for FakeWeb {
     fn head(&self, _: &Url) -> Result<Reply, DownloadError> {
         unreachable!()
     }
+}
+
+fn worlds() -> Vec<u8> {
+    servers::world_list(&[
+        ("oldschool1.runescape.com", 30_000),
+        ("oldschool2.runescape.com", 30_000),
+        ("oldschool3.runescape.com", 30_000),
+        ("oldschool4.runescape.com", 18_472),
+    ])
 }
 
 struct Window {
@@ -96,6 +114,10 @@ impl Window {
         let opened: Arc<Mutex<Vec<String>>> = Arc::default();
         let sources = Sources {
             web: Box::new(source),
+            answers: {
+                let silent = web.silent.clone();
+                Box::new(move |host| !silent.lock().unwrap().iter().any(|s| host.starts_with(s)))
+            },
             cache: dir.path().join("cache"),
             walls: dir.path().join("walls"),
         };
@@ -699,6 +721,43 @@ fn a_maintenance_notice_is_on_its_own_tab_and_can_be_switched_off() {
 }
 
 #[test]
+fn the_light_shows_whether_the_servers_work() {
+    let web = FakeWeb::default();
+    let open = |silent: &[&'static str]| {
+        *web.silent.lock().unwrap() = silent.to_vec();
+        Window::with(web.clone(), web.clone(), SIZE).with_accounts()
+    };
+    let online = "Old School servers: Online, 108,472 playing";
+    let mut w = open(&[]);
+    assert!(w.sees(online));
+    assert!(!w.sees("RuneScape servers"));
+    w.click("RuneScape");
+    w.settle();
+    assert!(w.sees("RuneScape servers: Online"));
+    w.click("Dragonwilds");
+    assert!(!w.sees("servers:"));
+    w.click("Simple view");
+    assert!(w.sees(online) && w.sees("RuneScape servers: Online"));
+
+    let mut w = open(&["oldschool"]);
+    assert!(w.sees("Old School servers: Offline"));
+    // It may be wrong, so playing stays possible.
+    w.click("Play anyway");
+    assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
+
+    assert!(open(&[""]).sees("Old School servers: Couldn’t check"));
+
+    *web.notice.lock().unwrap() =
+        r#"{"psaEnabled":true,"psaMessage":"Reboot today at 11:30 UTC."}"#.into();
+    *web.written.lock().unwrap() = Some("Wed, 23 Dec 2099 10:00:58 GMT".into());
+    assert!(open(&[]).sees("Old School servers: Update announced"));
+    *web.written.lock().unwrap() = Some("Wed, 23 Dec 2020 10:00:58 GMT".into());
+    assert!(open(&[]).sees(online));
+    *web.notice.lock().unwrap() = r#"{"playDisabled":true,"psaEnabled":false}"#.into();
+    assert!(open(&[]).sees("Old School servers: Offline"));
+}
+
+#[test]
 fn a_closed_notice_stays_closed_until_jagex_writes_another() {
     let web = FakeWeb::default();
     let say = |text: &str| {
@@ -951,6 +1010,8 @@ impl Web for ExampleWeb {
         let number = url.path().trim_start_matches('/').parse();
         let body = if let Ok(n) = number {
             picture(n)
+        } else if url.as_str() == servers::WORLD_LIST {
+            worlds()
         } else if url.path().contains("news") {
             let item = |n: usize| {
                 let day = 23 - n;
@@ -1151,6 +1212,15 @@ fn pictures_of_every_state() {
     shoot(&mut w, "notice");
     w.harness.get_by_label("Close Old School notice").focus();
     shoot(&mut w, "notice-close");
+    *web.notice.lock().unwrap() =
+        r#"{"psaEnabled":true,"psaMessage":"Reboot today at 11:30 UTC."}"#.into();
+    *web.written.lock().unwrap() = Some("Wed, 23 Dec 2099 10:00:58 GMT".into());
+    *web.silent.lock().unwrap() = vec!["lobby", "world"];
+    let mut w = Window::with(web.clone(), web.clone(), SIZE).with_accounts();
+    shoot(&mut w, "announced");
+    w.click("Simple view");
+    w.harness.set_size(SIMPLE_SIZE);
+    shoot(&mut w, "simple-status");
     *web.offline.lock().unwrap() = true;
     let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
     shoot(&mut w, "offline");

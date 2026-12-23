@@ -23,6 +23,7 @@ pub const HEADING: Color32 = hex(0xDBA775);
 pub const CARVED: Color32 = hex(0xD9D3C2);
 /// On gold.
 pub const DARK_TEXT: Color32 = hex(0x241C0C);
+pub const GOOD: Color32 = hex(0x7FD08A);
 pub const WARN: Color32 = hex(0xFFB27A);
 pub const ERROR: Color32 = hex(0xFF9D8F);
 

@@ -36,6 +36,12 @@ impl LodestoneApp {
                 let column = all.shrink2(vec2(side, 0.0));
                 ui.scope_builder(UiBuilder::new().max_rect(column), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
+                    plate(ui, |ui| {
+                        let size = vec2(ui.available_width(), 30.0);
+                        let (line, _) = ui.allocate_exact_size(size, Sense::hover());
+                        self.status(ui, Game::OldSchool, line, Align::Min, true);
+                        self.status(ui, Game::RuneScape, line, Align::Max, true);
+                    });
                     if self.accounts.is_empty() {
                         self.no_accounts(ui);
                     }

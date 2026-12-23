@@ -21,6 +21,7 @@ use crate::controller::{Command, Event};
 use crate::feeds::loader::{Got, Loader, Want};
 use crate::feeds::news::Post;
 use crate::feeds::notice::Notice;
+use crate::feeds::servers::Servers;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
 use crate::preferences::{Background, Chosen, Preferences};
 use crate::settings::AccountEntry;
@@ -29,13 +30,14 @@ use crate::settings::AccountEntry;
 const MESSAGE_SECONDS: f64 = 7.0;
 const OPENING: Duration = Duration::from_secs(10);
 const NOTICE_SECONDS: f64 = 5.0 * 60.0;
+const SERVERS_SECONDS: f64 = 2.0 * 60.0;
 /// The feeds ask not to be read more often.
 const NEWS_SECONDS: f64 = 30.0 * 60.0;
 /// Below this the news gets two columns and the play panel is narrower.
 const WIDE: f32 = 860.0;
 pub const START_SIZE: Vec2 = vec2(1240.0, 850.0);
 /// The simple view needs less.
-pub const SIMPLE_SIZE: Vec2 = vec2(720.0, 600.0);
+pub const SIMPLE_SIZE: Vec2 = vec2(720.0, 656.0);
 /// The least room that everything fits in.
 const SMALLEST: Vec2 = vec2(650.0, 460.0);
 
@@ -166,8 +168,10 @@ pub struct LodestoneApp {
 
     pub(super) news: BTreeMap<Game, News>,
     pub(super) pictures: HashMap<Url, Picture>,
-    notices: BTreeMap<Game, Notice>,
+    pub(super) notices: BTreeMap<Game, Notice>,
     notices_asked_at: Option<f64>,
+    pub(super) servers: BTreeMap<Game, Servers>,
+    servers_asked_at: BTreeMap<Game, f64>,
     wall: Option<(Background, TextureHandle)>,
     /// The background that is being loaded, and what to go back to.
     pub(super) wall_wanted: Option<Background>,
@@ -217,6 +221,8 @@ impl LodestoneApp {
             pictures: HashMap::new(),
             notices: BTreeMap::new(),
             notices_asked_at: None,
+            servers: BTreeMap::new(),
+            servers_asked_at: BTreeMap::new(),
             wall: None,
             wall_wanted: None,
             copying_wall: false,
@@ -394,6 +400,13 @@ impl LodestoneApp {
                         self.notices.insert(game, notice);
                     }
                 }
+                Want::Servers(game) => {
+                    let servers = match got {
+                        Some(Got::Servers(servers)) => servers,
+                        _ => Servers::Unknown,
+                    };
+                    self.servers.insert(game, servers);
+                }
                 Want::Picture(url) => {
                     let ready = picture(got, "news");
                     self.pictures.insert(url, ready);
@@ -531,6 +544,15 @@ impl LodestoneApp {
             }
             _ => {}
         }
+        for game in [Game::OldSchool, Game::RuneScape] {
+            let on_screen = self.prefs.simple_view || game == self.prefs.game;
+            let asked_at = self.servers_asked_at.get(&game);
+            if on_screen && asked_at.is_none_or(|t| due(*t, SERVERS_SECONDS)) {
+                self.servers_asked_at.insert(game, now);
+                self.loader.ask(Want::Servers(game));
+            }
+        }
+        ctx.request_repaint_after(Duration::from_secs_f64(SERVERS_SECONDS));
         if self.prefs.show_notices {
             if self.notices_asked_at.is_none_or(|t| due(t, NOTICE_SECONDS)) {
                 self.notices_asked_at = Some(now);
@@ -569,10 +591,6 @@ impl LodestoneApp {
             .filter_map(|(game, notice)| Some((*game, notice.text(now)?.to_owned())))
             .filter(|(game, text)| self.prefs.closed_notices.get(game) != Some(text))
             .collect()
-    }
-
-    pub(super) fn is_offline(&self, game: Game) -> bool {
-        self.notices.get(&game).is_some_and(|n| n.offline)
     }
 
     // ---- Playing ----

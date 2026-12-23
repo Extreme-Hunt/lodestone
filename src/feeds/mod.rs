@@ -1,10 +1,11 @@
-//! What the window shows from the web: news, maintenance notices and
-//! pictures. Everything here comes from outside and counts as untrusted.
+//! What the window shows from the web: news, maintenance notices,
+//! pictures and whether the game servers work. Everything here comes from outside and counts as untrusted.
 
 pub mod loader;
 pub mod news;
 pub mod notice;
 pub mod pictures;
+pub mod servers;
 
 use serde::{Deserialize, Serialize};
 

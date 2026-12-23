@@ -9,6 +9,7 @@ mod order;
 mod play_panel;
 mod settings;
 mod simple;
+mod status;
 mod theme;
 mod top_bar;
 mod widgets;
@@ -24,6 +25,7 @@ use crate::auth::idtoken::HttpJwks;
 use crate::clients::download::HttpWeb;
 use crate::controller::{self, Deps};
 use crate::feeds::loader::{Loader, Sources};
+use crate::feeds::servers;
 use crate::instance;
 use crate::ipc::{self, HelperResponse};
 use crate::platform;
@@ -104,6 +106,7 @@ pub fn run() {
 fn sources() -> Sources {
     Sources {
         web: Box::new(HttpWeb::without_redirects()),
+        answers: Box::new(servers::answers),
         cache: platform::cache_dir().join("news"),
         walls: platform::settings_dir().join("backgrounds"),
     }

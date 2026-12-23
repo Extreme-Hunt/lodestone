@@ -12,6 +12,7 @@ use url::Url;
 
 use super::news::{self, Post};
 use super::notice::{self, Notice};
+use super::servers::{self, Servers};
 use super::{Game, pictures};
 use crate::clients::download::{Web, sha256_hex};
 use crate::preferences::Background;
@@ -34,6 +35,7 @@ const RUIN: &[u8] = include_bytes!("../../assets/backgrounds/ruin.jpg");
 pub enum Want {
     News(Game),
     Notice(Game),
+    Servers(Game),
     /// A picture in the news.
     Picture(Url),
     Wall(Background),
@@ -46,6 +48,7 @@ pub enum Want {
 pub enum Got {
     News(Vec<Post>),
     Notice(Notice),
+    Servers(Servers),
     Picture(RgbImage),
 }
 
@@ -105,7 +108,7 @@ impl Loader {
         let is_local = match &want {
             Want::Wall(wall) | Want::Preview(wall) => *wall != Background::Official,
             Want::NewWall(_) => true,
-            Want::News(_) | Want::Notice(_) | Want::Picture(_) => false,
+            Want::News(_) | Want::Notice(_) | Want::Servers(_) | Want::Picture(_) => false,
         };
         let to = if is_local { &self.local } else { &self.wants };
         let _ = to.send(want);
@@ -119,6 +122,8 @@ impl Loader {
 /// Where everything comes from.
 pub struct Sources {
     pub web: Box<dyn Web>,
+    /// Whether the game server with this name answers.
+    pub answers: Box<dyn Fn(&str) -> bool + Send + Sync>,
     /// Small copies of news pictures.
     pub cache: PathBuf,
     /// The official wall and the user's own picture.
@@ -136,6 +141,13 @@ impl Sources {
                 let url = Url::parse(game.notice()).ok()?;
                 let file = self.web.get(&url, notice::MAX_BYTES, &|_| {}).ok()?;
                 notice::parse(&file.body, file.last_modified.as_deref()).map(Got::Notice)
+            }
+            Want::Servers(game) => {
+                let list = (*game == Game::OldSchool)
+                    .then(|| self.download(servers::WORLD_LIST, servers::MAX_BYTES))
+                    .flatten();
+                let servers = servers::check(*game, list.as_deref(), &self.answers);
+                Some(Got::Servers(servers))
             }
             Want::Picture(url) => self.news_picture(url).map(Got::Picture),
             Want::Wall(wall) => self.wall(*wall, WALL_WIDTH).map(Got::Picture),
@@ -243,6 +255,7 @@ mod tests {
         let asked = Arc::new(AtomicUsize::new(0));
         let sources = Sources {
             web: Box::new(FakeWeb(body.to_vec(), asked.clone())),
+            answers: Box::new(|_| true),
             cache: dir.join("cache"),
             walls: dir.join("walls"),
         };

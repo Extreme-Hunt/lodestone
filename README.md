@@ -3,7 +3,7 @@
 A launcher for RuneScape and Old School RuneScape with several Jagex accounts. Sign in once per
 account, then start any of your characters with one click, on Windows and Linux.
 
-![Lodestone's simple view: three accounts, each character with a button for RuneLite and one for RuneScape](docs/simple-view.png)
+![Lodestone's window: the news of Old School RuneScape, and next to it the Play button with a menu of the characters of three accounts](docs/full-view.png)
 
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
 a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.
@@ -63,6 +63,8 @@ added. See [Building on macOS](docs/developing.md#macos).
 
 **Simple view**, at the top, shows every character with a button per game. You can click the next one straight
 away: it starts after the one before it.
+
+<img src="docs/simple-view.png" width="480" alt="The simple view: three accounts, each character with a button for RuneLite and one for RuneScape">
 
 To change the order of your accounts, drag them by their dots, in the **Accounts** menu or in the simple view.
 The up and down keys work too, after a click on the dots.

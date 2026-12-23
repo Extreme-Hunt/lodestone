@@ -883,6 +883,67 @@ fn everything_to_click_has_a_name_and_fits_the_window() {
     }
 }
 
+/// News that nobody can mistake for real, with pictures made of Lodestone's own
+/// background.
+struct ExampleWeb;
+
+impl Web for ExampleWeb {
+    fn get(&self, url: &Url, _: u64, _: &dyn Fn(u64)) -> Result<Reply, DownloadError> {
+        let picture = |n: u32| {
+            let ruin = include_bytes!("../../assets/backgrounds/ruin.jpg");
+            let ruin = image::load_from_memory(ruin).unwrap();
+            let (w, h) = (ruin.width() / 2, ruin.height() / 2);
+            let part = ruin.crop_imm(n % 3 * w / 2, n % 2 * h, w, h);
+            let coloured = part.huerotate(n as i32 * 50).brighten(20).to_rgb8();
+            crate::feeds::pictures::to_jpeg(&coloured).unwrap()
+        };
+        let number = url.path().trim_start_matches('/').parse();
+        let body = if let Ok(n) = number {
+            picture(n)
+        } else if url.path().contains("news") {
+            let item = |n: usize| {
+                let day = 23 - n;
+                format!(
+                    "<item><title>Example of a news post</title>\
+                     <pubDate>Mon, {day} Dec 2026 00:00:00 GMT</pubDate>\
+                     <link>https://example.com/{n}</link>\
+                     <enclosure url='https://cdn.runescape.com/{n}'/></item>"
+                )
+            };
+            let items: String = (1..=7).map(item).collect();
+            format!("<rss><channel>{items}</channel></rss>").into_bytes()
+        } else {
+            return Err(DownloadError::Http("nothing here".into()));
+        };
+        Ok(Reply {
+            body,
+            ..Default::default()
+        })
+    }
+    fn head(&self, _: &Url) -> Result<Reply, DownloadError> {
+        unreachable!()
+    }
+}
+
+/// Makes the pictures in README.md. Nothing in them was made by Jagex.
+#[test]
+#[ignore = "writes docs/full-view.png and docs/simple-view.png"]
+fn pictures_for_the_readme() {
+    let docs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let mut w = Window::with(FakeWeb::default(), ExampleWeb, SIZE).with_accounts();
+    w.settle();
+    w.click("Character: Stonecutter, Main");
+    w.settle();
+    let picture = w.harness.render().unwrap();
+    picture.save(docs.join("full-view.png")).unwrap();
+    w.press(Key::Escape);
+    w.click("Simple view");
+    w.harness.set_size(SIMPLE_SIZE);
+    w.settle();
+    let picture = w.harness.render().unwrap();
+    picture.save(docs.join("simple-view.png")).unwrap();
+}
+
 /// `cargo test pictures_of_every_state -- --ignored` with LODESTONE_PICTURES
 /// set to a folder: today's real news in every state of the window.
 #[test]
@@ -992,11 +1053,6 @@ fn pictures_of_every_state() {
         .click();
     w.harness.run_steps(4);
     shoot(&mut w, "small-background");
-
-    // For README.md: nothing in it was made by Jagex.
-    let mut w = Window::with(FakeWeb::default(), FakeWeb::default(), SIMPLE_SIZE).with_accounts();
-    w.click("Simple view");
-    shoot(&mut w, "readme");
 
     // The longest texts and many accounts, on a small sharp screen.
     let web = FakeWeb::default();

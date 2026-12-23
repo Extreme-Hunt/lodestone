@@ -79,6 +79,10 @@ Pictures of every state of the window, with today's news, in the folder that you
 
     LODESTONE_PICTURES=<folder> cargo test --lib pictures -- --ignored
 
+The pictures in the README, with made-up accounts and news:
+
+    cargo test --lib pictures_for_the_readme -- --ignored
+
 On Windows add `+stable-x86_64-pc-windows-gnu` after `cargo` if that isn't your
 default toolchain. `scripts/ci/github-actions.yml` runs the checks on all three
 systems once it is copied to `.github/workflows/ci.yml`.

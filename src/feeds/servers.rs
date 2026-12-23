@@ -249,6 +249,17 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "waits for servers that don't exist"]
+    fn live_silence() {
+        // The second address is reserved for examples; nothing is there.
+        for host in ["nothing.invalid", "192.0.2.1"] {
+            let start = std::time::Instant::now();
+            assert!(!answers(host), "{host}");
+            assert!(start.elapsed() < PATIENCE * 2, "{host}");
+        }
+    }
+
+    #[test]
     #[ignore = "asks the real game servers"]
     fn live_servers() {
         use crate::clients::download::{HttpWeb, Web};

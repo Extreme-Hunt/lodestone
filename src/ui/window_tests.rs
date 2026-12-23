@@ -1045,6 +1045,42 @@ impl Web for ExampleWeb {
     }
 }
 
+/// `cargo test pictures_of_every_light -- --ignored` with LODESTONE_PICTURES
+/// set to a folder.
+#[test]
+#[ignore = "writes pictures to look at"]
+fn pictures_of_every_light() {
+    let Ok(folder) = std::env::var("LODESTONE_PICTURES") else {
+        return;
+    };
+    let folder = PathBuf::from(folder);
+    let announced = r#"{"psaEnabled":true,"psaMessage":"Reboot today at 11:30 UTC."}"#;
+    let off = r#"{"playDisabled":true,"psaEnabled":false}"#;
+    for (name, silent, notice) in [
+        ("online", None, ""),
+        ("announced", None, announced),
+        ("offline", Some("oldschool"), ""),
+        ("switched-off", None, off),
+        ("unknown", Some(""), ""),
+    ] {
+        let web = FakeWeb::default();
+        *web.silent.lock().unwrap() = silent.into_iter().collect();
+        *web.notice.lock().unwrap() = notice.into();
+        *web.written.lock().unwrap() = Some("Wed, 23 Dec 2099 10:00:58 GMT".into());
+        let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
+        for view in ["full", "simple"] {
+            if view == "simple" {
+                w.click("Simple view");
+                w.harness.set_size(SIMPLE_SIZE);
+            }
+            w.settle();
+            let picture = w.harness.render().unwrap();
+            let file = folder.join(format!("light-{name}-{view}.png"));
+            picture.save(file).unwrap();
+        }
+    }
+}
+
 /// Makes the pictures in README.md. Nothing in them was made by Jagex.
 #[test]
 #[ignore = "writes docs/full-view.png and docs/simple-view.png"]

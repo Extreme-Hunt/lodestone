@@ -8,6 +8,10 @@ use super::Game;
 
 /// The list of worlds that Old School itself reads.
 pub const WORLD_LIST: &str = "https://www.runescape.com/g=oldscape/slr.ws?order=LPWM";
+/// How many people play both games: "jQuery…(133589);". It only answers to a name
+/// of this form.
+pub const TOTAL: &str = "https://www.runescape.com/player_count.js?varname=iPlayerCount\
+                         &callback=jQuery000000000000000_0000000000&_=0";
 pub const MAX_BYTES: u64 = 512 * 1024;
 const PORT: u16 = 43594;
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -28,18 +32,29 @@ struct World {
     players: i16,
 }
 
-/// `list` is the file at `WORLD_LIST`, for Old School. `answers` says whether
-/// the server with that name does.
-pub fn check(game: Game, list: Option<&[u8]>, answers: impl Fn(&str) -> bool) -> Servers {
-    let mut players = None;
+/// `list` and `total` are the files at `WORLD_LIST` and `TOTAL`. `answers` says
+/// whether the server with that name does.
+pub fn check(
+    game: Game,
+    list: Option<&[u8]>,
+    total: Option<&[u8]>,
+    answers: impl Fn(&str) -> bool,
+) -> Servers {
+    let worlds = list.and_then(parse);
+    let old_school = worlds.as_deref().map(count);
     let mut hosts = usual_hosts(game);
-    let list = list.filter(|_| game == Game::OldSchool);
-    if let Some(worlds) = list.and_then(parse) {
+    let mut players = old_school;
+    if game != Game::OldSchool {
+        // RuneScape has no list, but Jagex does count both games together.
+        let both = total.and_then(parse_total);
+        players = both
+            .zip(old_school)
+            .and_then(|(all, os)| all.checked_sub(os));
+    } else if let Some(worlds) = worlds {
         let on: Vec<&World> = worlds.iter().filter(|w| w.players >= 0).collect();
         if on.is_empty() {
             return Servers::Offline;
         }
-        players = Some(on.iter().map(|w| u32::from(w.players.unsigned_abs())).sum());
         // Far apart in the list, so one broken machine doesn't decide.
         let some = [0, on.len() / 2, on.len() - 1];
         hosts = some.map(|n| on[n].host.clone()).to_vec();
@@ -79,6 +94,17 @@ pub fn answers(host: &str) -> bool {
     addresses
         .take(2)
         .any(|address| TcpStream::connect_timeout(&address, PATIENCE).is_ok())
+}
+
+fn count(worlds: &[World]) -> u32 {
+    let players = worlds.iter().filter_map(|w| u32::try_from(w.players).ok());
+    players.sum()
+}
+
+fn parse_total(bytes: &[u8]) -> Option<u32> {
+    let text = std::str::from_utf8(bytes).ok()?.trim();
+    let (_, number) = text.strip_suffix(");")?.split_once('(')?;
+    number.parse().ok()
 }
 
 /// `None` when this isn't a list of worlds.
@@ -144,16 +170,21 @@ mod tests {
     #[test]
     fn online_when_one_server_answers() {
         let list = world_list(&[(A, 1200), (B, 34), ("oldschool6.runescape.com", -1)]);
-        let old_school =
-            |host: &'static str| check(Game::OldSchool, Some(&list), move |asked| asked == host);
+        let old_school = |host: &'static str| {
+            check(Game::OldSchool, Some(&list), None, move |asked| {
+                asked == host
+            })
+        };
         assert_eq!(old_school(A), Servers::Online(Some(1234)));
         assert_eq!(old_school(B), Servers::Online(Some(1234)));
-        let runescape = check(Game::RuneScape, None, |h| h == "world2.runescape.com");
+        let runescape = check(Game::RuneScape, None, None, |h| h == "world2.runescape.com");
         assert_eq!(runescape, Servers::Online(None));
-        let not_its_list = check(Game::RuneScape, Some(&list), |h| h == A);
+        let not_its_list = check(Game::RuneScape, Some(&list), None, |h| h == A);
         assert_eq!(not_its_list, Servers::Unknown);
         // Without a list the usual servers are asked.
-        let blind = check(Game::OldSchool, None, |h| h == "oldschool2.runescape.com");
+        let blind = check(Game::OldSchool, None, None, |h| {
+            h == "oldschool2.runescape.com"
+        });
         assert_eq!(blind, Servers::Online(None));
     }
 
@@ -162,23 +193,38 @@ mod tests {
         let list = world_list(&[(A, 1200), (B, 34)]);
         let only_runescape = |host: &str| !host.starts_with("oldschool");
         let only_old_school = |host: &str| host.starts_with("oldschool");
-        let check = |game, answers: fn(&str) -> bool| check(game, Some(&list), answers);
+        let check = |game, answers: fn(&str) -> bool| check(game, Some(&list), None, answers);
         assert_eq!(check(Game::OldSchool, only_runescape), Servers::Offline);
         assert_eq!(check(Game::OldSchool, |_| false), Servers::Unknown);
         assert_eq!(
-            super::check(Game::RuneScape, None, only_old_school),
+            super::check(Game::RuneScape, None, None, only_old_school),
             Servers::Offline
         );
         assert_eq!(
-            super::check(Game::RuneScape, None, |_| false),
+            super::check(Game::RuneScape, None, None, |_| false),
             Servers::Unknown
         );
         let off = world_list(&[(A, -1), (B, -1)]);
         let nobody = |_: &str| panic!("no need to ask");
         assert_eq!(
-            super::check(Game::OldSchool, Some(&off), nobody),
+            super::check(Game::OldSchool, Some(&off), None, nobody),
             Servers::Offline
         );
+    }
+
+    #[test]
+    fn runescape_is_what_old_school_leaves_of_the_total() {
+        let list = world_list(&[(A, 1200), (B, 34), ("oldschool6.runescape.com", -1)]);
+        let runescape =
+            |list, total: &str| check(Game::RuneScape, list, Some(total.as_bytes()), |_| true);
+        let count = |total: &str| runescape(Some(&list[..]), total);
+        assert_eq!(count("jQuery00_00(5000);"), Servers::Online(Some(3766)));
+        assert_eq!(count("jQuery00_00(1234);\n"), Servers::Online(Some(0)));
+        // Not counted at the same moment, or something else entirely.
+        for total in ["jQuery00_00(1000);", "jQuery00_00(-5);", "", "<html>(9)"] {
+            assert_eq!(count(total), Servers::Online(None), "{total}");
+        }
+        assert_eq!(runescape(None, "a(5000);"), Servers::Online(None));
     }
 
     #[test]
@@ -206,12 +252,17 @@ mod tests {
     #[ignore = "asks the real game servers"]
     fn live_servers() {
         use crate::clients::download::{HttpWeb, Web};
-        let url = url::Url::parse(WORLD_LIST).unwrap();
         let web = HttpWeb::without_redirects();
-        let list = web.get(&url, MAX_BYTES, &|_| {}).unwrap().body;
+        let get = |url| {
+            let url = url::Url::parse(url).unwrap();
+            web.get(&url, MAX_BYTES, &|_| {}).unwrap().body
+        };
+        let (list, total) = (get(WORLD_LIST), get(TOTAL));
         println!("{} worlds", parse(&list).unwrap().len());
         for game in [Game::OldSchool, Game::RuneScape] {
-            println!("{}: {:?}", game.name(), check(game, Some(&list), answers));
+            let servers = check(game, Some(&list), Some(&total), answers);
+            println!("{}: {servers:?}", game.name());
+            assert!(matches!(servers, Servers::Online(Some(1..))));
         }
     }
 }

@@ -143,10 +143,11 @@ impl Sources {
                 notice::parse(&file.body, file.last_modified.as_deref()).map(Got::Notice)
             }
             Want::Servers(game) => {
-                let list = (*game == Game::OldSchool)
-                    .then(|| self.download(servers::WORLD_LIST, servers::MAX_BYTES))
-                    .flatten();
-                let servers = servers::check(*game, list.as_deref(), &self.answers);
+                let get = |url| self.download(url, servers::MAX_BYTES);
+                let list = get(servers::WORLD_LIST);
+                let total = (*game == Game::RuneScape).then(|| get(servers::TOTAL));
+                let (list, total) = (list.as_deref(), total.flatten());
+                let servers = servers::check(*game, list, total.as_deref(), &self.answers);
                 Some(Got::Servers(servers))
             }
             Want::Picture(url) => self.news_picture(url).map(Got::Picture),

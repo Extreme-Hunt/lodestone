@@ -55,6 +55,9 @@ impl Web for FakeWeb {
                 ..Default::default()
             });
         }
+        if url.as_str() == servers::TOTAL {
+            return Ok(answer(TOTAL.into()));
+        }
         if url.path().contains("news") {
             let item = |n: usize| {
                 format!(
@@ -71,6 +74,8 @@ impl Web for FakeWeb {
         unreachable!()
     }
 }
+
+const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";
 
 fn worlds() -> Vec<u8> {
     servers::world_list(&[
@@ -733,11 +738,12 @@ fn the_light_shows_whether_the_servers_work() {
     assert!(!w.sees("RuneScape servers"));
     w.click("RuneScape");
     w.settle();
-    assert!(w.sees("RuneScape servers: Online"));
+    let runescape = "RuneScape servers: Online, 23,310 playing";
+    assert!(w.sees(runescape));
     w.click("Dragonwilds");
     assert!(!w.sees("servers:"));
     w.click("Simple view");
-    assert!(w.sees(online) && w.sees("RuneScape servers: Online"));
+    assert!(w.sees(online) && w.sees(runescape));
 
     let mut w = open(&["oldschool"]);
     assert!(w.sees("Old School servers: Offline"));
@@ -1012,6 +1018,8 @@ impl Web for ExampleWeb {
             picture(n)
         } else if url.as_str() == servers::WORLD_LIST {
             worlds()
+        } else if url.as_str() == servers::TOTAL {
+            TOTAL.into()
         } else if url.path().contains("news") {
             let item = |n: usize| {
                 let day = 23 - n;

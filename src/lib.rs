@@ -12,7 +12,9 @@ pub mod platform;
 pub mod preferences;
 pub mod secret;
 pub mod settings;
+pub mod startup;
 pub mod store;
+pub mod tray;
 pub mod ui;
 pub mod verify;
 

@@ -42,6 +42,9 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P30 | Windows, macOS: choose Official client below Play and press Play | "Downloading Old School (first time, ~20 MB)…", then it starts, logged in as the character | | |
 | P31 | Start the official client for a second character, while the first is open | record whether both run | | |
 | P32 | Simple view with the official client chosen | the button says Old School; "Old School running" shows below the name | | |
+| P33 | Settings, Startup and closing: start Lodestone when you sign in; restart the computer | Lodestone opens by itself, and the news appears once there is internet | | |
+| P34 | Windows: switch Lodestone off in Task Manager, Startup apps, then open Lodestone's settings | the box is no longer ticked; ticking it switches it on again | | n/a |
+| P35 | Windows: choose to keep it in the system tray and close the window; click the icon; close again and start Lodestone from the Start menu; close again, right-click the icon and quit | the window comes back to the front both times; quitting removes the icon | | n/a |
 
 ## macOS: setup checks
 

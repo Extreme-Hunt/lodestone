@@ -19,12 +19,17 @@ if ((Get-ItemProperty 'HKCU:\Software\Lodestone' -ErrorAction SilentlyContinue).
     Stop-WithMessage 'Lodestone was installed with its installer. Update it with a newer installer, or remove it under Settings, Apps.'
 }
 if (Get-Process -Name Lodestone -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) {
-    Stop-WithMessage 'Lodestone is open. Close it and run this again. Games may stay open.'
+    Stop-WithMessage 'Lodestone is open. Close it (also in the system tray) and run this again. Games may stay open.'
 }
 
 if ($Uninstall) {
     foreach ($path in $shortcut, $dest) {
         if (Test-Path $path) { Remove-Item $path -Recurse -Force }
+    }
+    # From "Start Lodestone when you sign in to your computer".
+    $explorer = 'HKCU:\Software\Microsoft\Windows\CurrentVersion'
+    foreach ($list in "$explorer\Run", "$explorer\Explorer\StartupApproved\Run") {
+        Remove-ItemProperty $list -Name Lodestone -ErrorAction SilentlyContinue
     }
     Write-Host 'Lodestone is removed. These are kept; delete them yourself if you want to:'
     Write-Host "  logins, settings, games and Java:  $(Join-Path $env:LOCALAPPDATA 'Lodestone')"

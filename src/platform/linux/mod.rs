@@ -7,13 +7,14 @@ mod rs3;
 mod store;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
-pub use super::unix::{Family, create_file, create_private_dir, detach};
+pub use super::unix::{Family, HAS_TRAY, create_file, create_private_dir, detach, summon, tray};
 use crate::clients::launch::LaunchError;
 use crate::clients::managed::ManagedLauncher;
 use crate::clients::{Launcher, Program, Rs3Installer};
+use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
 
 pub const STORE_MESSAGE: &str = "Your password store couldn't read or save this login — unlock it (GNOME Keyring or KDE Wallet) and try again";
@@ -35,6 +36,38 @@ pub fn is_injection_var(name: &str) -> bool {
 
 pub fn cache_dir() -> PathBuf {
     xdg_dir(std::env::var_os("XDG_CACHE_HOME"), ".cache")
+}
+
+/// `exe` is this program. The file is in the desktop's folder for this;
+/// scripts/install-linux.sh removes it.
+pub fn startup(exe: &Path) -> Box<dyn Startup> {
+    let config = settings_dir().with_file_name("autostart");
+    Box::new(StartupFile {
+        path: config.join("lodestone.desktop"),
+        text: autostart_entry(exe),
+    })
+}
+
+/// `TryExec` keeps the desktop quiet once Lodestone is removed.
+fn autostart_entry(exe: &Path) -> Result<String, &'static str> {
+    let exe = exe
+        .to_str()
+        .filter(|exe| !exe.contains(char::is_control))
+        .ok_or("Lodestone’s folder has a name that the desktop can’t read")?;
+    // Quoted for `Exec`, and then a text like any other in the file.
+    let mut quoted = String::new();
+    for c in exe.chars() {
+        match c {
+            '"' | '`' | '$' | '\\' => quoted.extend(['\\', c]),
+            '%' => quoted.push_str("%%"),
+            _ => quoted.push(c),
+        }
+    }
+    let quoted = quoted.replace('\\', r"\\");
+    let plain = exe.replace('\\', r"\\");
+    Ok(format!(
+        "[Desktop Entry]\nType=Application\nName=Lodestone\nExec=\"{quoted}\"\nTryExec={plain}\nIcon=lodestone\n"
+    ))
 }
 
 /// Opens a web or Steam address in the program the user has for it.
@@ -114,6 +147,17 @@ mod tests {
         assert!(!check(&[("LANG", "nl_NL")]));
         assert!(!check(&[]));
         assert!(java_can_read("/home/someone"));
+    }
+
+    #[test]
+    fn autostart_entries_survive_odd_folders() {
+        let entry = autostart_entry(Path::new("/home/a b/lodestone")).unwrap();
+        assert!(entry.contains("\nExec=\"/home/a b/lodestone\"\n"));
+        assert!(entry.contains("\nTryExec=/home/a b/lodestone\n"));
+        let entry = autostart_entry(Path::new(r"/100%/$x\y")).unwrap();
+        assert!(entry.contains(r#"Exec="/100%%/\\$x\\\\y""#), "{entry}");
+        assert!(entry.contains(r"TryExec=/100%/$x\\y"), "{entry}");
+        assert!(autostart_entry(Path::new("/a\nExec=evil")).is_err());
     }
 
     #[test]

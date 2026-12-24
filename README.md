@@ -91,6 +91,10 @@ away: it starts after the one before it.
 To change the order of your accounts, drag them by their dots, in the **Accounts** menu or in the simple view.
 The up and down keys work too, after a click on the dots.
 
+In **Settings**, **Startup and closing**, you can let Lodestone open by itself when you sign in to your computer. On
+Windows it can also stay in the system tray when you close it: click its icon next to the clock to open it again, or
+right-click it to quit.
+
 ## Settings for RuneLite and launch commands
 
 In **Settings**, under **Old School** and **RuneScape**:
@@ -191,7 +195,7 @@ need to include that of the loader.
 - Lettering: [Cabin](https://github.com/impallari/Cabin) and
   [Cinzel](https://github.com/NDISCOVER/Cinzel), under the SIL Open Font License
   (in `assets/fonts`).
-- Castle wall and Torchlit ruin: made from `japanese_stone_wall` and `broken_wall` by
+- Castle wall, Torchlit ruin and its other colours: made from `japanese_stone_wall` and `broken_wall` by
   [Poly Haven](https://polyhaven.com), free for any use (CC0).
 
 Lodestone is not made or endorsed by Jagex. News pictures and the official backgrounds

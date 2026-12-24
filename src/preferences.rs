@@ -18,6 +18,11 @@ pub enum Background {
     #[default]
     Castle,
     Ruin,
+    GreenRuin,
+    TealRuin,
+    BlueRuin,
+    PurpleRuin,
+    PinkRuin,
     Official,
     OfficialTorches,
     Own,
@@ -29,9 +34,14 @@ impl Background {
         matches!(self, Background::Official | Background::OfficialTorches)
     }
 
-    pub const ALL: [Background; 5] = [
+    pub const ALL: [Background; 10] = [
         Background::Castle,
         Background::Ruin,
+        Background::GreenRuin,
+        Background::TealRuin,
+        Background::BlueRuin,
+        Background::PurpleRuin,
+        Background::PinkRuin,
         Background::Official,
         Background::OfficialTorches,
         Background::Own,
@@ -56,6 +66,8 @@ pub struct Preferences {
     /// Only a list of characters with buttons.
     pub simple_view: bool,
     pub minimise_on_launch: bool,
+    /// Closing the window leaves Lodestone in the system tray.
+    pub close_to_tray: bool,
     pub show_notices: bool,
     /// The notice that the user closed. It stays closed until it changes.
     pub closed_notices: BTreeMap<Game, String>,
@@ -79,6 +91,7 @@ impl Default for Preferences {
             account_order: vec![],
             simple_view: false,
             minimise_on_launch: false,
+            close_to_tray: false,
             show_notices: true,
             closed_notices: BTreeMap::new(),
             news_count: 6,
@@ -138,6 +151,7 @@ mod tests {
             background: Background::Own,
             own_picture: Some("a.png".into()),
             show_notices: false,
+            close_to_tray: true,
             runelite_jar: Some("/a/b.jar".into()),
             official_old_school: true,
             launch_commands: Client::ALL.map(|c| (c, "run %command%".into())).into(),

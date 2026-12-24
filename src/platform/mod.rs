@@ -16,10 +16,10 @@ use macos as system;
 use windows as system;
 
 pub use system::{
-    CHOOSES_RUNELITE, Family, LOGIN_START_MESSAGE, OLD_SCHOOL, RS3_DOWNLOAD_SIZE, RS3_ENTRY,
-    STORE_MESSAGE, cache_dir, create_file, create_private_dir, data_dir, detach, is_injection_var,
-    java_can_read, login, old_school_installer, open_address, open_store, rs3_installer,
-    settings_dir, system_launcher,
+    CHOOSES_RUNELITE, Family, HAS_TRAY, LOGIN_START_MESSAGE, OLD_SCHOOL, RS3_DOWNLOAD_SIZE,
+    RS3_ENTRY, STORE_MESSAGE, cache_dir, create_file, create_private_dir, data_dir, detach,
+    is_injection_var, java_can_read, login, old_school_installer, open_address, open_store,
+    rs3_installer, settings_dir, startup, summon, system_launcher, tray,
 };
 
 #[cfg(test)]
@@ -68,6 +68,8 @@ mod unix {
 
     use rustix::process::{Pid, test_kill_process_group};
 
+    use crate::tray::Tray;
+
     /// Creates `dir` readable by this user only.
     pub fn create_private_dir(dir: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
@@ -85,6 +87,18 @@ mod unix {
         // Defeat the umask so the mode is exactly as declared.
         file.set_permissions(fs::Permissions::from_mode(mode))?;
         Ok(file)
+    }
+
+    /// Many Linux desktops have no tray or can't hide a window, and on macOS
+    /// the Dock couldn't bring a hidden one back.
+    pub const HAS_TRAY: bool = false;
+
+    pub fn tray(_: &Path, _: impl Fn() + Clone + Send + Sync + 'static) -> Option<Box<dyn Tray>> {
+        None
+    }
+
+    pub fn summon(_: &Path) -> bool {
+        false
     }
 
     /// In its own process group, so signals to Lodestone don't reach it.

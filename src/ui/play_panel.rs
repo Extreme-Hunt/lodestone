@@ -206,50 +206,18 @@ impl LodestoneApp {
 
     /// What starts for Old School: a menu where there is more than RuneLite.
     pub(super) fn client_field(&mut self, ui: &mut Ui) {
-        let is_menu = platform::OLD_SCHOOL.is_some();
         let runelite = match self.own_jar() {
             Some(_) => "Your own RuneLite",
             None => "RuneLite",
         };
         let is_official = self.prefs.client(Game::OldSchool) == Client::OldSchool;
-        let name = if is_official { OFFICIAL } else { runelite };
-        let (sense, role) = if is_menu {
-            (Sense::click(), Role::ComboBox)
-        } else {
-            (Sense::hover(), Role::Label)
-        };
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), sense);
-        response.widget_info(|| WidgetInfo::labeled(role, true, format!("Game client: {name}")));
-        let stroke = match (is_menu, response.hovered()) {
-            (false, _) => theme::FIXED_STROKE,
-            (true, false) => theme::FIELD_STROKE,
-            (true, true) => theme::GOLD,
-        };
-        field(ui, rect, stroke);
-        let mut inside = rect.shrink2(vec2(14.0, 0.0));
-        if is_menu {
-            let at = pos2(inside.right() - 6.0, rect.center().y);
-            widgets::chevron(ui.painter(), at, theme::TEXT);
-            inside.max.x -= 22.0;
+        let all = [runelite, OFFICIAL];
+        let count = if platform::OLD_SCHOOL.is_some() { 2 } else { 1 };
+        let chosen = choice_field(ui, "Game client", &all[..count], is_official.into());
+        if let Some(chosen) = chosen {
+            self.prefs.official_old_school = chosen == 1;
+            self.save_preferences();
         }
-        let font = theme::regular(18.0);
-        widgets::line_in(ui, inside, Align::Min, name, font, theme::TEXT);
-        if !is_menu {
-            return;
-        }
-        widgets::focus_ring(ui, &response);
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
-        widgets::opens_menu(&response);
-        let width = rect.width();
-        Popup::menu(&response).width(width - 12.0).show(|ui| {
-            ui.set_width(width - 14.0);
-            for (text, official) in [(runelite, false), (OFFICIAL, true)] {
-                if widgets::menu_choice(ui, text, official == is_official).clicked() {
-                    self.prefs.official_old_school = official;
-                    self.save_preferences();
-                }
-            }
-        });
     }
 
     fn character_menu(&mut self, field: &egui::Response) {
@@ -356,6 +324,51 @@ fn only_if(shown: bool) -> UiBuilder {
         invisible: !shown,
         ..Default::default()
     }
+}
+
+/// One of `all`: a menu when there is more than one. Returns a new choice.
+pub(super) fn choice_field(ui: &mut Ui, label: &str, all: &[&str], now: usize) -> Option<usize> {
+    let is_menu = all.len() > 1;
+    let name = all[now];
+    let (sense, role) = if is_menu {
+        (Sense::click(), Role::ComboBox)
+    } else {
+        (Sense::hover(), Role::Label)
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), sense);
+    response.widget_info(|| WidgetInfo::labeled(role, true, format!("{label}: {name}")));
+    let stroke = match (is_menu, response.hovered()) {
+        (false, _) => theme::FIXED_STROKE,
+        (true, false) => theme::FIELD_STROKE,
+        (true, true) => theme::GOLD,
+    };
+    field(ui, rect, stroke);
+    let mut inside = rect.shrink2(vec2(14.0, 0.0));
+    if is_menu {
+        let at = pos2(inside.right() - 6.0, rect.center().y);
+        widgets::chevron(ui.painter(), at, theme::TEXT);
+        inside.max.x -= 22.0;
+    }
+    let font = theme::regular(18.0);
+    widgets::line_in(ui, inside, Align::Min, name, font, theme::TEXT);
+    if !is_menu {
+        return None;
+    }
+    widgets::focus_ring(ui, &response);
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    widgets::opens_menu(&response);
+    let width = rect.width();
+    let shown = Popup::menu(&response).width(width - 12.0).show(|ui| {
+        ui.set_width(width - 14.0);
+        let mut chosen = None;
+        for (n, text) in all.iter().enumerate() {
+            if widgets::menu_choice(ui, text, n == now).clicked() {
+                chosen = Some(n);
+            }
+        }
+        chosen
+    });
+    shown?.inner
 }
 
 fn field(ui: &Ui, rect: Rect, stroke: Color32) {

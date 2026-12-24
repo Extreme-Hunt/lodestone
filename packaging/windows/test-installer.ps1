@@ -10,6 +10,7 @@ $folder = Join-Path $env:LOCALAPPDATA "Programs\$name"
 $exe = Join-Path $folder 'Lodestone.exe'
 $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk"
 $key = "HKCU:\Software\$name"
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $work = Join-Path ([IO.Path]::GetTempPath()) "lodestone-installer-$([Guid]::NewGuid().ToString('N'))"
 $shell = (Get-Process -Id $PID).Path
 $failed = $false
@@ -34,8 +35,11 @@ function Get-Installed {
     @(Get-ItemProperty $lists -ErrorAction SilentlyContinue |
         Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq $name })
 }
+function Test-Starts {
+    [bool](Get-ItemProperty $run -ErrorAction SilentlyContinue).PSObject.Properties[$name]
+}
 function Test-Clean {
-    -not ((Test-Path $folder) -or (Test-Path $shortcut) -or (Test-Path $key) -or (Get-Installed))
+    -not ((Test-Path $folder) -or (Test-Path $shortcut) -or (Test-Path $key) -or (Get-Installed) -or (Test-Starts))
 }
 
 if (-not (Test-Clean)) { throw "Something of '$name' is still here from an earlier run. Remove it first." }
@@ -73,8 +77,11 @@ try {
     $null = $open.CloseMainWindow()
     if (-not $open.WaitForExit(10000)) { $open.Kill(); $open.WaitForExit() }
 
+    # As the setting in Lodestone does.
+    Set-ItemProperty $run -Name $name -Value "`"$exe`""
     Test-That 'updates' ((Invoke-Installer "/i `"$new`"") -eq 0)
     Test-That 'listed once, as 0.0.2' ("$((Get-Installed).DisplayVersion)" -eq '0.0.2')
+    Test-That 'still starts with Windows' (Test-Starts)
     Test-That 'works after the update' ((Get-FileHash $exe).Hash -eq $right)
     Test-That 'refuses an older version' ((Invoke-Installer "/i `"$old`"") -eq 1603)
     Test-That 'and leaves the newer one' ("$((Get-Installed).DisplayVersion)" -eq '0.0.2' -and (Test-Path $exe))
@@ -84,6 +91,7 @@ try {
 }
 finally {
     foreach ($entry in Get-Installed) { $null = Invoke-Installer "/x $($entry.PSChildName)" }
+    Remove-ItemProperty $run -Name $name -ErrorAction SilentlyContinue
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 if ($failed) { exit 1 }

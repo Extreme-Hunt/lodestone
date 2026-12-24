@@ -6,13 +6,14 @@ mod launch;
 pub mod login;
 mod verify;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
-pub use super::unix::{Family, create_file, create_private_dir, detach};
+pub use super::unix::{Family, HAS_TRAY, create_file, create_private_dir, detach, summon, tray};
 use crate::auth::consts::STORE_SERVICE;
 use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
 use crate::clients::{Launcher, Program, Rs3Installer};
+use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
 
 pub const STORE_MESSAGE: &str = "Lodestone couldn't read its saved logins — allow access when macOS asks, or re-add the account";
@@ -70,6 +71,51 @@ pub fn cache_dir() -> PathBuf {
         .join("Library/Caches/Lodestone")
 }
 
+/// `exe` is this program.
+pub fn startup(exe: &Path) -> Box<dyn Startup> {
+    let home = std::env::home_dir().unwrap_or_default();
+    Box::new(StartupFile {
+        path: home.join("Library/LaunchAgents/local.lodestone.plist"),
+        text: launch_agent(exe),
+    })
+}
+
+/// Opens the app the way Finder does, which also brings an open one to the
+/// front instead of starting a second.
+fn launch_agent(exe: &Path) -> Result<String, &'static str> {
+    let app = exe
+        .ancestors()
+        .find(|dir| dir.extension().is_some_and(|e| e == "app"))
+        .and_then(Path::to_str)
+        .ok_or("this Lodestone isn’t an app")?;
+    // macOS runs a download from a temporary place until it is moved.
+    if app.starts_with("/Volumes/") || app.contains("/AppTranslocation/") {
+        return Err("move Lodestone to Applications first");
+    }
+    let app = app
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    Ok(format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.lodestone</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/open</string>
+		<string>{app}</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+</dict>
+</plist>
+"#
+    ))
+}
+
 /// Opens a web or Steam address in the program the user has for it.
 pub fn open_address(address: &str) -> std::io::Result<()> {
     open_with("/usr/bin/open", address)
@@ -110,6 +156,28 @@ pub fn java_can_read(_text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_launch_agent_opens_the_app_where_it_stays() {
+        let exe = |app: &str| PathBuf::from(format!("{app}/Contents/MacOS/lodestone"));
+        let text = launch_agent(&exe("/Applications/A & B/Lodestone.app")).unwrap();
+        assert!(text.contains("<string>/Applications/A &amp; B/Lodestone.app</string>"));
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.plist");
+        std::fs::write(&file, text).unwrap();
+        let lint = std::process::Command::new("/usr/bin/plutil")
+            .arg("-lint")
+            .arg(&file)
+            .status();
+        assert!(lint.unwrap().success());
+        for app in [
+            "/Volumes/Lodestone/Lodestone.app",
+            "/private/var/folders/x/AppTranslocation/y/d/Lodestone.app",
+            "/src/target/debug",
+        ] {
+            assert!(launch_agent(&exe(app)).is_err(), "{app}");
+        }
+    }
 
     #[test]
     #[ignore = "downloads ~35 MB from Jagex's CDN"]

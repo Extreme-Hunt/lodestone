@@ -70,7 +70,10 @@ fn real_deps() -> Deps {
 /// Opens the window and returns when it is closed.
 pub fn run() {
     let Some(_instance) = instance::claim(&platform::settings_dir()) else {
-        return show_already_open();
+        if !platform::summon(&platform::settings_dir()) {
+            show_already_open();
+        }
+        return;
     };
     platform::login::remove_leftovers();
     let preferences = platform::settings_dir().join("window.json");
@@ -82,6 +85,8 @@ pub fn run() {
     let viewport = egui::ViewportBuilder::default()
         .with_inner_size(size)
         .with_min_inner_size([720.0, 560.0]);
+    // Looked up now, like in `real_deps`.
+    let exe = std::env::current_exe().unwrap_or_default();
     let mut worker = None;
     open_window(viewport, |cc| {
         let wake = || {
@@ -96,6 +101,8 @@ pub fn run() {
             loader: Loader::new(sources(), wake()),
             preferences,
             open_address: std::sync::Arc::new(platform::open_address),
+            startup: platform::startup(&exe),
+            tray: platform::tray(&platform::settings_dir(), wake()),
         };
         Box::new(app::LodestoneApp::new(&cc.egui_ctx, parts))
     });

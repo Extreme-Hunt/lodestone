@@ -21,8 +21,16 @@
     <util:CloseApplication Target="Lodestone.exe" Property="LODESTONE_OPEN" CloseMessage="no" RebootPrompt="no" />
     <CustomAction Id="FindOpen" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixCloseApplications" />
     <CustomAction Id="ForgetOpen" Property="LODESTONE_OPEN" Value="0" />
-    <CustomAction Id="RefuseOpen" Error="Lodestone is open. Close it and try again." />
+    <CustomAction Id="RefuseOpen" Error="Lodestone is open. Close it and try again. If it is in the system tray, right-click its icon next to the clock and choose Quit Lodestone." />
+    <!-- Starting with Windows is a setting in Lodestone, so only Lodestone adds it (src\platform\windows\startup.rs).
+         Not a RegistryValue: an update would switch it off. -->
+    <CustomAction Id="StopStartingCommand" Property="WixQuietExecCmdLine"
+                  Value="&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v &quot;$(var.Name)&quot; /f" />
+    <CustomAction Id="StopStarting" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>
+      <Custom Action="StopStartingCommand" Before="StopStarting" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="StopStarting" After="RemoveFiles" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="ForgetOpen" Before="FindOpen" />
       <Custom Action="FindOpen" Before="RefuseOpen" />
       <Custom Action="RefuseOpen" Before="InstallValidate" Condition="LODESTONE_OPEN &lt;&gt; 0" />
@@ -92,12 +100,12 @@
                  Text="Lodestone is an unofficial launcher for your Jagex accounts, not made by Jagex. It is installed for you only, so no administrator is needed.&#13;&#10;&#13;&#10;An update keeps your accounts and settings." />
       </Dialog>
 
-      <Dialog Id="OpenDlg" Width="260" Height="85" Title="[ProductName] Setup" NoMinimize="yes">
-        <Control Id="Back" Type="PushButton" X="102" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="OK">
+      <Dialog Id="OpenDlg" Width="260" Height="105" Title="[ProductName] Setup" NoMinimize="yes">
+        <Control Id="Back" Type="PushButton" X="102" Y="77" Width="56" Height="17" Default="yes" Cancel="yes" Text="OK">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
-        <Control Id="Text" Type="Text" X="20" Y="15" Width="220" Height="30" NoPrefix="yes"
-                 Text="Lodestone is open. Close it, then press Install again." />
+        <Control Id="Text" Type="Text" X="20" Y="15" Width="220" Height="50" NoPrefix="yes"
+                 Text="Lodestone is open. Close it, then press Install again.&#13;&#10;&#13;&#10;Is it in the system tray? Right-click its icon next to the clock and choose Quit Lodestone." />
       </Dialog>
 
       <Dialog Id="DoneDlg" Width="370" Height="270" Title="[ProductName] Setup" NoMinimize="yes">

@@ -3,8 +3,12 @@
 
 mod launch;
 pub mod login;
+mod startup;
 mod store;
+mod tray;
 mod verify;
+
+pub use tray::summon;
 
 use std::fs::{File, OpenOptions};
 use std::os::windows::ffi::OsStrExt;
@@ -26,7 +30,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use crate::clients::managed::ManagedLauncher;
 use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
 use crate::clients::{Launcher, Program, Rs3Installer};
+use crate::startup::Startup;
 use crate::store::SecretStore;
+use crate::tray::Tray;
 
 pub const STORE_MESSAGE: &str =
     "Windows couldn't read or save this login — restart Lodestone and try again";
@@ -99,6 +105,17 @@ pub fn data_dir() -> PathBuf {
 
 pub fn cache_dir() -> PathBuf {
     base_dir().join("cache")
+}
+
+pub const HAS_TRAY: bool = true;
+
+pub fn tray(dir: &Path, wake: impl Fn() + Clone + Send + Sync + 'static) -> Option<Box<dyn Tray>> {
+    Some(Box::new(tray::SystemTray::new(dir, wake)))
+}
+
+/// `exe` is this program.
+pub fn startup(exe: &Path) -> Box<dyn Startup> {
+    Box::new(startup::RunList::new(exe))
 }
 
 /// Opens a web or Steam address in the program the user has for it.

@@ -6,8 +6,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use eframe::egui::accesskit::{Action, ActionRequest, Role};
-use eframe::egui::{Key, Modifiers, Vec2, vec2};
+use eframe::egui::accesskit::{Action, ActionRequest, Role, Toggled};
+use eframe::egui::{Key, Modifiers, Vec2, ViewportCommand, ViewportEvent, ViewportId, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use tempfile::TempDir;
@@ -24,6 +24,8 @@ use crate::feeds::servers;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::preferences::{Background, Preferences};
 use crate::settings::AccountEntry;
+use crate::startup::Startup;
+use crate::tray::{Asked, Tray};
 
 /// The internet as the window sees it. Fields can change while it runs.
 #[derive(Clone, Default)]
@@ -94,7 +96,43 @@ struct Window {
     commands: Receiver<Command>,
     opened: Arc<Mutex<Vec<String>>>,
     web: FakeWeb,
+    startup: FakeStartup,
+    tray: FakeTray,
     dir: TempDir,
+}
+
+/// Whether the icon is there, and what the user does with it.
+#[derive(Clone, Default)]
+struct FakeTray(Arc<Mutex<bool>>, Arc<Mutex<Vec<Asked>>>);
+
+impl Tray for FakeTray {
+    fn show(&mut self) -> bool {
+        *self.0.lock().unwrap() = true;
+        true
+    }
+    fn hide(&mut self) {
+        *self.0.lock().unwrap() = false;
+    }
+    fn asked(&mut self) -> Option<Asked> {
+        self.1.lock().unwrap().pop()
+    }
+}
+
+/// The system's list, or an error for one that can't be changed.
+#[derive(Clone, Default)]
+struct FakeStartup(Arc<Mutex<bool>>, Arc<Mutex<bool>>);
+
+impl Startup for FakeStartup {
+    fn is_on(&self) -> bool {
+        *self.0.lock().unwrap()
+    }
+    fn set(&self, on: bool) -> std::io::Result<()> {
+        if *self.1.lock().unwrap() {
+            return Err(std::io::Error::other("not allowed"));
+        }
+        *self.0.lock().unwrap() = on;
+        Ok(())
+    }
 }
 
 impl Window {
@@ -128,7 +166,11 @@ impl Window {
             cache: dir.path().join("cache"),
             walls: dir.path().join("walls"),
         };
+        let startup = FakeStartup::default();
+        let tray = FakeTray::default();
         let parts = Parts {
+            startup: Box::new(startup.clone()),
+            tray: Some(Box::new(tray.clone())),
             commands: command_sender,
             events: event_receiver,
             loader: Loader::new(sources, || {}),
@@ -152,6 +194,8 @@ impl Window {
             commands,
             opened,
             web,
+            startup,
+            tray,
             dir,
         };
         window.settle();
@@ -247,9 +291,9 @@ fn accounts() -> Vec<AccountEntry> {
         needs_sign_in,
     };
     vec![
-        account("a", "Main", &["Stonecutter", "Copperling"], false),
-        account("b", "Ironman", &["Lone Pine"], false),
-        account("c", "Old one", &["Rusty Nail"], true),
+        account("a", "Main#1234", &["Stonecutter", "Copperling"], false),
+        account("b", "Ironman#5678", &["Lone Pine"], false),
+        account("c", "Old one#9012", &["Rusty Nail"], true),
     ]
 }
 
@@ -280,7 +324,7 @@ fn play_starts_the_chosen_character_and_remembers_it() {
     assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
     w.tell([Event::Idle]);
 
-    w.click("Character: Stonecutter, Main");
+    w.click("Character: Stonecutter, Main#1234");
     w.click("Lone Pine");
     assert!(w.harness.query_by_label("Copperling").is_none(), "closes");
     w.click("Play");
@@ -291,7 +335,7 @@ fn play_starts_the_chosen_character_and_remembers_it() {
     // Each tab has its own character.
     w.tell([Event::Idle]);
     w.click("RuneScape");
-    assert!(w.sees("Character: Stonecutter, Main"));
+    assert!(w.sees("Character: Stonecutter, Main#1234"));
     w.click("Play");
     let rs3 = Command::LaunchRs3 {
         sub: "a".into(),
@@ -305,12 +349,12 @@ fn play_starts_the_chosen_character_and_remembers_it() {
 #[test]
 fn a_chosen_character_that_is_gone_gives_way_to_another() {
     let mut w = Window::new().with_accounts();
-    w.click("Character: Stonecutter, Main");
+    w.click("Character: Stonecutter, Main#1234");
     w.click("Lone Pine");
     let mut fewer = accounts();
     fewer.remove(1);
     w.tell([Event::AccountsChanged(fewer)]);
-    assert!(w.sees("Character: Stonecutter, Main"));
+    assert!(w.sees("Character: Stonecutter, Main#1234"));
     let only_old = vec![accounts().remove(2)];
     w.tell([Event::AccountsChanged(only_old)]);
     w.click("Sign in again");
@@ -321,7 +365,7 @@ fn a_chosen_character_that_is_gone_gives_way_to_another() {
 #[test]
 fn nothing_of_a_removed_account_is_remembered() {
     let mut w = Window::new().with_accounts();
-    w.click("Character: Stonecutter, Main");
+    w.click("Character: Stonecutter, Main#1234");
     w.click("Lone Pine");
     assert_eq!(w.preferences().chosen.len(), 1);
     let mut fewer = accounts();
@@ -456,7 +500,7 @@ fn the_simple_view_is_one_click_away_and_remembered() {
     assert!(!w.sees("Recent updates"));
     w.click("Full view");
     assert!(!w.preferences().simple_view);
-    assert!(w.sees("Character: Stonecutter, Main"));
+    assert!(w.sees("Character: Stonecutter, Main#1234"));
 }
 
 #[test]
@@ -547,18 +591,18 @@ fn accounts_can_be_dragged_in_both_views_and_stay_there() {
     let mut w = simple(FakeWeb::default());
     w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
     let first = [
-        "Move Main, 1 of 3",
-        "Move Ironman, 2 of 3",
-        "Move Old one, 3 of 3",
+        "Move Main#1234, 1 of 3",
+        "Move Ironman#5678, 2 of 3",
+        "Move Old one#9012, 3 of 3",
     ];
     assert_eq!(grips(&w), first);
     // Also while a game starts.
     w.click("Play RuneLite as Stonecutter");
     drag(&mut w, first[0], first[1], |_| {});
     let moved = [
-        "Move Ironman, 1 of 3",
-        "Move Main, 2 of 3",
-        "Move Old one, 3 of 3",
+        "Move Ironman#5678, 1 of 3",
+        "Move Main#1234, 2 of 3",
+        "Move Old one#9012, 3 of 3",
     ];
     assert_eq!(grips(&w), moved);
     assert_eq!(w.preferences().account_order, ["b", "a", "c"]);
@@ -575,9 +619,9 @@ fn accounts_can_be_dragged_in_both_views_and_stay_there() {
     assert_eq!(
         grips(&w),
         [
-            "Move Old one, 1 of 3",
-            "Move Ironman, 2 of 3",
-            "Move Main, 3 of 3"
+            "Move Old one#9012, 1 of 3",
+            "Move Ironman#5678, 2 of 3",
+            "Move Main#1234, 3 of 3"
         ]
     );
 
@@ -592,10 +636,15 @@ fn accounts_can_be_dragged_in_both_views_and_stay_there() {
 fn escape_stops_moving_an_account() {
     let mut w = simple(FakeWeb::default());
     w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
-    drag(&mut w, "Move Main, 1 of 3", "Move Ironman, 2 of 3", |w| {
-        w.press(Key::Escape);
-    });
-    assert_eq!(grips(&w)[0], "Move Main, 1 of 3");
+    drag(
+        &mut w,
+        "Move Main#1234, 1 of 3",
+        "Move Ironman#5678, 2 of 3",
+        |w| {
+            w.press(Key::Escape);
+        },
+    );
+    assert_eq!(grips(&w)[0], "Move Main#1234, 1 of 3");
     assert!(w.preferences().account_order.is_empty());
 }
 
@@ -611,13 +660,13 @@ fn accounts_move_with_the_keyboard() {
         if in_menu {
             w.click("Accounts");
         }
-        w.click("Move Main, 1 of 3");
+        w.click("Move Main#1234, 1 of 3");
         w.press(Key::ArrowUp);
-        assert_eq!(grips(&w)[0], "Move Main, 1 of 3");
+        assert_eq!(grips(&w)[0], "Move Main#1234, 1 of 3");
         // Stays on the same account, so more presses move it further.
         w.press(Key::ArrowDown);
         w.press(Key::ArrowDown);
-        assert_eq!(grips(&w)[2], "Move Main, 3 of 3");
+        assert_eq!(grips(&w)[2], "Move Main#1234, 3 of 3");
         w.press(Key::ArrowUp);
         assert_eq!(w.preferences().account_order, ["b", "a", "c"]);
     }
@@ -636,7 +685,7 @@ fn the_simple_view_shows_who_plays_and_who_must_sign_in() {
     w.tell([Event::GameClosed(1)]);
     assert!(!w.sees("running"));
     assert!(!w.sees("Rusty Nail"));
-    w.click("Sign in to Old one again");
+    w.click("Sign in to Old one#9012 again");
     let again = Command::ReSignIn { sub: "c".into() };
     assert_eq!(w.commands.try_recv(), Ok(again));
     // Nothing starts in the middle of that.
@@ -654,7 +703,7 @@ fn an_account_without_characters_cannot_play() {
     w.tell([Event::AccountsChanged(vec![account]), Event::Idle]);
     let play = w.harness.get_by_label("Play");
     assert!(play.accesskit_node().is_disabled());
-    assert!(w.sees("Character: No characters yet, Main"));
+    assert!(w.sees("Character: No characters yet, Main#1234"));
 }
 
 #[test]
@@ -824,7 +873,7 @@ fn write(w: &mut Window, field: &str, text: &str) {
 fn runelites_own_options_open_for_one_account() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "Old School");
-    w.click("Configure RuneLite for Main");
+    w.click("Configure RuneLite for Main#1234");
     let wanted = Command::ConfigureRuneLite { sub: "a".into() };
     assert_eq!(w.commands.try_recv(), Ok(wanted));
 }
@@ -1007,7 +1056,7 @@ fn a_notice_that_is_over_is_not_shown() {
 fn account_settings_say_which_account_to_use() {
     let mut w = Window::new().with_accounts();
     w.click("Account and character settings");
-    assert!(w.sees("signed in there with Main"));
+    assert!(w.sees("signed in there with Main#1234"));
     assert_eq!(w.opened(1), [ACCOUNT_SETTINGS]);
 }
 
@@ -1015,12 +1064,12 @@ fn account_settings_say_which_account_to_use() {
 fn removing_an_account_is_asked_twice() {
     let mut w = Window::new().with_accounts();
     w.click("Accounts");
-    w.click("Ironman: Manage");
-    w.click("Remove Ironman…");
+    w.click("Ironman#5678: Manage");
+    w.click("Remove Ironman#5678…");
     assert!(w.commands.try_recv().is_err());
-    w.click("Keep Ironman");
-    w.click("Remove Ironman…");
-    w.click("Remove Ironman from Lodestone");
+    w.click("Keep Ironman#5678");
+    w.click("Remove Ironman#5678…");
+    w.click("Remove Ironman#5678 from Lodestone");
     let remove = Command::Remove { sub: "b".into() };
     assert_eq!(w.commands.try_recv(), Ok(remove));
     assert!(!w.sees("RuneLite settings folder"), "the dialog closes");
@@ -1030,7 +1079,9 @@ fn removing_an_account_is_asked_twice() {
 fn settings_are_saved_and_a_background_only_when_it_loads() {
     let mut w = Window::new().with_accounts();
     w.click("Settings");
+    w.click("Startup and closing");
     w.click("Minimise Lodestone when a game starts (not in the simple view)");
+    w.click("General");
     w.click("9 recent updates");
     w.click("Background");
     w.click("Torchlit ruin");
@@ -1043,6 +1094,86 @@ fn settings_are_saved_and_a_background_only_when_it_loads() {
     w.settle();
     assert_eq!(w.preferences().background, Background::Ruin);
     assert!(w.sees("Your background hasn’t changed."));
+}
+
+#[test]
+fn starting_by_itself_follows_the_systems_list() {
+    let text = "Start Lodestone when you sign in to your computer";
+    let mut w = Window::new().with_accounts();
+    let shown = |w: &Window| {
+        let node = w.harness.get_by_label(text);
+        node.accesskit_node().toggled() == Some(Toggled::True)
+    };
+    w.click("Settings");
+    w.click("Startup and closing");
+    assert!(!shown(&w), "off until switched on");
+    w.click(text);
+    assert!(shown(&w) && w.startup.is_on());
+    // Switched off somewhere else.
+    w.press(Key::Escape);
+    *w.startup.0.lock().unwrap() = false;
+    w.click("Settings");
+    w.click("Startup and closing");
+    assert!(!shown(&w));
+    *w.startup.1.lock().unwrap() = true;
+    w.click(text);
+    assert!(!shown(&w));
+    assert!(w.sees("starts by itself: not allowed"));
+}
+
+#[test]
+fn closing_goes_to_the_tray_only_when_chosen() {
+    let mut w = Window::new().with_accounts();
+    // What the window asks of the system after an event in one frame.
+    let after = |w: &mut Window, event: Option<ViewportEvent>| {
+        let input = w.harness.input_mut();
+        let window = input.viewports.entry(ViewportId::ROOT).or_default();
+        window.events = event.into_iter().collect();
+        w.harness.step();
+        let output = &w.harness.output().viewport_output[&ViewportId::ROOT];
+        let commands = output.commands.clone();
+        let input = w.harness.input_mut();
+        let window = input.viewports.entry(ViewportId::ROOT).or_default();
+        window.events.clear();
+        commands
+    };
+    let close = Some(ViewportEvent::Close);
+    let stays = ViewportCommand::CancelClose;
+    assert!(!after(&mut w, close).contains(&stays), "closes by default");
+
+    w.harness.state_mut().prefs.close_to_tray = true;
+    let asked = after(&mut w, close);
+    assert!(asked.contains(&stays) && asked.contains(&ViewportCommand::Visible(false)));
+    assert!(*w.tray.0.lock().unwrap());
+    w.tray.1.lock().unwrap().push(Asked::Open);
+    let asked = after(&mut w, None);
+    assert!(asked.contains(&ViewportCommand::Visible(true)));
+    assert!(asked.contains(&ViewportCommand::Focus));
+    assert!(!*w.tray.0.lock().unwrap());
+
+    after(&mut w, close);
+    w.tray.1.lock().unwrap().push(Asked::Quit);
+    assert!(after(&mut w, None).contains(&ViewportCommand::Close));
+    assert!(!after(&mut w, close).contains(&stays), "quits for real");
+}
+
+#[test]
+fn news_that_failed_comes_soon_after_the_internet_is_back() {
+    let web = FakeWeb::default();
+    *web.offline.lock().unwrap() = true;
+    let mut w = Window::with(web.clone(), web, SIZE);
+    w.settle();
+    *w.web.offline.lock().unwrap() = false;
+    let time = w.harness.ctx.input(|i| i.time);
+    w.harness.input_mut().time = Some(time + 31.0);
+    w.harness.run_steps(1);
+    w.settle();
+    let end = Instant::now() + Duration::from_secs(10);
+    while !w.sees("Post 1,") && Instant::now() < end {
+        w.harness.run_steps(1);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(w.sees("Post 1,"));
 }
 
 #[test]
@@ -1075,14 +1206,14 @@ fn everything_works_with_the_keyboard() {
     assert!(w.harness.get_by_label("Settings").is_focused());
 
     w.harness
-        .get_by_label("Character: Stonecutter, Main")
+        .get_by_label("Character: Stonecutter, Main#1234")
         .focus();
     w.harness.run_steps(2);
     w.press(Key::Enter);
     w.press(Key::ArrowDown);
     w.press(Key::ArrowDown);
     w.press(Key::Enter);
-    assert!(!w.sees("Character: Stonecutter, Main"));
+    assert!(!w.sees("Character: Stonecutter, Main#1234"));
 }
 
 #[test]
@@ -1130,7 +1261,7 @@ fn zooming_in_stops_where_the_parts_no_longer_fit() {
 fn a_screen_reader_can_open_the_menus() {
     let mut w = Window::new().with_accounts();
     for (name, inside) in [
-        ("Character: Stonecutter, Main", "Lone Pine"),
+        ("Character: Stonecutter, Main#1234", "Lone Pine"),
         ("Accounts", "Add Jagex account"),
     ] {
         for (action, expected) in [(Action::Expand, true), (Action::Collapse, false)] {
@@ -1288,7 +1419,7 @@ fn pictures_for_the_readme() {
     let docs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs");
     let mut w = Window::with(FakeWeb::default(), ExampleWeb, SIZE).with_accounts();
     w.settle();
-    w.click("Character: Stonecutter, Main");
+    w.click("Character: Stonecutter, Main#1234");
     w.settle();
     let picture = w.harness.render().unwrap();
     picture.save(docs.join("full-view.png")).unwrap();
@@ -1337,7 +1468,7 @@ fn pictures_of_every_state() {
     shoot(&mut w, "main");
     w.harness.hover_at(eframe::egui::pos2(300.0, 600.0));
     shoot(&mut w, "hover");
-    w.click("Character: Stonecutter, Main");
+    w.click("Character: Stonecutter, Main#1234");
     shoot(&mut w, "characters");
     w.press(Key::Escape);
     if crate::platform::OLD_SCHOOL.is_some() {
@@ -1347,14 +1478,16 @@ fn pictures_of_every_state() {
     }
     w.click("Accounts");
     shoot(&mut w, "accounts");
-    w.click("Ironman: Manage");
+    w.click("Ironman#5678: Manage");
     shoot(&mut w, "account");
-    w.click("Remove Ironman…");
+    w.click("Remove Ironman#5678…");
     shoot(&mut w, "remove");
     w.press(Key::Escape);
     w.click("Settings");
     shoot(&mut w, "settings-general");
+    w.harness.state_mut().prefs.close_to_tray = true;
     for page in [
+        "Startup and closing",
         "Background",
         "Old School",
         "RuneScape",
@@ -1383,6 +1516,16 @@ fn pictures_of_every_state() {
     write(&mut w, "RuneLite launch command", "gamemoderun %command%");
     w.press(Key::Escape);
     shoot(&mut w, "own-jar");
+    for (wall, name) in [
+        (Background::GreenRuin, "wall-green"),
+        (Background::TealRuin, "wall-teal"),
+        (Background::BlueRuin, "wall-blue"),
+        (Background::PurpleRuin, "wall-purple"),
+        (Background::PinkRuin, "wall-pink"),
+    ] {
+        w.harness.state_mut().choose_wall(wall);
+        shoot(&mut w, name);
+    }
     w.click("Play");
     w.tell([Event::Progress(0.62)]);
     shoot(&mut w, "downloading");
@@ -1411,7 +1554,11 @@ fn pictures_of_every_state() {
     }
     w.press(Key::Escape);
     w.harness.state_mut().prefs.official_old_school = false;
-    let grip = w.harness.get_by_label("Move Main, 1 of 3").rect().center();
+    let grip = w
+        .harness
+        .get_by_label("Move Main#1234, 1 of 3")
+        .rect()
+        .center();
     w.harness.drag_at(grip);
     w.harness.run_steps(2);
     w.harness.hover_at(grip + vec2(0.0, 240.0));

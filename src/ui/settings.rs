@@ -9,6 +9,7 @@ use eframe::egui::{
 };
 
 use super::app::{Dialog, Draft, LodestoneApp, Pick, Picture, Task};
+use super::play_panel::choice_field;
 use super::{theme, widgets};
 use crate::clients::{Client, wrapper};
 use crate::controller::Command;
@@ -19,6 +20,7 @@ use crate::preferences::{Background, NEWS_COUNTS};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Page {
     General,
+    StartAndClose,
     Background,
     OldSchool,
     RuneScape,
@@ -26,8 +28,9 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, &str); 6] = [
+const PAGES: [(Page, &str); 7] = [
     (Page::General, "General"),
+    (Page::StartAndClose, "Startup and closing"),
     (Page::Background, "Background"),
     (Page::OldSchool, "Old School"),
     (Page::RuneScape, "RuneScape"),
@@ -154,6 +157,7 @@ impl LodestoneApp {
                 ui.add_space(8.0);
                 match page {
                     Page::General => self.general(ui),
+                    Page::StartAndClose => self.start_and_close(ui),
                     Page::Background => self.backgrounds(ui),
                     Page::OldSchool => self.old_school(ui),
                     Page::RuneScape => self.runescape(ui),
@@ -171,17 +175,47 @@ impl LodestoneApp {
         }
         if !close {
             self.dialog = Some(Dialog::Settings(page));
-        } else if self.drafts.values().any(|d| d.error.is_some()) {
+            return;
+        }
+        self.starts_by_itself = None;
+        if self.drafts.values().any(|d| d.error.is_some()) {
             self.error("A launch command isn’t saved: it has a mistake. Open Settings to fix it.");
+        }
+    }
+
+    fn start_and_close(&mut self, ui: &mut Ui) {
+        let by_itself = self.starts_by_itself();
+        let text = "Start Lodestone when you sign in to your computer";
+        if widgets::checkbox(ui, by_itself, text).clicked() {
+            self.set_starts_by_itself(!by_itself);
+        }
+        let minimise = "Minimise Lodestone when a game starts (not in the simple view)";
+        if widgets::checkbox(ui, self.prefs.minimise_on_launch, minimise).clicked() {
+            self.prefs.minimise_on_launch ^= true;
+            self.save_preferences();
+        }
+        if !platform::HAS_TRAY {
+            return;
+        }
+        ui.add_space(14.0);
+        let label = "When you close Lodestone";
+        ui.label(label);
+        ui.add_space(6.0);
+        let all = ["Quit", "Keep it in the system tray"];
+        let now = self.prefs.close_to_tray.into();
+        if let Some(chosen) = choice_field(ui, label, &all, now) {
+            self.prefs.close_to_tray = chosen == 1;
+            self.save_preferences();
+        }
+        if self.prefs.close_to_tray {
+            ui.add_space(8.0);
+            let text = "Click the icon next to the clock to open Lodestone again, or right-click it to quit.";
+            ui.label(RichText::new(text).size(14.0).color(theme::WEAK_TEXT));
         }
     }
 
     fn general(&mut self, ui: &mut Ui) {
         let before = self.prefs.clone();
-        let minimise = "Minimise Lodestone when a game starts (not in the simple view)";
-        if widgets::checkbox(ui, before.minimise_on_launch, minimise).clicked() {
-            self.prefs.minimise_on_launch ^= true;
-        }
         let notices = "Show maintenance notices";
         if widgets::checkbox(ui, before.show_notices, notices).clicked() {
             self.prefs.show_notices ^= true;
@@ -229,6 +263,11 @@ impl LodestoneApp {
         let (name, detail) = match wall {
             Background::Castle => ("Castle wall", String::new()),
             Background::Ruin => ("Torchlit ruin", String::new()),
+            Background::GreenRuin => ("Green ruin", String::new()),
+            Background::TealRuin => ("Teal ruin", String::new()),
+            Background::BlueRuin => ("Blue ruin", String::new()),
+            Background::PurpleRuin => ("Purple ruin", String::new()),
+            Background::PinkRuin => ("Pink ruin", String::new()),
             Background::Official => ("Official wall", "From Jagex’s website".into()),
             Background::OfficialTorches => ("Official torches", "From Jagex’s website".into()),
             Background::Own if is_chosen => ("Your own image", "Click to change".into()),

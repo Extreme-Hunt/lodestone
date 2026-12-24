@@ -186,6 +186,11 @@ impl Sources {
         match wall {
             Background::Castle => pictures::read(CASTLE, width),
             Background::Ruin => pictures::read(RUIN, width),
+            Background::GreenRuin => ruin_in(100, width),
+            Background::TealRuin => ruin_in(150, width),
+            Background::BlueRuin => ruin_in(200, width),
+            Background::PurpleRuin => ruin_in(250, width),
+            Background::PinkRuin => ruin_in(300, width),
             Background::Own => read_file(&kept("own.jpg"), width),
             Background::Official if width == PREVIEW_WIDTH => {
                 read_file(&kept("official.jpg"), width).or_else(|| {
@@ -232,6 +237,13 @@ fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         platform::create_private_dir(dir)?;
     }
     files::replace(path, bytes)
+}
+
+/// The ruin with its colours turned by some degrees.
+fn ruin_in(degrees: i32, width: u32) -> Option<RgbImage> {
+    let mut ruin = pictures::read(RUIN, width)?;
+    image::imageops::colorops::huerotate_in_place(&mut ruin, degrees);
+    Some(ruin)
 }
 
 #[cfg(test)]
@@ -315,8 +327,15 @@ mod tests {
     fn built_in_walls_need_no_internet() {
         let dir = tempfile::tempdir().unwrap();
         let (sources, asked) = sources(dir.path(), b"");
-        for wall in [Background::Castle, Background::Ruin] {
-            assert_eq!(size(sources.get(&Want::Preview(wall))), Some((400, 250)));
+        let has_file = |wall: &Background| wall.is_official() || *wall == Background::Own;
+        let mut seen: Vec<RgbImage> = Vec::new();
+        for wall in Background::ALL.into_iter().filter(|wall| !has_file(wall)) {
+            let Some(Got::Picture(picture)) = sources.get(&Want::Preview(wall)) else {
+                panic!("{wall:?}");
+            };
+            assert_eq!(picture.dimensions(), (400, 250));
+            assert!(!seen.contains(&picture), "{wall:?} looks like another");
+            seen.push(picture);
         }
         for wall in [
             Background::Official,

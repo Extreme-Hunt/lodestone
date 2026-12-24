@@ -15,6 +15,7 @@ use eframe::egui::{
 use image::RgbImage;
 use url::Url;
 
+use super::status::Light;
 use super::{theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
@@ -28,6 +29,8 @@ use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
 use crate::platform;
 use crate::preferences::{Background, Chosen, Preferences};
 use crate::settings::AccountEntry;
+use crate::startup::Startup;
+use crate::tray::{Asked, Tray};
 
 /// How long a message stays once somebody can see it.
 const MESSAGE_SECONDS: f64 = 7.0;
@@ -35,7 +38,7 @@ const OPENING: Duration = Duration::from_secs(10);
 const NOTICE_SECONDS: f64 = 5.0 * 60.0;
 const SERVERS_SECONDS: f64 = 2.0 * 60.0;
 /// Around announced work: a restart can take only a minute.
-const SERVERS_SOON_SECONDS: f64 = 30.0;
+const SOON_SECONDS: f64 = 30.0;
 /// The feeds ask not to be read more often.
 const NEWS_SECONDS: f64 = 30.0 * 60.0;
 /// Below this the news gets two columns and the play panel is narrower.
@@ -55,6 +58,8 @@ pub struct Parts {
     pub loader: Loader,
     pub preferences: PathBuf,
     pub open_address: OpenAddress,
+    pub startup: Box<dyn Startup>,
+    pub tray: Option<Box<dyn Tray>>,
 }
 
 /// What the worker is doing for us.
@@ -155,6 +160,14 @@ pub struct LodestoneApp {
     pub(super) loader: Loader,
     preferences_path: PathBuf,
     open_address: OpenAddress,
+    startup: Box<dyn Startup>,
+    tray: Option<Box<dyn Tray>>,
+    /// The window is closed and Lodestone is in the tray.
+    in_tray: bool,
+    /// The next close is for real.
+    quitting: bool,
+    /// Looked up again each time the settings open.
+    pub(super) starts_by_itself: Option<bool>,
     pub(super) prefs: Preferences,
 
     pub(super) accounts: Vec<AccountEntry>,
@@ -218,6 +231,11 @@ impl LodestoneApp {
             loader: parts.loader,
             preferences_path: parts.preferences,
             open_address: parts.open_address,
+            startup: parts.startup,
+            tray: parts.tray,
+            in_tray: false,
+            quitting: false,
+            starts_by_itself: None,
             accounts: vec![],
             runelite_app: None,
             runelite_found: None,
@@ -314,6 +332,33 @@ impl LodestoneApp {
             is_error: true,
             until: None,
         });
+    }
+
+    /// The user closes the window: into the tray, if that is what they chose.
+    fn close(&mut self, ctx: &egui::Context) {
+        let Some(tray) = &mut self.tray else { return };
+        if self.quitting || !self.prefs.close_to_tray {
+            return;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        if tray.show() {
+            self.in_tray = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        } else {
+            // Without an icon it could not be opened again.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+    }
+
+    fn open_again(&mut self, ctx: &egui::Context) {
+        self.in_tray = false;
+        if let Some(tray) = &mut self.tray {
+            tray.hide();
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
     }
 
     fn take_events(&mut self, ctx: &egui::Context) {
@@ -563,10 +608,19 @@ impl LodestoneApp {
         let due = |asked: f64, every: f64| now - asked >= every;
         match self.news.get_mut(&game) {
             None if with_news => self.load_news(ctx, game),
-            Some(news) if with_news && due(news.asked_at, NEWS_SECONDS) => {
-                news.asked_at = now;
-                self.loader.ask(Want::News(game));
-                self.forget_failed_pictures();
+            Some(news) if with_news => {
+                // Right after signing in to the computer there is often no
+                // internet yet.
+                let failed = matches!(news.feed, Feed::Failed);
+                let every = if failed { SOON_SECONDS } else { NEWS_SECONDS };
+                if due(news.asked_at, every) {
+                    news.asked_at = now;
+                    self.loader.ask(Want::News(game));
+                    self.forget_failed_pictures();
+                }
+                if failed {
+                    ctx.request_repaint_after(Duration::from_secs_f64(SOON_SECONDS));
+                }
             }
             _ => {}
         }
@@ -575,8 +629,9 @@ impl LodestoneApp {
             if !on_screen {
                 continue;
             }
-            let every = if self.expects_restart(game) {
-                SERVERS_SOON_SECONDS
+            let is_unknown = self.light(game) == Light::Unknown;
+            let every = if is_unknown || self.expects_restart(game) {
+                SOON_SECONDS
             } else {
                 SERVERS_SECONDS
             };
@@ -773,6 +828,20 @@ impl LodestoneApp {
         if self.commands.send(command).is_err() {
             self.stop_without_worker();
         }
+    }
+
+    pub(super) fn starts_by_itself(&mut self) -> bool {
+        let startup = &self.startup;
+        *self.starts_by_itself.get_or_insert_with(|| startup.is_on())
+    }
+
+    pub(super) fn set_starts_by_itself(&mut self, on: bool) {
+        if let Err(e) = self.startup.set(on) {
+            self.error(format!(
+                "Couldn’t change whether Lodestone starts by itself: {e}"
+            ));
+        }
+        self.starts_by_itself = None;
     }
 
     pub(super) fn launch_command(&self, client: Client) -> &str {
@@ -1037,6 +1106,26 @@ impl LodestoneApp {
 }
 
 impl eframe::App for LodestoneApp {
+    /// Also runs while the window is hidden, when nothing is drawn.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.in_tray {
+            // Games that wait for their turn still start.
+            self.take_events(ctx);
+        }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.close(ctx);
+        }
+        while let Some(asked) = self.tray.as_mut().and_then(|tray| tray.asked()) {
+            match asked {
+                Asked::Open => self.open_again(ctx),
+                Asked::Quit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.fill_small_screen(ui.ctx());
         self.draw(ui);

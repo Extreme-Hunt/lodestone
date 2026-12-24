@@ -170,7 +170,7 @@ jobs:
           | Fedora, Arch and other Linux, x86-64 | \`${files[2]}\` |
           | Mac with Apple Silicon, macOS 15 or newer | \`${files[3]}\` |
 
-          [How to install it](https://github.com/$GH_REPO#install). Windows and macOS warn the first time, because the files aren't signed by a company that they know. The Linux and Mac versions pass their automatic tests, but nobody has tried them with a real account yet: please [report](https://github.com/$GH_REPO/issues) how it goes.
+          [How to install it](https://github.com/$GH_REPO#install). Windows and macOS warn the first time, because the files aren't signed by a company that they know. The Linux version passes its automatic tests, but nobody has tried it with a real account yet: please [report](https://github.com/$GH_REPO/issues) how it goes.
 
           To check a file, compare its SHA-256:
 

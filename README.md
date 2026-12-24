@@ -33,8 +33,8 @@ nowhere else:
 To make sure that a file is the real one, compare its SHA-256 with the one on the release page. To update, install
 a newer version the same way.
 
-**The Linux and Mac versions** pass their automatic tests, but nobody has tried them with a real account yet. Please
-report [how it goes](https://github.com/Extreme-Hunt/lodestone/issues).
+**On Linux** Lodestone passes its automatic tests, but nobody has tried it with a real account yet. Please
+[report](https://github.com/Extreme-Hunt/lodestone/issues) how it goes. It has been used on Windows and on a Mac.
 
 ### Windows
 

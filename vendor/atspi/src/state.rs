@@ -358,7 +358,7 @@ impl StateSet {
 	///
 	/// ## Example
 	/// ```rust
-	/// # use atspi_common::{State, StateSet};
+	/// # use atspi::{State, StateSet};
 	/// let states = State::Focusable | State::Sensitive | State::Active;
 	/// let set = StateSet::new(states);
 	///

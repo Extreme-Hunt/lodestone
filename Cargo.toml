@@ -83,3 +83,11 @@ tempfile = "3.27.0"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# AccessKit still uses crates that nobody maintains any more; see
+# vendor/README.md. To be removed once AccessKit is on zbus 6 itself.
+[workspace]
+members = ["vendor/*"]
+
+[patch.crates-io]
+accesskit_unix = { path = "vendor/accesskit_unix" }

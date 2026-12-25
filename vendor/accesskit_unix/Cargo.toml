@@ -1,0 +1,28 @@
+[package]
+name = "accesskit_unix"
+version = "0.24.2"
+authors = ["The AccessKit contributors"]
+license = "MIT OR Apache-2.0"
+description = "AccessKit UI accessibility infrastructure: Linux adapter"
+keywords = ["gui", "ui", "accessibility"]
+repository = "https://github.com/AccessKit/accesskit"
+readme = "README.md"
+edition = "2024"
+
+[features]
+# accesskit_winit asks for them; zbus chooses what its connections run on.
+async-io = []
+tokio = []
+
+[dependencies]
+accesskit = "0.25.2"
+accesskit_atspi_common = { version = "0.21.2", path = "../accesskit_atspi_common" }
+async-channel = "2.1.1"
+atspi = { version = "0.29", path = "../atspi" }
+futures-util = "0.3.27"
+serde = "1.0"
+zbus = { version = "6.8", default-features = false, features = ["default-rt", "proxy", "service"] }
+
+# Kept as upstream wrote it, to compare it easily.
+[lints.clippy]
+all = "allow"

@@ -1508,7 +1508,7 @@ fn pictures_of_the_update_notice() {
         *web.notice.lock().unwrap() = notice.into();
         *web.written.lock().unwrap() = Some("Wed, 23 Dec 2099 10:00:58 GMT".into());
         let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
-        let mut shoot = |w: &mut Window, view: &str| {
+        let shoot = |w: &mut Window, view: &str| {
             w.settle();
             let picture = w.harness.render().unwrap();
             let file = folder.join(format!("update-{name}-{view}.png"));

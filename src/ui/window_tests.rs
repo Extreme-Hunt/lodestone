@@ -1122,6 +1122,43 @@ fn starting_by_itself_follows_the_systems_list() {
 }
 
 #[test]
+fn a_message_goes_away_also_behind_a_game_but_an_error_stays() {
+    let mut w = Window::new().with_accounts();
+    let input = w.harness.input_mut();
+    let window = input.viewports.entry(ViewportId::ROOT).or_default();
+    window.focused = Some(false);
+    let later = |w: &mut Window, seconds: f64| {
+        let time = w.harness.ctx.input(|i| i.time);
+        w.harness.input_mut().time = Some(time + seconds);
+        w.harness.run_steps(2);
+    };
+    w.tell([Event::Info("Launched Stonecutter".into())]);
+    later(&mut w, 5.0);
+    assert!(w.sees("Launched Stonecutter"));
+    later(&mut w, 3.0);
+    assert!(!w.sees("Launched Stonecutter"));
+    w.tell([Event::Error("It failed".into())]);
+    later(&mut w, 60.0);
+    assert!(w.sees("It failed"));
+}
+
+#[test]
+fn a_waiting_game_starts_while_the_window_is_hidden() {
+    let mut w = simple(FakeWeb::default());
+    w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
+    w.click("Play RuneLite as Stonecutter");
+    w.click("Play RuneLite as Lone Pine");
+    assert!(w.commands.try_recv().is_ok());
+    assert!(w.commands.try_recv().is_err(), "one at a time");
+    w.events.send(Event::Idle).unwrap();
+    // All that eframe runs then.
+    let ctx = w.harness.ctx.clone();
+    let mut frame = eframe::Frame::_new_kittest();
+    eframe::App::logic(w.harness.state_mut(), &ctx, &mut frame);
+    assert!(w.commands.try_recv().is_ok());
+}
+
+#[test]
 fn closing_goes_to_the_tray_only_when_chosen() {
     let mut w = Window::new().with_accounts();
     // What the window asks of the system after an event in one frame.

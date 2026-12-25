@@ -162,8 +162,6 @@ pub struct LodestoneApp {
     open_address: OpenAddress,
     startup: Box<dyn Startup>,
     tray: Option<Box<dyn Tray>>,
-    /// The window is closed and Lodestone is in the tray.
-    in_tray: bool,
     /// The next close is for real.
     quitting: bool,
     /// Looked up again each time the settings open.
@@ -233,7 +231,6 @@ impl LodestoneApp {
             open_address: parts.open_address,
             startup: parts.startup,
             tray: parts.tray,
-            in_tray: false,
             quitting: false,
             starts_by_itself: None,
             accounts: vec![],
@@ -342,7 +339,6 @@ impl LodestoneApp {
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         if tray.show() {
-            self.in_tray = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         } else {
             // Without an icon it could not be opened again.
@@ -351,7 +347,6 @@ impl LodestoneApp {
     }
 
     fn open_again(&mut self, ctx: &egui::Context) {
-        self.in_tray = false;
         if let Some(tray) = &mut self.tray {
             tray.hide();
         }
@@ -399,7 +394,13 @@ impl LodestoneApp {
             // With several starts in a row, what went wrong with one stays
             // readable while the next one succeeds. A click clears it.
             Event::Info(_) if self.message.as_ref().is_some_and(|m| m.is_error) => {}
-            Event::Info(text) => self.say(text),
+            Event::Info(text) => {
+                self.say(text);
+                // From now, also when a game covers or minimises the window.
+                if let Some(message) = &mut self.message {
+                    Self::message_seconds(ctx, message);
+                }
+            }
             Event::Error(text) => match &mut self.message {
                 Some(earlier) if earlier.is_error => {
                     if !earlier.text.contains(&text) {
@@ -1036,7 +1037,6 @@ impl LodestoneApp {
     /// Everything except what needs the real window behind it.
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        self.take_events(&ctx);
         self.take_answers(&ctx);
         self.take_choice();
         self.take_failures();
@@ -1095,12 +1095,7 @@ impl LodestoneApp {
     }
 
     pub(super) fn message_seconds(ctx: &egui::Context, message: &mut Message) -> f64 {
-        let (now, looked_at) = ctx.input(|i| (i.time, i.viewport().focused != Some(false)));
-        // Nobody reads a message in a minimised window.
-        if !looked_at {
-            message.until = None;
-            return MESSAGE_SECONDS;
-        }
+        let now = ctx.input(|i| i.time);
         *message.until.get_or_insert(now + MESSAGE_SECONDS) - now
     }
 }
@@ -1108,10 +1103,8 @@ impl LodestoneApp {
 impl eframe::App for LodestoneApp {
     /// Also runs while the window is hidden, when nothing is drawn.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if self.in_tray {
-            // Games that wait for their turn still start.
-            self.take_events(ctx);
-        }
+        // Here, so that games that wait for their turn also start then.
+        self.take_events(ctx);
         if ctx.input(|i| i.viewport().close_requested()) {
             self.close(ctx);
         }

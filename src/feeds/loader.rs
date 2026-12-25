@@ -119,7 +119,11 @@ impl Loader {
     pub fn ask(&self, want: Want) {
         let mut waiting = self.waiting.borrow_mut();
         // The file behind the user's own picture may have changed.
-        if waiting.contains(&want) && !matches!(want, Want::NewWall(_)) {
+        let own = matches!(
+            want,
+            Want::NewWall(_) | Want::Wall(Background::Own) | Want::Preview(Background::Own)
+        );
+        if waiting.contains(&want) && !own {
             return;
         }
         waiting.push(want.clone());

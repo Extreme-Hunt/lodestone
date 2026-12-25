@@ -231,6 +231,8 @@ impl Window {
             assert!(Instant::now() < end, "still loading");
             std::thread::sleep(Duration::from_millis(5));
         }
+        // A message is only visible in the frame after it was made.
+        self.harness.run_steps(3);
     }
 
     fn tell(&mut self, events: impl IntoIterator<Item = Event>) {

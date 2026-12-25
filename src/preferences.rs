@@ -71,6 +71,9 @@ pub struct Preferences {
     pub show_notices: bool,
     /// The notice that the user closed. It stays closed until it changes.
     pub closed_notices: BTreeMap<Game, String>,
+    pub check_for_updates: bool,
+    /// The newer Lodestone that the user doesn't want to hear about again.
+    pub closed_update: Option<String>,
     pub news_count: usize,
     pub background: Background,
     /// The name of the picture behind `Background::Own`.
@@ -94,6 +97,8 @@ impl Default for Preferences {
             close_to_tray: false,
             show_notices: true,
             closed_notices: BTreeMap::new(),
+            check_for_updates: true,
+            closed_update: None,
             news_count: 6,
             background: Background::default(),
             own_picture: None,

@@ -1,5 +1,5 @@
 //! The bar at the top: tabs, accounts and settings. Below it, what Jagex says
-//! about maintenance.
+//! about maintenance, and whether there is a newer Lodestone.
 
 use eframe::egui::accesskit::{Live, Role};
 use eframe::egui::epaint::StrokeKind;
@@ -12,7 +12,7 @@ use super::app::{Dialog, LodestoneApp, Task};
 use super::order::Order;
 use super::{settings, theme, widgets};
 use crate::controller::Command;
-use crate::feeds::Game;
+use crate::feeds::{Game, update};
 
 pub const HEIGHT: f32 = 79.0;
 /// The copper line at the bottom.
@@ -280,6 +280,53 @@ impl LodestoneApp {
             self.save_preferences();
         }
         height
+    }
+
+    /// Calmer than maintenance: nothing has to happen now. Returns its height.
+    pub(super) fn update_bar(&mut self, ui: &mut egui::Ui, below: Rect, is_first: bool) -> f32 {
+        let Some(version) = self.update() else {
+            return 0.0;
+        };
+        // Room for the ornament above.
+        let above = if is_first { 13.0 } else { 6.0 };
+        let bar = below.with_max_y(below.top() + above + widgets::ROW + 8.0);
+        ui.painter().rect_filled(bar, 0.0, theme::CARD);
+        let edge = bar.with_min_y(bar.bottom() - 2.0);
+        ui.painter().rect_filled(edge, 0.0, theme::FRAME);
+        let middle = bar.top() + above + widgets::ROW / 2.0;
+        let row = Rect::from_center_size(
+            pos2(bar.center().x, middle),
+            vec2(bar.width() - 56.0, widgets::ROW),
+        );
+
+        let text = format!("Lodestone {version} is available");
+        let words = row.with_max_x(row.right() - 170.0);
+        let label = ui.interact(words, ui.scope_id().with("update"), egui::Sense::hover());
+        label.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, &text));
+        widgets::announce(&label, Live::Polite);
+        let font = theme::semibold(16.0);
+        widgets::line_in(ui, words, egui::Align::Min, &text, font, theme::TEXT);
+
+        let mut buttons = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("update buttons")
+                .max_rect(row.with_max_x(row.right() - 40.0))
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        // An outline: Play stays the main one.
+        if widgets::quiet_button(&mut buttons, "Download", "Download the new Lodestone").clicked() {
+            self.browse(ui.ctx(), update::PAGE);
+        }
+        let center = pos2(below.right() - 36.0, middle);
+        let target = Rect::from_center_size(center, egui::Vec2::splat(widgets::ROW));
+        let shut = widgets::area(ui, target, "close update", "Close update notice");
+        widgets::cross(ui.painter(), center, link_color(&shut));
+        widgets::focus_ring(ui, &shut);
+        if shut.clicked() {
+            self.prefs.closed_update = Some(version.to_string());
+            self.save_preferences();
+        }
+        bar.height()
     }
 }
 

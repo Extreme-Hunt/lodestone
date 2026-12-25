@@ -25,6 +25,7 @@ use crate::feeds::loader::{Got, Loader, Want};
 use crate::feeds::news::Post;
 use crate::feeds::notice::{Notice, Restart};
 use crate::feeds::servers::Servers;
+use crate::feeds::update::Version;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
 use crate::platform;
 use crate::preferences::{Background, Chosen, Preferences};
@@ -38,6 +39,7 @@ const OPENING: Duration = Duration::from_secs(10);
 const NOTICE_SECONDS: f64 = 5.0 * 60.0;
 const SERVERS_SECONDS: f64 = 2.0 * 60.0;
 /// Around announced work: a restart can take only a minute.
+const UPDATE_SECONDS: f64 = 24.0 * 60.0 * 60.0;
 const SOON_SECONDS: f64 = 30.0;
 /// The feeds ask not to be read more often.
 const NEWS_SECONDS: f64 = 30.0 * 60.0;
@@ -164,6 +166,9 @@ pub struct LodestoneApp {
     tray: Option<Box<dyn Tray>>,
     /// The next close is for real.
     quitting: bool,
+    /// The newest Lodestone, also when it is this one.
+    newest: Option<Version>,
+    newest_asked_at: Option<f64>,
     /// Looked up again each time the settings open.
     pub(super) starts_by_itself: Option<bool>,
     pub(super) prefs: Preferences,
@@ -232,6 +237,8 @@ impl LodestoneApp {
             startup: parts.startup,
             tray: parts.tray,
             quitting: false,
+            newest: None,
+            newest_asked_at: None,
             starts_by_itself: None,
             accounts: vec![],
             runelite_app: None,
@@ -479,6 +486,11 @@ impl LodestoneApp {
                         restart.saw(notice, servers, SystemTime::now());
                     }
                 }
+                Want::Update => {
+                    if let Some(Got::Update(version)) = got {
+                        self.newest = Some(version);
+                    }
+                }
                 Want::Picture(url) => {
                     let ready = picture(got, "news");
                     self.pictures.insert(url, ready);
@@ -655,6 +667,21 @@ impl LodestoneApp {
             self.notices.clear();
             self.notices_asked_at = None;
         }
+        if self.prefs.check_for_updates {
+            // Without an answer, such as before there is internet, it asks again.
+            let every = match self.newest {
+                Some(_) => UPDATE_SECONDS,
+                None => NOTICE_SECONDS,
+            };
+            if self.newest_asked_at.is_none_or(|t| due(t, every)) {
+                self.newest_asked_at = Some(now);
+                self.loader.ask(Want::Update);
+            }
+            ctx.request_repaint_after(Duration::from_secs_f64(every));
+        } else {
+            self.newest = None;
+            self.newest_asked_at = None;
+        }
     }
 
     pub(super) fn load_news(&mut self, ctx: &egui::Context, game: Game) {
@@ -669,6 +696,13 @@ impl LodestoneApp {
     fn forget_failed_pictures(&mut self) {
         self.pictures
             .retain(|_, picture| !matches!(picture, Picture::Failed));
+    }
+
+    /// A newer Lodestone that the user hasn't closed the notice of.
+    pub(super) fn update(&self) -> Option<Version> {
+        let is_closed = |v: &Version| self.prefs.closed_update == Some(v.to_string());
+        self.newest
+            .filter(|v| self.prefs.check_for_updates && *v > Version::this() && !is_closed(v))
     }
 
     /// Whether the work in this notice of the game was seen to be over.
@@ -1049,6 +1083,8 @@ impl LodestoneApp {
         self.top_bar(ui, bar);
         let mut body = window.with_min_y(bar.bottom());
         body.min.y += self.notice_bar(ui, body);
+        let is_first = body.top() == bar.bottom();
+        body.min.y += self.update_bar(ui, body, is_first);
         let side = if wide { 310.0 } else { 270.0 };
         let (left, right) = body.split_left_right_at_x(body.right() - side);
         ui.painter().rect_filled(body, 0.0, theme::NO_WALL);

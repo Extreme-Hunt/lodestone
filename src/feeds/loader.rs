@@ -13,6 +13,7 @@ use url::Url;
 use super::news::{self, Post};
 use super::notice::{self, Notice};
 use super::servers::{self, Servers};
+use super::update::{self, Version};
 use super::{Game, pictures};
 use crate::clients::download::{Web, sha256_hex};
 use crate::preferences::Background;
@@ -39,6 +40,8 @@ pub enum Want {
     News(Game),
     Notice(Game),
     Servers(Game),
+    /// The newest Lodestone.
+    Update,
     /// A picture in the news.
     Picture(Url),
     Wall(Background),
@@ -52,6 +55,7 @@ pub enum Got {
     News(Vec<Post>),
     Notice(Notice),
     Servers(Servers),
+    Update(Version),
     Picture(RgbImage),
 }
 
@@ -111,7 +115,11 @@ impl Loader {
         let is_local = match &want {
             Want::Wall(wall) | Want::Preview(wall) => !wall.is_official(),
             Want::NewWall(_) => true,
-            Want::News(_) | Want::Notice(_) | Want::Servers(_) | Want::Picture(_) => false,
+            Want::News(_)
+            | Want::Notice(_)
+            | Want::Servers(_)
+            | Want::Update
+            | Want::Picture(_) => false,
         };
         let to = if is_local { &self.local } else { &self.wants };
         let _ = to.send(want);
@@ -152,6 +160,10 @@ impl Sources {
                 let (list, total) = (list.as_deref(), total.flatten());
                 let servers = servers::check(*game, list, total.as_deref(), &self.answers);
                 Some(Got::Servers(servers))
+            }
+            Want::Update => {
+                let release = self.download(update::LATEST, update::MAX_BYTES)?;
+                update::parse(&release).map(Got::Update)
             }
             Want::Picture(url) => self.news_picture(url).map(Got::Picture),
             Want::Wall(wall) => self.wall(*wall, WALL_WIDTH).map(Got::Picture),

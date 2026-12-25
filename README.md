@@ -31,7 +31,7 @@ nowhere else:
 | Mac with Apple Silicon, macOS 15 or newer | `lodestone-<version>-macos-arm64.dmg` |
 
 To make sure that a file is the real one, compare its SHA-256 with the one on the release page. To update, install
-a newer version the same way.
+a newer version the same way. Lodestone tells you when there is one, but doesn't install it by itself.
 
 **On Linux** Lodestone passes its automatic tests, but nobody has tried it with a real account yet. Please
 [report](https://github.com/Extreme-Hunt/lodestone/issues) how it goes. It has been used on Windows and on a Mac.
@@ -127,6 +127,7 @@ Lodestone sends no usage data. It talks only to:
 |---|---|
 | Jagex | Signing in, RuneScape, news with its pictures, maintenance notices, whether the game servers answer, the official torches background |
 | GitHub, Adoptium | RuneLite and Java, on Windows and Linux |
+| GitHub | Whether there is a newer Lodestone, at the start and once a day. You can switch that off in Settings, General |
 | Cloudflare | The "are you human" check on Jagex's sign-in page |
 | Steam | News of Dragonwilds with its pictures, when you open that tab |
 | framerusercontent.com, which hosts Jagex's website | The official wall, when you open the Background settings or use it |

@@ -220,6 +220,12 @@ impl LodestoneApp {
         if widgets::checkbox(ui, before.show_notices, notices).clicked() {
             self.prefs.show_notices ^= true;
         }
+        let updates = "Tell me when there is a new version of Lodestone";
+        if widgets::checkbox(ui, before.check_for_updates, updates).clicked() {
+            self.prefs.check_for_updates ^= true;
+            // Whoever switches it on wants to see it.
+            self.prefs.closed_update = None;
+        }
         ui.add_space(8.0);
         let detail = "Scroll the news to see them all";
         entry(ui, "Recent updates to show", detail, |ui| {

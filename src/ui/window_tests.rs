@@ -20,8 +20,8 @@ use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
 use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Loader, Sources};
-use crate::feeds::servers;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
+use crate::feeds::{servers, update};
 use crate::preferences::{Background, Preferences};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
@@ -36,6 +36,8 @@ struct FakeWeb {
     written: Arc<Mutex<Option<String>>>,
     /// The game servers whose names start like this don't answer.
     silent: Arc<Mutex<Vec<&'static str>>>,
+    /// The newest Lodestone, such as "v1.2.3".
+    newest: Arc<Mutex<Option<String>>>,
 }
 
 impl Web for FakeWeb {
@@ -61,6 +63,11 @@ impl Web for FakeWeb {
         }
         if url.as_str() == servers::TOTAL {
             return Ok(answer(TOTAL.into()));
+        }
+        if url.as_str() == update::LATEST
+            && let Some(tag) = self.newest.lock().unwrap().as_ref()
+        {
+            return Ok(answer(format!(r#"{{"tag_name":"{tag}"}}"#)));
         }
         if url.path().contains("news") {
             let item = |n: usize| {
@@ -1040,6 +1047,42 @@ fn a_closed_notice_stays_closed_until_jagex_writes_another() {
 }
 
 #[test]
+fn a_newer_lodestone_is_told_once_and_only_when_wanted() {
+    let web = FakeWeb::default();
+    let newest = |tag: &str| *web.newest.lock().unwrap() = Some(tag.into());
+    let open = |prefs: &Preferences| {
+        let mut w = Window::remembering(web.clone(), web.clone(), SIZE, prefs).with_accounts();
+        w.settle();
+        w
+    };
+    newest(concat!("v", env!("CARGO_PKG_VERSION")));
+    assert!(!open(&Preferences::default()).sees("is available"));
+    newest("v0.0.1");
+    assert!(!open(&Preferences::default()).sees("is available"));
+
+    newest("v99.0.0");
+    let mut w = open(&Preferences::default());
+    assert!(w.sees("Lodestone 99.0.0 is available"));
+    w.click("Download the new Lodestone");
+    assert_eq!(w.opened(1), [update::PAGE]);
+    w.click("Close update notice");
+    assert!(!w.sees("is available"));
+    let prefs = w.preferences();
+    assert!(!open(&prefs).sees("is available"), "stays closed");
+    newest("v99.0.1");
+    let mut w = open(&prefs);
+    assert!(w.sees("Lodestone 99.0.1 is available"));
+
+    let setting = "Tell me when there is a new version of Lodestone";
+    w.click("Settings");
+    w.click(setting);
+    assert!(!w.sees("is available"));
+    let prefs = w.preferences();
+    assert!(!prefs.check_for_updates);
+    assert!(!open(&prefs).sees("is available"));
+}
+
+#[test]
 fn a_notice_that_is_over_is_not_shown() {
     let web = FakeWeb::default();
     *web.notice.lock().unwrap() =
@@ -1446,6 +1489,38 @@ fn pictures_of_every_light() {
             let file = folder.join(format!("light-{name}-{view}.png"));
             picture.save(file).unwrap();
         }
+    }
+}
+
+/// `cargo test pictures_of_the_update_notice -- --ignored` with
+/// LODESTONE_PICTURES set to a folder.
+#[test]
+#[ignore = "writes pictures to look at"]
+fn pictures_of_the_update_notice() {
+    let Ok(folder) = std::env::var("LODESTONE_PICTURES") else {
+        return;
+    };
+    let folder = PathBuf::from(folder);
+    let announced = r#"{"psaEnabled":true,"psaMessage":"Reboot today at 11:30 UTC."}"#;
+    for (name, notice) in [("alone", ""), ("with-maintenance", announced)] {
+        let web = FakeWeb::default();
+        *web.newest.lock().unwrap() = Some("v99.0.0".into());
+        *web.notice.lock().unwrap() = notice.into();
+        *web.written.lock().unwrap() = Some("Wed, 23 Dec 2099 10:00:58 GMT".into());
+        let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
+        let mut shoot = |w: &mut Window, view: &str| {
+            w.settle();
+            let picture = w.harness.render().unwrap();
+            let file = folder.join(format!("update-{name}-{view}.png"));
+            picture.save(file).unwrap();
+        };
+        shoot(&mut w, "full");
+        w.click("Settings");
+        shoot(&mut w, "settings");
+        w.press(Key::Escape);
+        w.click("Simple view");
+        w.harness.set_size(SIMPLE_SIZE);
+        shoot(&mut w, "simple");
     }
 }
 

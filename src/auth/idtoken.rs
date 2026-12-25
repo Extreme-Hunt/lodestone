@@ -1,5 +1,5 @@
 //! ID-token verification: RS256 signature against Jagex's JWKS plus the
-//! OIDC claim checks from spec §6.2.
+//! OIDC claim checks.
 
 use std::sync::Mutex;
 
@@ -58,10 +58,10 @@ impl HttpJwks {
 
     fn fetch() -> Result<JwkSet, AuthError> {
         // No HTTP status at all (DNS, connect, TLS, timeout): offline.
-        let mut resp = http::agent()
-            .get(JWKS_URL)
-            .call()
-            .map_err(|_| AuthError::Offline)?;
+        let mut resp = http::agent().get(JWKS_URL).call().map_err(|e| {
+            crate::log::note("reading Jagex's signing keys", &e);
+            AuthError::Offline
+        })?;
         let status = resp.status().as_u16();
         // A key set is a few KiB; refuse anything over 1 MiB.
         let body = resp

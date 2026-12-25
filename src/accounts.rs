@@ -8,6 +8,7 @@ use crate::auth::api::{AuthApi, Character};
 use crate::auth::consts::{LAUNCHER_CLIENT_ID, PROFILES_DIR};
 use crate::auth::idtoken::{JwksSource, verify_id_token};
 use crate::auth::login::NewAccount;
+use crate::log;
 use crate::secret::Secret;
 use crate::settings::{AccountEntry, Settings};
 use crate::store::{AccountSecrets, SecretStore, StoreError};
@@ -163,12 +164,12 @@ enum Renewal {
 
 impl Renewal {
     /// Only definitive rejections count; anything else (outages, 5xx, 429,
-    /// JWKS trouble) means "can't tell right now", not "signed out".
+    /// JWKS trouble) means "can't tell right now", not "signed out". So does a
+    /// 403: it also comes from what stands in front of Jagex's servers, which
+    /// may only dislike the user's VPN.
     fn from_error(e: AuthError) -> Self {
         match e {
-            AuthError::Http {
-                status: 401 | 403, ..
-            }
+            AuthError::Http { status: 401, .. }
             | AuthError::InvalidIdToken(_)
             | AuthError::SubjectMismatch
             | AuthError::NonceMismatch
@@ -181,14 +182,14 @@ impl Renewal {
 impl Renewal {
     /// For the calls made with the freshly refreshed credentials
     /// (`create_session` and the follow-up `list_characters`): any client
-    /// error other than 408 and 429 means Jagex refused us, so the account
+    /// error other than 403, 408 and 429 means Jagex refused us, so the account
     /// needs signing in again. A garbled 200 (`MissingField`) is a server
     /// response problem, not a verdict on the account. Everything else is
     /// "can't tell right now".
     fn from_session_error(e: AuthError) -> Self {
         match e {
             AuthError::Http { status, .. }
-                if (400..500).contains(&status) && status != 408 && status != 429 =>
+                if (400..500).contains(&status) && ![403, 408, 429].contains(&status) =>
             {
                 Self::Rejected
             }
@@ -216,15 +217,17 @@ impl Accounts<'_> {
                 got: new.sub,
             });
         }
-        self.store
-            .save(
-                &new.sub,
-                &AccountSecrets {
-                    refresh_token: new.refresh_token,
-                    session_id: new.session_id,
-                },
-            )
-            .map_err(AccountError::Store)?;
+        let secrets = AccountSecrets {
+            refresh_token: new.refresh_token,
+            session_id: new.session_id,
+        };
+        if let Err(e) = self.store.save(&new.sub, &secrets) {
+            // Nobody could sign it out later.
+            if let Some(unsaved) = &secrets.refresh_token {
+                let _ = self.api.revoke(unsaved);
+            }
+            return Err(AccountError::Store(e));
+        }
         match settings.accounts.iter_mut().find(|a| a.sub == new.sub) {
             Some(entry) => {
                 entry.nickname = new.nickname;
@@ -319,10 +322,15 @@ impl Accounts<'_> {
         let Some(refresh) = secrets.refresh_token.clone() else {
             return Ok(Renewal::Rejected);
         };
+        // The answer may be the only login that still works, so first make sure
+        // that it can be kept.
+        self.store.check().map_err(AccountError::Store)?;
         let tokens = match self.api.refresh(&refresh) {
             Ok(t) => t,
             // RFC 6749 §5.2: a dead refresh token is answered with 400 invalid_grant.
             Err(AuthError::Http { status: 400, .. }) => return Ok(Renewal::Rejected),
+            // Not an answer from Jagex's sign-in at all.
+            Err(AuthError::MissingField(_)) => return Ok(Renewal::Offline),
             Err(e) => return Ok(Renewal::from_error(e)),
         };
 
@@ -383,9 +391,10 @@ impl Accounts<'_> {
             Err(e) => return Ok(Renewal::from_session_error(e)),
         };
         secrets.session_id = session_id.clone();
-        self.store
-            .save(sub, &secrets)
-            .map_err(AccountError::Store)?;
+        // The game can start without this: the next start renews again.
+        if let Err(e) = self.store.save(sub, &secrets) {
+            log::note("saving a renewed session", &e);
+        }
         Ok(Renewal::Done {
             session_id,
             characters,
@@ -935,6 +944,99 @@ mod tests {
     }
 
     #[test]
+    fn a_block_or_a_garbled_answer_does_not_sign_out() {
+        for answer in [http(403), AuthError::MissingField("access_token")] {
+            let f = Fixture::new();
+            let mut s = f.stale();
+            f.api.set_refresh_response(Err(answer));
+            let st = f.accounts().ensure_session(&mut s, "u1", NOW).unwrap();
+            assert!(matches!(st, SessionStatus::Offline));
+            assert!(!s.accounts[0].needs_sign_in);
+        }
+    }
+
+    /// Like a disk that got full.
+    struct FullStore<'a> {
+        store: &'a MemoryStore,
+        check_tells: bool,
+    }
+
+    impl SecretStore for FullStore<'_> {
+        fn check(&self) -> Result<(), StoreError> {
+            if self.check_tells {
+                Err(StoreError::Unavailable("full"))
+            } else {
+                Ok(())
+            }
+        }
+        fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
+            self.store.load(sub)
+        }
+        fn save(&self, _: &str, _: &AccountSecrets) -> Result<(), StoreError> {
+            Err(StoreError::Refused(112))
+        }
+        fn delete(&self, sub: &str) -> Result<(), StoreError> {
+            self.store.delete(sub)
+        }
+    }
+
+    #[test]
+    fn a_login_is_not_renewed_when_the_new_one_cannot_be_saved() {
+        let f = Fixture::new();
+        let mut s = f.stale();
+        let store = FullStore {
+            store: &f.store,
+            check_tells: true,
+        };
+        let acc = Accounts {
+            store: &store,
+            ..f.accounts()
+        };
+        f.api
+            .set_refresh_response(Ok(tokens(Some(id_token("u1")), Some("r2"))));
+        let e = acc.ensure_session(&mut s, "u1", NOW).unwrap_err();
+        assert!(matches!(e, AccountError::Store(_)));
+        assert!(!f.api.calls().contains(&"refresh"));
+        assert!(!s.accounts[0].needs_sign_in);
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_saved_still_starts_the_game() {
+        let f = Fixture::new();
+        let mut s = f.stale();
+        let store = FullStore {
+            store: &f.store,
+            check_tells: false,
+        };
+        let acc = Accounts {
+            store: &store,
+            ..f.accounts()
+        };
+        // Without a new refresh token only the session is left to save.
+        f.api
+            .set_refresh_response(Ok(tokens(Some(id_token("u1")), None)));
+        let st = acc.ensure_session(&mut s, "u1", NOW).unwrap();
+        assert!(matches!(st, SessionStatus::Ready { .. }));
+    }
+
+    #[test]
+    fn a_new_login_that_cannot_be_saved_is_given_back() {
+        let f = Fixture::new();
+        let store = FullStore {
+            store: &f.store,
+            check_tells: false,
+        };
+        let acc = Accounts {
+            store: &store,
+            ..f.accounts()
+        };
+        let mut s = Settings::default();
+        assert!(acc.add(&mut s, new_account("u1", "Main"), None).is_err());
+        assert_eq!(f.api.revoked(), ["r1"]);
+        assert!(s.accounts.is_empty());
+    }
+
+    #[test]
     fn refresh_5xx_is_offline_and_changes_nothing() {
         let f = Fixture::new();
         let mut s = f.stale();
@@ -957,7 +1059,7 @@ mod tests {
     }
 
     #[test]
-    fn create_session_4xx_other_than_408_429_needs_sign_in() {
+    fn create_session_other_4xx_needs_sign_in() {
         for status in [400, 404, 422] {
             let mut f = Fixture::new();
             f.api.create_session_status = Some(status);
@@ -971,8 +1073,8 @@ mod tests {
     }
 
     #[test]
-    fn create_session_408_and_429_are_offline() {
-        for status in [408, 429] {
+    fn create_session_403_408_and_429_are_offline() {
+        for status in [403, 408, 429] {
             let mut f = Fixture::new();
             f.api.create_session_status = Some(status);
             let mut s = f.stale();
@@ -986,7 +1088,7 @@ mod tests {
 
     #[test]
     fn list_characters_after_renewal_404_needs_sign_in_but_429_is_offline() {
-        for (status, rejected) in [(404, true), (429, false), (503, false)] {
+        for (status, rejected) in [(404, true), (403, false), (429, false), (503, false)] {
             let mut f = Fixture::new();
             f.api.list_status = Some(status);
             let mut s = f.stale();

@@ -48,7 +48,7 @@ impl fmt::Debug for HelperResponse {
 }
 
 /// The one `Failed` reason the main process shows to the user: the login page
-/// tried to load a host outside `LOGIN_ALLOWED_HOSTS` (spec §6.3). It carries a
+/// tried to load a host outside `LOGIN_ALLOWED_HOSTS`. It carries a
 /// host name only, never a URL; every other `Failed` reason stays hidden.
 const BLOCKED_HOST_PREFIX: &str = "The sign-in page needed ";
 const BLOCKED_HOST_SUFFIX: &str = ", which Lodestone doesn't allow yet";

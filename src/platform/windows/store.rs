@@ -123,6 +123,20 @@ impl DpapiStore {
 }
 
 impl SecretStore for DpapiStore {
+    /// Writes as much as a login takes.
+    fn check(&self) -> Result<(), StoreError> {
+        let probe = self.dir.join("check");
+        let written = fs::create_dir_all(&self.dir)
+            .and_then(|()| crate::files::replace(&probe, &[0; 16 * 1024]));
+        let _ = fs::remove_file(probe);
+        written.map_err(|e| {
+            crate::log::note("checking whether a login can be saved", &e);
+            StoreError::Unavailable(
+                "Lodestone can't save logins right now — check your free disk space and try again",
+            )
+        })
+    }
+
     /// A damaged or foreign file reads as "nothing stored": signing in again
     /// is the only fix, and that is what a missing login asks for.
     fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
@@ -167,6 +181,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = DpapiStore::new(dir.path().join("accounts"));
         (dir, store)
+    }
+
+    #[test]
+    fn check_leaves_nothing_and_tells_when_saving_would_fail() {
+        let (dir, store) = store();
+        store.check().unwrap();
+        assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 0);
+        // A folder can't be made inside a file.
+        fs::write(dir.path().join("file"), "x").unwrap();
+        let store = DpapiStore::new(dir.path().join("file/accounts"));
+        assert!(matches!(store.check(), Err(StoreError::Unavailable(_))));
     }
 
     #[test]

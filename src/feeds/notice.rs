@@ -201,7 +201,12 @@ fn work(message: &str, written: SystemTime) -> Option<Work> {
         }
     }
     let written = written.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let at = UNIX_EPOCH + Duration::from_secs(written - written % DAY + time?);
+    let mut at = written - written % DAY + time?;
+    // Written in the evening about the next morning.
+    if at + lasts + SURELY_OVER.as_secs() <= written && !has("today") {
+        at += DAY;
+    }
+    let at = UNIX_EPOCH + Duration::from_secs(at);
     let done = at + Duration::from_secs(lasts);
     Some(Work { at, done })
 }
@@ -263,7 +268,9 @@ mod tests {
             ("Offline from 9:00 to 11:30 UTC.", "13:30"),
             ("Offline 9:00-11:30UTC", "13:30"),
             ("Back at 1pm (UTC)", "15:00"),
-            ("Reboot at 12.15 am GMT", "2:15"),
+            ("Reboot at 12.15 am GMT", "26:15"),
+            ("Reboot today at 7:00 UTC", "9:00"),
+            ("Reboot at 9:00 UTC", "11:00"),
             ("Offline at 11:00 UTC for 3 hours", "16:00"),
             ("Offline at 11:00 UTC for an hour", "14:00"),
             ("Reboot at 23:30 UTC", "25:30"),

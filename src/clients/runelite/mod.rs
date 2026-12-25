@@ -3,6 +3,7 @@
 
 pub mod archive;
 pub mod install;
+pub mod options;
 pub mod release;
 
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ use std::process::Command;
 use crate::clients::download::DownloadError;
 use crate::clients::launch::{LaunchIdentity, base_command, clean_command};
 use crate::platform;
+use crate::verify::VerifyError;
 use install::Installed;
 
 #[derive(Debug, thiserror::Error)]
@@ -39,8 +41,26 @@ pub enum RuneLiteError {
         "your own RuneLite jar isn't there — choose it again or use the official one, in Settings under Old School"
     )]
     OwnJarGone,
+    #[error(
+        "the folder or name of your own RuneLite jar has letters that Java can't read — move the jar or rename it"
+    )]
+    UnreadableOwnJar,
+    #[error(transparent)]
+    Options(#[from] VerifyError),
     #[error("disk problem: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl RuneLiteError {
+    /// A short class for why an update did not happen.
+    fn reason(&self) -> &'static str {
+        match self {
+            Self::Download(DownloadError::Http(_)) => "network problem",
+            Self::Io(_) => "disk problem",
+            Self::WrongChecksum(_) | Self::NoChecksum(_) => "the download failed its check",
+            _ => "unexpected update data",
+        }
+    }
 }
 
 /// The option that moves RuneLite's home folder, for `JAVA_TOOL_OPTIONS`.
@@ -62,9 +82,8 @@ fn home_option(home: &Path) -> Result<String, RuneLiteError> {
     Ok(format!("-Duser.home=\"{text}\""))
 }
 
-/// Starts RuneLite's launcher in `work_dir`, which must hold no
-/// `settings.json`: the launcher takes options from one there. Without `id`
-/// nobody is logged in.
+/// Starts RuneLite's launcher in `work_dir`, where it reads and saves the
+/// user's launch options. Without `id` nobody is logged in.
 pub fn command(
     installed: &Installed,
     work_dir: &Path,

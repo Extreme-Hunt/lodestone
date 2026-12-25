@@ -21,10 +21,11 @@ use super::release::{
 use crate::clients::Step;
 use crate::clients::download::{DownloadError, Web, sha256_hex};
 use crate::files::remove;
-use crate::platform;
+use crate::{log, platform};
 
 const RECORD: &str = "installed.json";
-const WORK_DIR: &str = "work";
+/// Where RuneLite was started up to 0.2.6.
+const OLD_WORK_DIR: &str = "work";
 const DAY: i64 = 24 * 60 * 60;
 const MAX_ANSWER: u64 = 4 * 1024 * 1024;
 const MAX_JAR: u64 = 50 * 1024 * 1024;
@@ -108,17 +109,6 @@ pub fn version(dir: &Path) -> Option<String> {
     Record::read(dir).map(|r| r.runelite.version)
 }
 
-/// A folder to start RuneLite in, without the `settings.json` its launcher
-/// would take options from.
-pub fn clean_work_dir(dir: &Path) -> Result<PathBuf, RuneLiteError> {
-    let work = dir.join(WORK_DIR);
-    platform::create_private_dir(&work)?;
-    match fs::remove_file(work.join("settings.json")) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(work),
-    }
-}
-
 /// Checks the installed files, and downloads what is missing, damaged or, at
 /// most once a day, outdated. Without a connection the installed copy is
 /// used, but only if it is intact.
@@ -158,9 +148,11 @@ pub fn ensure(
         Err(e) => match usable {
             Some(r) => {
                 remove_others(dir, &[usable]);
-                tell(Step::Note(
-                    "Couldn't update RuneLite; using the installed version".into(),
-                ));
+                log::note("updating RuneLite", &e);
+                tell(Step::Note(format!(
+                    "Couldn't update RuneLite ({}); using the installed version",
+                    e.reason()
+                )));
                 Ok(r.installed(dir))
             }
             None => {
@@ -273,7 +265,8 @@ fn remove_others(dir: &Path, keep: &[Option<&Record>]) {
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let ours = name.starts_with("runelite-") || name.starts_with("java-");
+        let ours =
+            name.starts_with("runelite-") || name.starts_with("java-") || name == OLD_WORK_DIR;
         if ours && !kept(&name) {
             let _ = remove(&entry.path());
         }
@@ -494,15 +487,6 @@ pub mod tests {
             fs::write(&path, changed).unwrap();
             assert!(Record::read(s.dir.path()).is_none(), "{bad}");
         }
-    }
-
-    #[test]
-    fn work_dir_never_has_launcher_settings() {
-        let dir = tempfile::tempdir().unwrap();
-        let work = clean_work_dir(dir.path()).unwrap();
-        fs::write(work.join("settings.json"), "{}").unwrap();
-        assert_eq!(clean_work_dir(dir.path()).unwrap(), work);
-        assert_eq!(fs::read_dir(work).unwrap().count(), 0);
     }
 
     #[test]

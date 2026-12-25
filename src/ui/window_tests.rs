@@ -181,6 +181,7 @@ impl Window {
             commands: command_sender,
             events: event_receiver,
             loader: Loader::new(sources, || {}),
+            finish: Default::default(),
             preferences: dir.path().join("window.json"),
             open_address: {
                 let opened = opened.clone();
@@ -215,8 +216,7 @@ impl Window {
         loop {
             self.harness.run_steps(3);
             let app = self.harness.state();
-            let game = app.prefs.game;
-            let waits = matches!(app.news.get(&game).map(|n| &n.feed), Some(Feed::Loading))
+            let waits = app.loader.is_waiting()
                 || app.wall_wanted.is_some() && !app.prefs.simple_view
                 || app.wall_shown().is_none()
                 || !app.previews.contains_key(&Background::Castle)
@@ -231,9 +231,6 @@ impl Window {
             assert!(Instant::now() < end, "still loading");
             std::thread::sleep(Duration::from_millis(5));
         }
-        // Notices don't show whether they are still coming.
-        std::thread::sleep(Duration::from_millis(30));
-        self.harness.run_steps(3);
     }
 
     fn tell(&mut self, events: impl IntoIterator<Item = Event>) {
@@ -279,6 +276,7 @@ impl Window {
     }
 
     fn preferences(&self) -> Preferences {
+        self.harness.state().saver.finish(Duration::from_secs(20));
         Preferences::load(&self.dir.path().join("window.json"))
     }
 }
@@ -932,6 +930,49 @@ fn a_launch_command_is_saved_and_used() {
 }
 
 #[test]
+fn a_launch_command_is_saved_when_the_window_closes() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Old School");
+    write(&mut w, "RuneLite launch command", "run %command%");
+    let input = w.harness.input_mut();
+    let window = input.viewports.entry(ViewportId::ROOT).or_default();
+    window.events = vec![ViewportEvent::Close];
+    w.harness.step();
+    let saved = w.preferences().launch_commands;
+    assert_eq!(saved, [(Client::RuneLite, "run %command%".into())].into());
+}
+
+#[test]
+fn a_preview_that_failed_is_tried_again() {
+    let web = FakeWeb::default();
+    *web.offline.lock().unwrap() = true;
+    let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
+    let failed = |w: &Window| {
+        let previews = w.harness.state().previews.values();
+        previews.filter(|p| matches!(p, Picture::Failed)).count()
+    };
+    open_settings(&mut w, "Background");
+    w.settle();
+    assert_eq!(failed(&w), 2, "both official ones");
+    w.press(Key::Escape);
+    assert_eq!(failed(&w), 0);
+}
+
+#[test]
+fn the_keyboard_skips_news_that_is_still_loading() {
+    let mut w = Window::new().with_accounts();
+    let news = &mut w.harness.state_mut().news;
+    news.get_mut(&Game::OldSchool).unwrap().feed = Feed::Loading;
+    for _ in 0..30 {
+        w.press(Key::Tab);
+        let focused = w.harness.ctx.memory(|m| m.focused());
+        let place = focused.and_then(|id| w.harness.ctx.read_response(id));
+        // The cards are the largest things that can be clicked.
+        assert!(place.is_none_or(|r| r.rect.height() < 150.0), "{focused:?}");
+    }
+}
+
+#[test]
 fn a_damaged_launch_command_starts_nothing() {
     let mut w = Window::new().with_accounts();
     let commands = &mut w.harness.state_mut().prefs.launch_commands;
@@ -1225,10 +1266,15 @@ fn closing_goes_to_the_tray_only_when_chosen() {
     let asked = after(&mut w, close);
     assert!(asked.contains(&stays) && asked.contains(&ViewportCommand::Visible(false)));
     assert!(*w.tray.0.lock().unwrap());
+    // Nothing is loaded for a window that nobody sees.
+    w.harness.state_mut().servers_asked_at.clear();
+    after(&mut w, None);
+    assert!(w.harness.state().servers_asked_at.is_empty());
     w.tray.1.lock().unwrap().push(Asked::Open);
     let asked = after(&mut w, None);
     assert!(asked.contains(&ViewportCommand::Visible(true)));
     assert!(asked.contains(&ViewportCommand::Focus));
+    assert!(!w.harness.state().servers_asked_at.is_empty());
     assert!(!*w.tray.0.lock().unwrap());
 
     after(&mut w, close);
@@ -1527,7 +1573,7 @@ fn pictures_of_the_update_notice() {
 /// Makes the pictures in README.md. Nothing in them was made by Jagex.
 #[test]
 #[ignore = "writes docs/full-view.png and docs/simple-view.png"]
-fn pictures_for_the_readme() {
+fn readme_images() {
     let docs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs");
     let mut w = Window::with(FakeWeb::default(), ExampleWeb, SIZE).with_accounts();
     w.settle();

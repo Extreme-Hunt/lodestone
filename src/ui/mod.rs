@@ -28,6 +28,7 @@ use crate::feeds::loader::{Loader, Sources};
 use crate::feeds::servers;
 use crate::instance;
 use crate::ipc::{self, HelperResponse};
+use crate::log;
 use crate::platform;
 use crate::preferences::Preferences;
 use crate::settings::Settings;
@@ -69,12 +70,22 @@ fn real_deps() -> Deps {
 
 /// Opens the window and returns when it is closed.
 pub fn run() {
-    let Some(_instance) = instance::claim(&platform::settings_dir()) else {
-        if !platform::summon(&platform::settings_dir()) {
+    let dir = platform::settings_dir();
+    let claimed = instance::claim(&dir).or_else(|| {
+        if platform::summon(&dir) {
+            return None;
+        }
+        // Where the other one would have answered, it is just closing.
+        let claimed = platform::HAS_TRAY
+            .then(|| instance::claim_within(&dir, app::FINISHING + Duration::from_secs(1)))
+            .flatten();
+        if claimed.is_none() {
             show_already_open();
         }
-        return;
-    };
+        claimed
+    });
+    let Some(_instance) = claimed else { return };
+    log::start(&dir);
     platform::login::remove_leftovers();
     let preferences = platform::settings_dir().join("window.json");
     let size = if Preferences::load(&preferences).simple_view {
@@ -87,27 +98,28 @@ pub fn run() {
         .with_min_inner_size([720.0, 560.0]);
     // Looked up now, like in `real_deps`.
     let exe = std::env::current_exe().unwrap_or_default();
-    let mut worker = None;
+    let worker = app::SharedFinish::default();
     open_window(viewport, |cc| {
         let wake = || {
             let ctx = cc.egui_ctx.clone();
             move || ctx.request_repaint()
         };
         let (commands, events, finish) = controller::spawn(real_deps(), wake());
-        worker = Some(finish);
+        worker.replace(Some(finish));
         let parts = app::Parts {
             commands,
             events,
             loader: Loader::new(sources(), wake()),
             preferences,
+            finish: worker.clone(),
             open_address: std::sync::Arc::new(platform::open_address),
             startup: platform::startup(&exe),
             tray: platform::tray(&platform::settings_dir(), wake()),
         };
         Box::new(app::LodestoneApp::new(&cc.egui_ctx, parts))
     });
-    if let Some(worker) = worker {
-        worker.wait(Duration::from_secs(5));
+    if let Some(worker) = worker.take() {
+        worker.wait(app::FINISHING);
     }
 }
 

@@ -1,6 +1,7 @@
 //! Background threads that fetch and decode what the window shows, apart from
 //! the worker that signs in and starts games.
 
+use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -68,6 +69,8 @@ pub struct Loader {
     /// For what is on this computer, so it never waits for that.
     local: Sender<Want>,
     answers: Receiver<Answer>,
+    /// Asked for and not answered yet.
+    waiting: RefCell<Vec<Want>>,
 }
 
 impl Loader {
@@ -107,10 +110,19 @@ impl Loader {
             wants,
             local,
             answers,
+            waiting: RefCell::default(),
         }
     }
 
+    /// Asking again before the answer is there changes nothing. Otherwise the
+    /// questions would pile up on a connection where every one takes long.
     pub fn ask(&self, want: Want) {
+        let mut waiting = self.waiting.borrow_mut();
+        // The file behind the user's own picture may have changed.
+        if waiting.contains(&want) && !matches!(want, Want::NewWall(_)) {
+            return;
+        }
+        waiting.push(want.clone());
         // Fails only when all threads are gone; then nothing can be loaded.
         let is_local = match &want {
             Want::Wall(wall) | Want::Preview(wall) => !wall.is_official(),
@@ -126,7 +138,17 @@ impl Loader {
     }
 
     pub fn answer(&self) -> Option<Answer> {
-        self.answers.try_recv().ok()
+        let answer = self.answers.try_recv().ok()?;
+        let mut waiting = self.waiting.borrow_mut();
+        if let Some(at) = waiting.iter().position(|want| *want == answer.0) {
+            waiting.swap_remove(at);
+        }
+        Some(answer)
+    }
+
+    #[cfg(test)]
+    pub fn is_waiting(&self) -> bool {
+        !self.waiting.borrow().is_empty()
     }
 }
 
@@ -401,12 +423,18 @@ mod tests {
         });
         for game in Game::ALL {
             loader.ask(Want::News(game));
+            loader.ask(Want::News(game));
         }
         for _ in Game::ALL {
             wakes.recv_timeout(Duration::from_secs(10)).unwrap();
             let (want, got) = loader.answer().unwrap();
             assert!(matches!(want, Want::News(_)) && got.is_none());
         }
+        // Each was asked for once.
+        assert!(!loader.is_waiting());
+        assert!(wakes.recv_timeout(Duration::from_millis(50)).is_err());
         assert!(loader.answer().is_none());
+        loader.ask(Want::News(Game::OldSchool));
+        assert!(loader.is_waiting());
     }
 }

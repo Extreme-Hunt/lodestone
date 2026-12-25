@@ -7,6 +7,7 @@
 //! or a response body.
 
 use std::cell::{Cell, RefCell};
+use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,6 +29,7 @@ use crate::clients::runelite::RuneLiteError;
 use crate::clients::wrapper::Wrapper;
 use crate::clients::{Client, Launcher, Program, Rs3Installer, RuneLite, Step};
 use crate::ipc::{HelperRequest, HelperResponse, blocked_host_in, blocked_host_reason};
+use crate::log;
 use crate::platform::{self, LOGIN_START_MESSAGE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE};
 use crate::settings::{AccountEntry, Settings, SettingsError};
 use crate::store::{SecretStore, StoreError};
@@ -245,6 +247,7 @@ impl From<AccountError> for Shown {
 
 impl From<StoreError> for Shown {
     fn from(e: StoreError) -> Self {
+        log::note("using the saved logins", &e);
         Shown(match e {
             StoreError::Unavailable(what_to_do) => what_to_do.into(),
             _ => STORE_MESSAGE.into(),
@@ -267,17 +270,41 @@ fn launch_message(e: &LaunchError) -> String {
     }
 }
 
+/// The causes that `launch_message` leaves out. Others may name a folder of
+/// the user's, and the window shows them in full.
+fn log_launch(e: &LaunchError) {
+    match e {
+        LaunchError::Spawn(cause) => log::note("starting a game", cause),
+        LaunchError::RuneLite(RuneLiteError::Download(e)) => log::note("getting RuneLite", e),
+        LaunchError::RuneLite(RuneLiteError::Io(e)) => log::note("preparing RuneLite", e),
+        _ => {}
+    }
+}
+
+/// What to do about a file that can't be read or written.
+fn disk_advice(e: &std::io::Error) -> String {
+    match e.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => {
+            "your disk is full, make some room and try again".into()
+        }
+        ErrorKind::PermissionDenied => {
+            "access was denied, check whether your antivirus program blocks it".into()
+        }
+        _ => format!("check your free disk space and antivirus program ({e})"),
+    }
+}
+
 fn runelite_message(e: &RuneLiteError) -> String {
     match e {
         RuneLiteError::Download(DownloadError::Http(_)) => {
             "Couldn't download RuneLite — check your connection or try again later".into()
         }
-        RuneLiteError::Io(_) => {
-            "Couldn't install or start RuneLite — check your free disk space".into()
-        }
+        RuneLiteError::Io(e) => format!("Couldn't install or start RuneLite — {}", disk_advice(e)),
         RuneLiteError::Home(_)
         | RuneLiteError::HomeUnusable(_)
         | RuneLiteError::OwnJarGone
+        | RuneLiteError::UnreadableOwnJar
+        | RuneLiteError::Options(_)
         | RuneLiteError::UnreadableUserFolder => format!("Can't start RuneLite: {e}"),
         _ => format!("Refusing to install RuneLite: {e}"),
     }
@@ -289,11 +316,7 @@ fn install_message(game: &str, e: &Rs3Error) -> String {
         Rs3Error::Http(_) => {
             format!("Couldn't download {game} — check your connection or try again later")
         }
-        Rs3Error::Io(_) => {
-            format!(
-                "Couldn't download or install {game} — check your connection and free disk space"
-            )
-        }
+        Rs3Error::Io(e) => format!("Couldn't install {game} — {}", disk_advice(e)),
         _ => format!("{game} update failed: {e}"),
     }
 }
@@ -475,6 +498,7 @@ impl Worker {
             Err(AuthError::Helper(reason)) => {
                 // Helper reasons stay hidden, except a blocked host: rebuilt
                 // here from the validated host name alone.
+                log::note("signing in", &reason);
                 return Err(Shown(match blocked_host_in(&reason) {
                     Some(host) => blocked_host_reason(host),
                     None => LOGIN_START_MESSAGE.into(),
@@ -494,9 +518,16 @@ impl Worker {
             )
             .into());
         }
-        let nick = new.nickname.clone();
+        let (nick, sub) = (new.nickname.clone(), new.sub.clone());
+        let is_new = !settings.accounts.iter().any(|a| a.sub == sub);
         let reused = self.accounts().add(&mut settings, new, reauth_of)?;
-        self.save(&settings)?;
+        if let Err(unsaved) = self.save(&settings) {
+            // An account that isn't in the list could never be removed.
+            if is_new {
+                let _ = self.accounts().remove(&mut settings, &sub);
+            }
+            return Err(unsaved);
+        }
         self.publish(&settings);
         self.emit(Event::Info(format!("Signed in as {nick}")));
         if let Some(folder) = reused {
@@ -558,7 +589,10 @@ impl Worker {
         if launcher.runelite_version() != before {
             self.publish(&settings);
         }
-        result.map_err(|e| Shown(launch_message(&e)))?;
+        result.map_err(|e| {
+            log_launch(&e);
+            Shown(launch_message(&e))
+        })?;
         self.emit(Event::Info(format!(
             "RuneLite’s options for {nick} open in their own window. Changes count from the next start."
         )));
@@ -597,7 +631,7 @@ impl Worker {
                 return Err(format!("{nick} needs to sign in again").into());
             }
             SessionStatus::Offline => {
-                return Err("Offline — check your connection and try again".into());
+                return Err("Jagex can’t be reached — check your connection, any VPN and your computer’s clock, and try again".into());
             }
         };
         let character = characters
@@ -651,11 +685,14 @@ impl Worker {
                 }
             }
         };
-        let running = launched.map_err(|e| match (&e, wrapper.program()) {
-            (LaunchError::Spawn(_), Some(program)) => Shown(format!(
-                "Couldn’t start “{program}” — check the launch command in Settings"
-            )),
-            _ => Shown(launch_message(&e)),
+        let running = launched.map_err(|e| {
+            log_launch(&e);
+            match (&e, wrapper.program()) {
+                (LaunchError::Spawn(_), Some(program)) => Shown(format!(
+                    "Couldn’t start “{program}” — check the launch command in Settings"
+                )),
+                _ => Shown(launch_message(&e)),
+            }
         })?;
         let client = match game {
             Game::RuneLite { .. } => Client::RuneLite,
@@ -718,6 +755,9 @@ impl Worker {
             Official::OldSchool => &settings.old_school_installed_id,
         };
         let result = installer.ensure(&dir, known.as_deref(), &progress);
+        if let Err(e) = &result {
+            log::note(&format!("updating {name}"), e);
+        }
         let outcome = match result {
             Ok(outcome) => outcome,
             Err(e) if use_installed_on_failure && installed.exists() => {
@@ -743,8 +783,13 @@ impl Worker {
             };
             *known = Some(id.clone());
             *shown = Some(version.clone());
-            self.save(&settings)?;
+            let saved = self.save(&settings);
             self.publish(&settings);
+            match saved {
+                // The game itself is there, so it can start.
+                Err(Shown(text)) if use_installed_on_failure => return Ok(Some(text)),
+                saved => saved?,
+            }
             self.emit(Event::Info(format!("{name} updated to {version}")));
         } else {
             self.emit(Event::Info(format!("{name} is up to date")));
@@ -1192,6 +1237,50 @@ mod tests {
         assert_eq!(events.last(), Some(&Event::Idle));
     }
 
+    /// Makes every save of the settings fail from now on.
+    fn block_settings(h: &Harness) {
+        std::fs::create_dir(h._dir.path().join("settings.json.tmp")).unwrap();
+    }
+
+    #[test]
+    fn an_account_that_cannot_be_listed_is_signed_out_again() {
+        let h = Setup::new().start();
+        block_settings(&h);
+        let events = h.run(Command::AddAccount);
+        assert_eq!(errors(&events).len(), 1, "{events:?}");
+        assert_eq!(h.api.revoked(), ["SEKRIT-refresh"]);
+        assert!(h.settings().accounts.is_empty());
+
+        // One that is listed keeps its new login.
+        let mut s = Setup::new().with_account("dead-session");
+        s.accounts[0].needs_sign_in = true;
+        let h = s.start();
+        block_settings(&h);
+        let events = h.run(Command::ReSignIn { sub: "u1".into() });
+        assert_eq!(errors(&events).len(), 1, "{events:?}");
+        assert!(h.api.revoked().is_empty());
+    }
+
+    #[test]
+    fn an_updated_game_starts_also_when_that_cannot_be_recorded() {
+        let mut s = Setup::new().with_account("session-1");
+        s.rs3 = Box::new(InstallsVersion);
+        // As the server gives them, so nothing else needs saving.
+        s.accounts[0].characters = s.api.characters.clone();
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        block_settings(&h);
+        let events = h.run(Command::LaunchRs3 {
+            sub: "u1".into(),
+            character_id: "a1".into(),
+            wrapper: Wrapper::default(),
+        });
+        assert!(errors(&events).is_empty(), "{events:?}");
+        assert_eq!(launcher.launched.lock().unwrap().len(), 1);
+        // Asked for on its own, it is an error.
+        assert_eq!(errors(&h.run(Command::UpdateRs3)).len(), 1);
+    }
+
     /// Setup for adding a second account (`u2`) next to the existing `u1`.
     fn second_account(profiles: Vec<&'static str>) -> Setup {
         let mut s = Setup::new().with_account("x");
@@ -1276,7 +1365,7 @@ mod tests {
         let events = h.run(launch_rl());
         let errs = errors(&events);
         assert_eq!(errs.len(), 1);
-        assert!(errs[0].contains("Offline"), "{errs:?}");
+        assert!(errs[0].contains("can’t be reached"), "{errs:?}");
         assert!(!h.settings().accounts[0].needs_sign_in);
         assert!(launcher.launched.lock().unwrap().is_empty());
     }
@@ -1524,10 +1613,10 @@ mod tests {
             launch_message(&LaunchError::RuneLiteNotFound)
                 .contains("install it in Applications or choose it in Settings")
         );
-        assert!(
-            install_message("RS3", &Rs3Error::Io(std::io::Error::other("x")))
-                == "Couldn't download or install RS3 — check your connection and free disk space"
-        );
+        let io = |kind: ErrorKind| install_message("RS3", &Rs3Error::Io(kind.into()));
+        assert!(io(ErrorKind::StorageFull).contains("disk is full"));
+        assert!(io(ErrorKind::PermissionDenied).contains("antivirus"));
+        assert!(io(ErrorKind::Other).contains("free disk space"));
     }
 
     #[test]

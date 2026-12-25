@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::download::{HttpWeb, Web};
 use super::launch::{LaunchError, LaunchIdentity, Running, spawn_detached};
-use super::runelite::{self, RuneLiteError, install};
+use super::runelite::{self, RuneLiteError, install, options};
 use super::wrapper::Wrapper;
 use super::{Launcher, RuneLite, Step};
 use crate::platform;
@@ -42,7 +42,11 @@ impl ManagedLauncher {
         if own_jar.is_some_and(|jar| !jar.is_file()) {
             return Err(RuneLiteError::OwnJarGone);
         }
-        if !self.dir.to_str().is_some_and(platform::java_can_read) {
+        let readable = |path: &Path| path.to_str().is_some_and(platform::java_can_read);
+        if own_jar.is_some_and(|jar| !readable(jar)) {
+            return Err(RuneLiteError::UnreadableOwnJar);
+        }
+        if !readable(&self.dir) {
             return Err(RuneLiteError::UnreadableUserFolder);
         }
         let now = SystemTime::now()
@@ -52,11 +56,17 @@ impl ManagedLauncher {
         if let Some(jar) = own_jar {
             installed.jar = jar.into();
         }
-        let work = install::clean_work_dir(&self.dir)?;
+        let work = options::folder(home);
         let cmd = runelite::command(&installed, &work, home, id)?;
-        if !home.is_dir() {
-            platform::create_private_dir(home)
-                .map_err(|_| RuneLiteError::HomeUnusable(home.into()))?;
+        for dir in [home, &work] {
+            if !dir.is_dir() {
+                platform::create_private_dir(dir)
+                    .map_err(|_| RuneLiteError::HomeUnusable(home.into()))?;
+            }
+        }
+        // Without a login the window to change them must still open.
+        if id.is_some() {
+            options::check(home)?;
         }
         Ok(cmd)
     }
@@ -118,7 +128,7 @@ mod tests {
     use crate::clients::runelite::install::tests::published;
 
     #[test]
-    fn starts_the_checked_files_in_a_folder_without_launcher_settings() {
+    fn starts_the_checked_files_with_the_options_of_that_home() {
         let dir = tempfile::tempdir().unwrap();
         let launcher = ManagedLauncher {
             dir: dir.path().join("runelite"),
@@ -128,12 +138,21 @@ mod tests {
         };
         let home = dir.path().join("new home");
         let cmd = launcher.prepare(None, &home, Some(&id()), &|_| {}).unwrap();
-        let work = cmd.get_current_dir().unwrap().to_owned();
-        std::fs::write(work.join("settings.json"), "{}").unwrap();
-
-        let cmd = launcher.prepare(None, &home, Some(&id()), &|_| {}).unwrap();
+        let work = home.join(".runelite").join("launcher");
         assert_eq!(cmd.get_current_dir(), Some(work.as_path()));
-        assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
+        assert!(work.is_dir());
+
+        // What Configure RuneLite saves there is kept, but checked.
+        let options = work.join("settings.json");
+        std::fs::write(&options, r#"{"scale":2.0}"#).unwrap();
+        let cmd = launcher.prepare(None, &home, Some(&id()), &|_| {}).unwrap();
+        let kept = std::fs::read_to_string(&options).unwrap();
+        assert_eq!(kept, r#"{"scale":2.0}"#);
+        std::fs::write(&options, r#"{"jvmArguments":"-javaagent:x"}"#).unwrap();
+        let result = launcher.prepare(None, &home, Some(&id()), &|_| {});
+        assert!(matches!(result, Err(RuneLiteError::Options(_))));
+        launcher.prepare(None, &home, None, &|_| {}).unwrap();
+        std::fs::remove_file(&options).unwrap();
         assert!(Path::new(cmd.get_program()).starts_with(&launcher.dir));
         assert!(home.is_dir());
         assert_eq!(launcher.runelite_version().as_deref(), Some("1.0"));
@@ -152,5 +171,10 @@ mod tests {
         let own_cmd = with_own().unwrap();
         assert_eq!(own_cmd.get_program(), cmd.get_program());
         assert_eq!(own_cmd.get_args().last(), Some(own.as_os_str()));
+        let strange = dir.path().join("Жук 日本.jar");
+        std::fs::write(&strange, "jar").unwrap();
+        let result = launcher.prepare(Some(&strange), &home, Some(&id()), &|_| {});
+        let readable = platform::java_can_read(strange.to_str().unwrap());
+        assert_eq!(result.is_ok(), readable);
     }
 }

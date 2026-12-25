@@ -3,12 +3,15 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::clients::Client;
 use crate::feeds::Game;
-use crate::{files, platform};
+use crate::{files, log, platform};
 
 pub const NEWS_COUNTS: [usize; 4] = [3, 6, 9, 12];
 
@@ -124,14 +127,37 @@ impl Preferences {
     /// Nothing here is worth an error at start: a file that can't be read
     /// gives the defaults.
     pub fn load(path: &Path) -> Self {
-        let mut found: Self = std::fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let mut found = read(path).map_or_else(Self::default, |bytes| {
+            Self::parse(&bytes).unwrap_or_else(|| {
+                // The next choice would overwrite it.
+                let _ = std::fs::rename(path, path.with_extension("json.bad"));
+                Self::default()
+            })
+        });
         if !NEWS_COUNTS.contains(&found.news_count) {
             found.news_count = Self::default().news_count;
         }
         found
+    }
+
+    /// Leaves out only what this version doesn't know, such as a background
+    /// from a newer one.
+    fn parse(json: &[u8]) -> Option<Self> {
+        let mut fields: Map<String, Value> = serde_json::from_slice(json).ok()?;
+        let fits = |name: &str, value: Value| {
+            let alone = Map::from_iter([(name.to_owned(), value)]);
+            serde_json::from_value::<Self>(alone.into()).is_ok()
+        };
+        fields.retain(|name, value| {
+            if let Value::Object(parts) = value {
+                parts.retain(|part, inner| {
+                    let alone = Map::from_iter([(part.clone(), inner.clone())]);
+                    fits(name, alone.into())
+                });
+            }
+            fits(name, value.clone())
+        });
+        serde_json::from_value(fields.into()).ok()
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -139,6 +165,100 @@ impl Preferences {
             platform::create_private_dir(dir)?;
         }
         files::replace(path, &serde_json::to_vec_pretty(self)?)
+    }
+}
+
+/// Another program, such as a virus scanner, may hold the file for a moment.
+fn read(path: &Path) -> Option<Vec<u8>> {
+    for _ in 0..10 {
+        match std::fs::read(path) {
+            Ok(bytes) => return Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+    None
+}
+
+/// Saves on a thread of its own, so the window never waits for the disk.
+pub struct Saver {
+    shared: Arc<(Mutex<Saving>, Condvar)>,
+}
+
+#[derive(Default)]
+struct Saving {
+    /// Only the newest matters.
+    next: Option<Preferences>,
+    busy: bool,
+    failed: bool,
+    stop: bool,
+}
+
+impl Saver {
+    /// `wake` is called when saving failed.
+    pub fn new(path: PathBuf, wake: impl Fn() + Send + 'static) -> Self {
+        let shared: Arc<(Mutex<Saving>, Condvar)> = Arc::default();
+        let theirs = shared.clone();
+        let work = move || {
+            let (saving, changed) = &*theirs;
+            let lock = || saving.lock().unwrap_or_else(PoisonError::into_inner);
+            loop {
+                let mut now = changed
+                    .wait_while(lock(), |s| s.next.is_none() && !s.stop)
+                    .unwrap_or_else(PoisonError::into_inner);
+                let Some(prefs) = now.next.take() else { return };
+                now.busy = true;
+                drop(now);
+                let result = prefs.save(&path);
+                if let Err(e) = &result {
+                    log::note("saving a choice", e);
+                }
+                let mut now = lock();
+                now.busy = false;
+                now.failed |= result.is_err();
+                drop(now);
+                changed.notify_all();
+                if result.is_err() {
+                    wake();
+                }
+            }
+        };
+        std::thread::Builder::new()
+            .name("lodestone-saver".into())
+            .spawn(work)
+            .expect("starting a thread");
+        Self { shared }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Saving> {
+        self.shared.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn save(&self, prefs: Preferences) {
+        self.lock().next = Some(prefs);
+        self.shared.1.notify_all();
+    }
+
+    /// Whether saving failed since the last time this was asked.
+    pub fn take_failure(&self) -> bool {
+        std::mem::take(&mut self.lock().failed)
+    }
+
+    /// Waits until everything is saved, or for so long.
+    pub fn finish(&self, at_most: Duration) {
+        let unfinished = |s: &mut Saving| s.next.is_some() || s.busy;
+        drop(
+            self.shared
+                .1
+                .wait_timeout_while(self.lock(), at_most, unfinished),
+        );
+    }
+}
+
+impl Drop for Saver {
+    fn drop(&mut self) {
+        self.lock().stop = true;
+        self.shared.1.notify_all();
     }
 }
 
@@ -181,6 +301,57 @@ mod tests {
         let commands = Preferences::load(&path).launch_commands;
         assert_eq!(commands[&Client::RuneLite], "a %command%");
         assert_eq!(commands[&Client::RuneScape], "b %command%");
+    }
+
+    #[test]
+    fn what_a_newer_version_wrote_costs_only_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        let text = r#"{"background":"lava","news_count":12,"simple_view":"yes","unheard_of":1,
+            "account_order":["b","a"],
+            "launch_commands":{"runelite":"a %command%","hdos":"b %command%"}}"#;
+        std::fs::write(&path, text).unwrap();
+        let expected = Preferences {
+            news_count: 12,
+            account_order: vec!["b".into(), "a".into()],
+            launch_commands: [(Client::RuneLite, "a %command%".into())].into(),
+            ..Default::default()
+        };
+        assert_eq!(Preferences::load(&path), expected);
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        std::fs::write(&path, "{\"news_count\":").unwrap();
+        Preferences::load(&path).save(&path).unwrap();
+        let kept = std::fs::read_to_string(dir.path().join("window.json.bad")).unwrap();
+        assert_eq!(kept, "{\"news_count\":");
+    }
+
+    #[test]
+    fn the_newest_choice_is_saved_and_a_failure_is_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        let saver = Saver::new(path.clone(), || {});
+        let long = Duration::from_secs(20);
+        for n in 0..50 {
+            let account_order = vec![n.to_string()];
+            saver.save(Preferences {
+                account_order,
+                ..Default::default()
+            });
+        }
+        saver.finish(long);
+        assert_eq!(Preferences::load(&path).account_order, ["49"]);
+        assert!(!saver.take_failure());
+
+        std::fs::create_dir(dir.path().join("window.json.tmp")).unwrap();
+        saver.save(Preferences::default());
+        saver.finish(long);
+        assert!(saver.take_failure());
+        assert!(!saver.take_failure());
     }
 
     #[test]

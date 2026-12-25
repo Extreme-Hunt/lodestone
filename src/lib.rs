@@ -8,6 +8,7 @@ pub mod helper;
 pub mod http;
 pub mod instance;
 pub mod ipc;
+pub mod log;
 pub mod platform;
 pub mod preferences;
 pub mod secret;

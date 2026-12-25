@@ -6,7 +6,9 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::null;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::thread::JoinHandle;
 
 use sha2::{Digest, Sha256};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
@@ -25,6 +27,8 @@ const QUIT: &str = "quit";
 pub struct SystemTray {
     icon: Option<TrayIcon>,
     asked: Receiver<Asked>,
+    /// Until it is dropped, `summon` finds this Lodestone.
+    _listener: Option<Listener>,
 }
 
 impl SystemTray {
@@ -55,8 +59,11 @@ impl SystemTray {
                 Asked::Open
             });
         })));
-        listen(dir, move || ask(Asked::Open));
-        Self { icon: None, asked }
+        Self {
+            icon: None,
+            asked,
+            _listener: Listener::new(dir, move || ask(Asked::Open)),
+        }
     }
 }
 
@@ -102,20 +109,50 @@ fn signal_name(dir: &Path) -> Vec<u16> {
     wide(OsStr::new(&format!("Local\\Lodestone-open-{id}")))
 }
 
-fn listen(dir: &Path, called: impl Fn() + Send + 'static) {
-    // SAFETY: the name ends with a zero and outlives the call.
-    let event = unsafe { CreateEventW(null(), 0, 0, signal_name(dir).as_ptr()) };
-    if event.is_null() {
-        return;
-    }
-    // SAFETY: a new handle that nothing else closes.
-    let event = unsafe { OwnedHandle::from_raw_handle(event) };
-    std::thread::spawn(move || {
-        // SAFETY: the handle lives as long as this thread.
-        while unsafe { WaitForSingleObject(event.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0 {
-            called();
+struct Listener {
+    event: Arc<OwnedHandle>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Listener {
+    fn new(dir: &Path, called: impl Fn() + Send + 'static) -> Option<Self> {
+        // SAFETY: the name ends with a zero and outlives the call.
+        let event = unsafe { CreateEventW(null(), 0, 0, signal_name(dir).as_ptr()) };
+        if event.is_null() {
+            return None;
         }
-    });
+        // SAFETY: a new handle that nothing else closes.
+        let event = Arc::new(unsafe { OwnedHandle::from_raw_handle(event) });
+        let stop = Arc::new(AtomicBool::new(false));
+        let (heard, stopped) = (event.clone(), stop.clone());
+        let thread = std::thread::spawn(move || {
+            // SAFETY: the handle lives as long as this thread.
+            while unsafe { WaitForSingleObject(heard.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0
+                && !stopped.load(Ordering::SeqCst)
+            {
+                called();
+            }
+        });
+        Some(Self {
+            event,
+            stop,
+            thread: Some(thread),
+        })
+    }
+}
+
+/// The signal is gone afterwards: a Lodestone that is closing can't open its
+/// window any more.
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // SAFETY: the handle is still open.
+        unsafe { SetEvent(self.event.as_raw_handle()) };
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 /// Asks the Lodestone that is already running to show its window.
@@ -144,11 +181,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(!summon(dir.path()), "nobody there");
         let (sender, called) = channel();
-        listen(dir.path(), move || sender.send(()).unwrap());
+        let listener = Listener::new(dir.path(), move || sender.send(()).unwrap());
         assert!(!summon(&dir.path().join("other")));
         for _ in 0..2 {
             assert!(summon(dir.path()));
             called.recv_timeout(Duration::from_secs(10)).unwrap();
         }
+        drop(listener);
+        assert!(!summon(dir.path()), "it is closing");
     }
 }

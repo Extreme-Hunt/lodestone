@@ -131,7 +131,7 @@ impl LodestoneApp {
             (vec2(w, w * 0.5), w - 44.0)
         };
         let height = picture.y + EDGE * 2.0 + if wide { 0.0 } else { 132.0 };
-        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense(post));
         let inner = rect.shrink(EDGE);
         let picture = Rect::from_min_size(inner.min, picture);
         let text_area = if wide {
@@ -178,7 +178,7 @@ impl LodestoneApp {
     }
 
     fn card(&mut self, ui: &mut Ui, post: Option<&Post>, size: Vec2, picture_height: f32) {
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let (rect, response) = ui.allocate_exact_size(size, sense(post));
         let hovered = post.is_some() && response.hovered();
         plate(ui, rect, hovered);
         let inner = rect.shrink(EDGE);
@@ -255,4 +255,13 @@ fn plate(ui: &Ui, rect: Rect, hovered: bool) {
     let stroke = Stroke::new(EDGE, frame_color(hovered));
     ui.painter()
         .rect(rect, CornerRadius::ZERO, fill, stroke, StrokeKind::Inside);
+}
+
+/// An empty frame, while the news is loading, is nothing to stop at with the
+/// keyboard.
+fn sense(post: Option<&Post>) -> Sense {
+    match post {
+        Some(_) => Sense::click(),
+        None => Sense::hover(),
+    }
 }

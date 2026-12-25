@@ -12,6 +12,7 @@ use super::AuthError;
 use super::consts::{
     ACCOUNTS_URL, LAUNCHER_CLIENT_ID, LAUNCHER_REDIRECT, REVOKE_URL, SESSIONS_URL, TOKEN_URL,
 };
+use crate::log;
 use crate::secret::Secret;
 
 /// Largest response body accepted from any Jagex endpoint.
@@ -123,9 +124,13 @@ fn check(
     what: &'static str,
     resp: Result<Response<ureq::Body>, ureq::Error>,
 ) -> Result<Response<ureq::Body>, AuthError> {
-    let resp = resp.map_err(|_| AuthError::Offline)?;
+    let resp = resp.map_err(|e| {
+        log::note(what, &e);
+        AuthError::Offline
+    })?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
+        log::note(what, &format_args!("HTTP {status}"));
         return Err(AuthError::Http { what, status });
     }
     Ok(resp)

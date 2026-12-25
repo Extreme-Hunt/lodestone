@@ -11,7 +11,9 @@ pub enum VerifyError {
     ForbiddenVmArg { arg: String },
     #[error("RuneLite's config is missing the required JVM argument {0}")]
     MissingRequiredVmArg(&'static str),
-    #[error("RuneLite's launcher settings contain an unsafe entry: {key}")]
+    #[error(
+        "RuneLite's launch options contain an unsafe entry, {key} — change it with Configure RuneLite, in Settings under Old School"
+    )]
     UnsafeLauncherSetting { key: String },
     #[error("RuneLite's config could not be read: {0}")]
     ConfigUnreadable(String),

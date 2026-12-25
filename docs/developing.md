@@ -81,7 +81,7 @@ Pictures of every state of the window, with today's news, in the folder that you
 
 The pictures in the README, with made-up accounts and news:
 
-    cargo test --lib pictures_for_the_readme -- --ignored
+    cargo test --lib readme_images -- --ignored
 
 On Windows add `+stable-x86_64-pc-windows-gnu` after `cargo` if that isn't your
 default toolchain. GitHub runs the checks for every change (`.github/workflows/ci.yml`).

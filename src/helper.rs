@@ -1,4 +1,4 @@
-//! `lodestone --login-helper`: the short-lived login window process (spec §5.2).
+//! `lodestone --login-helper`: the short-lived login window process.
 //!
 //! Protocol: read exactly one `HelperRequest` JSON line from stdin, run the
 //! two-stage browser login, write exactly one `HelperResponse` JSON line to
@@ -103,7 +103,7 @@ fn window_icon() -> Option<Icon> {
 
 /// The reply when the window closes (or the app quits) before sign-in
 /// completes: `Cancelled`, unless a host outside the allowlist was blocked,
-/// in which case the user learns which one (spec §6.3: no silent dead end).
+/// in which case the user learns which one (no silent dead end).
 fn closed_response(blocked_host: Option<String>) -> HelperResponse {
     match blocked_host {
         Some(host) => HelperResponse::Failed {

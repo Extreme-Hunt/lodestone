@@ -178,6 +178,9 @@ impl LodestoneApp {
             return;
         }
         self.starts_by_itself = None;
+        // They get another chance the next time.
+        self.previews
+            .retain(|_, preview| !matches!(preview, Picture::Failed));
         if self.drafts.values().any(|d| d.error.is_some()) {
             self.error("A launch command isn’t saved: it has a mistake. Open Settings to fix it.");
         }
@@ -188,6 +191,12 @@ impl LodestoneApp {
         let text = "Start Lodestone when you sign in to your computer";
         if widgets::checkbox(ui, by_itself, text).clicked() {
             self.set_starts_by_itself(!by_itself);
+        }
+        if cfg!(target_os = "macos") && by_itself {
+            let text =
+                "If it doesn’t start, switch it on in System Settings, General, Login Items.";
+            ui.label(RichText::new(text).size(14.0).color(theme::WEAK_TEXT));
+            ui.add_space(6.0);
         }
         let minimise = "Minimise Lodestone when a game starts (not in the simple view)";
         if widgets::checkbox(ui, self.prefs.minimise_on_launch, minimise).clicked() {

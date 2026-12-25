@@ -2,9 +2,11 @@
 //! drawn by its own file. All slow work happens elsewhere: the worker signs in
 //! and starts games, the loader fetches news and pictures.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,7 +22,7 @@ use super::{theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::clients::wrapper::{Wrapper, WrapperError};
-use crate::controller::{Command, Event};
+use crate::controller::{Command, Event, Finish};
 use crate::feeds::loader::{Got, Loader, Want};
 use crate::feeds::news::Post;
 use crate::feeds::notice::{Notice, Restart};
@@ -28,18 +30,20 @@ use crate::feeds::servers::Servers;
 use crate::feeds::update::Version;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
 use crate::platform;
-use crate::preferences::{Background, Chosen, Preferences};
+use crate::preferences::{Background, Chosen, Preferences, Saver};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
 
 /// How long a message stays once somebody can see it.
 const MESSAGE_SECONDS: f64 = 7.0;
+/// For the worker and the disk, when Lodestone closes.
+pub const FINISHING: Duration = Duration::from_secs(5);
 const OPENING: Duration = Duration::from_secs(10);
 const NOTICE_SECONDS: f64 = 5.0 * 60.0;
 const SERVERS_SECONDS: f64 = 2.0 * 60.0;
-/// Around announced work: a restart can take only a minute.
 const UPDATE_SECONDS: f64 = 24.0 * 60.0 * 60.0;
+/// Around announced work: a restart can take only a minute.
 const SOON_SECONDS: f64 = 30.0;
 /// The feeds ask not to be read more often.
 const NEWS_SECONDS: f64 = 30.0 * 60.0;
@@ -53,12 +57,16 @@ const SMALLEST: Vec2 = vec2(650.0, 460.0);
 
 pub type OpenAddress = Arc<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;
 
+/// Whoever comes first waits for the worker.
+pub type SharedFinish = Rc<RefCell<Option<Finish>>>;
+
 /// What the window works with, so tests can use their own.
 pub struct Parts {
     pub commands: Sender<Command>,
     pub events: Receiver<Event>,
     pub loader: Loader,
     pub preferences: PathBuf,
+    pub finish: SharedFinish,
     pub open_address: OpenAddress,
     pub startup: Box<dyn Startup>,
     pub tray: Option<Box<dyn Tray>>,
@@ -160,12 +168,16 @@ pub struct LodestoneApp {
     commands: Sender<Command>,
     events: Receiver<Event>,
     pub(super) loader: Loader,
-    preferences_path: PathBuf,
+    pub(super) saver: Saver,
+    /// The worker, to let it finish. Shared with who opened the window.
+    finish: SharedFinish,
     open_address: OpenAddress,
     startup: Box<dyn Startup>,
     tray: Option<Box<dyn Tray>>,
     /// The next close is for real.
     quitting: bool,
+    /// The window is hidden, so nothing has to be drawn or loaded.
+    in_tray: bool,
     /// The newest Lodestone, also when it is this one.
     newest: Option<Version>,
     newest_asked_at: Option<f64>,
@@ -232,11 +244,16 @@ impl LodestoneApp {
             commands: parts.commands,
             events: parts.events,
             loader: parts.loader,
-            preferences_path: parts.preferences,
+            saver: Saver::new(parts.preferences, {
+                let ctx = ctx.clone();
+                move || ctx.request_repaint()
+            }),
+            finish: parts.finish,
             open_address: parts.open_address,
             startup: parts.startup,
             tray: parts.tray,
             quitting: false,
+            in_tray: false,
             newest: None,
             newest_asked_at: None,
             starts_by_itself: None,
@@ -346,6 +363,7 @@ impl LodestoneApp {
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         if tray.show() {
+            self.in_tray = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         } else {
             // Without an icon it could not be opened again.
@@ -357,6 +375,7 @@ impl LodestoneApp {
         if let Some(tray) = &mut self.tray {
             tray.hide();
         }
+        self.in_tray = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -602,9 +621,7 @@ impl LodestoneApp {
     }
 
     pub(super) fn save_preferences(&mut self) {
-        if self.prefs.save(&self.preferences_path).is_err() {
-            self.error("Couldn’t save this choice — check your free disk space");
-        }
+        self.saver.save(self.prefs.clone());
     }
 
     /// Which background is on screen.
@@ -1141,7 +1158,14 @@ impl eframe::App for LodestoneApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Here, so that games that wait for their turn also start then.
         self.take_events(ctx);
+        if self.saver.take_failure() {
+            self.error("Couldn’t save your last choice — check your free disk space");
+        }
         if ctx.input(|i| i.viewport().close_requested()) {
+            // The field that one is being written in never loses the keyboard.
+            for client in Client::ALL {
+                self.save_launch_command(client);
+            }
             self.close(ctx);
         }
         while let Some(asked) = self.tray.as_mut().and_then(|tray| tray.asked()) {
@@ -1155,7 +1179,26 @@ impl eframe::App for LodestoneApp {
         }
     }
 
+    fn on_exit(&mut self) {
+        self.saver.finish(FINISHING);
+        // A Lodestone that is started from now on opens its own window.
+        self.tray = None;
+        // The worker ends when nobody can send it anything.
+        self.commands = channel().0;
+        // Cmd-Q on a Mac ends Lodestone right after this. Elsewhere the window
+        // closes first.
+        if cfg!(target_os = "macos")
+            && let Some(worker) = self.finish.take()
+        {
+            worker.wait(FINISHING);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // The system doesn't say that the window is hidden.
+        if self.in_tray {
+            return;
+        }
         self.fill_small_screen(ui.ctx());
         self.draw(ui);
         if let Some(pick) = self.pick.take() {

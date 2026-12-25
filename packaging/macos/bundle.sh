@@ -31,7 +31,7 @@ cargo build --release --locked
 APP="target/Lodestone.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/lodestone "$APP/Contents/MacOS/lodestone"
+cp "${CARGO_TARGET_DIR:-target}/release/lodestone" "$APP/Contents/MacOS/lodestone"
 sed "s/@VERSION@/$VERSION/g" assets/Info.plist > "$APP/Contents/Info.plist"
 cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # From package.sh.

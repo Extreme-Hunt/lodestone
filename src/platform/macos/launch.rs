@@ -6,14 +6,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::consts::{OLD_SCHOOL_EXE, RS3_EXE, RUNELITE_BUNDLE_ID, RUNELITE_EXE};
-use super::verify::{
-    check_runelite_launcher_settings, check_runelite_vmargs, verify_old_school, verify_rs3,
-    verify_runelite,
-};
+use super::verify::{check_runelite_vmargs, verify_old_school, verify_rs3, verify_runelite};
 use crate::auth::consts::RS3_CONFIG_URI;
 use crate::clients::launch::{
     LaunchError, LaunchIdentity, Running, base_command, clean_command, spawn_detached,
 };
+use crate::clients::runelite::options;
 use crate::clients::wrapper::Wrapper;
 use crate::clients::{Launcher, RuneLite, Step};
 use crate::verify::VerifyError;
@@ -174,7 +172,7 @@ impl LaunchSteps for RealSteps<'_> {
         std::fs::create_dir_all(home).map_err(|e| LaunchError::Spawn(e.kind().to_string()))
     }
     fn check_settings(&self, home: &Path) -> Result<(), VerifyError> {
-        check_runelite_launcher_settings(home)
+        options::check(home)
     }
     fn verify_rs3(&self, app: &Path) -> Result<(), VerifyError> {
         verify_rs3(app)

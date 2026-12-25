@@ -163,12 +163,15 @@ macOS. You can delete them at any time.
 The first account uses your normal RuneLite folder. Later ones get their own in
 `Games/Jagex-Profiles` in your home folder.
 
-Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first.
+Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first. On a Mac,
+also switch off "Start Lodestone when you sign in to your computer" before you move Lodestone to the Bin.
 
 ## When something goes wrong
 
 - Lodestone says what it couldn't do at the bottom of its window. Errors stay until
-  you close them.
+  you close them or start something else.
+- `log.txt` in the settings folder has the cause of what went wrong, without your logins or account names. It stays
+  on your computer and is at most 200 KB. Look through it before you add it to a report.
 - Ctrl and + make everything in the window larger, Ctrl and - smaller.
 - RuneLite's own logs are in `.runelite/logs` in the account's RuneLite folder.
 - Settings file damaged: Lodestone names the file. Delete it and add the accounts again.

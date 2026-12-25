@@ -1,6 +1,6 @@
 //! One interactive login attempt: generates the per-attempt `state`/`nonce`/
 //! PKCE values, and turns the helper's captured redirects into a verified
-//! account, enforcing every check in spec §6.2.
+//! account, with every check that the sign-in needs.
 
 use std::fmt;
 

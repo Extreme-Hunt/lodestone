@@ -36,7 +36,9 @@ pub enum AuthError {
     Http { what: &'static str, status: u16 },
     #[error("could not load Jagex's signing keys; try again later")]
     JwksUnavailable,
-    #[error("could not reach Jagex; check your internet connection")]
+    #[error(
+        "could not reach Jagex; check your internet connection, any VPN and your computer's clock"
+    )]
     Offline,
     #[error("sign-in was cancelled")]
     Cancelled,

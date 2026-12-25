@@ -3,6 +3,7 @@
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use crate::platform;
 
@@ -27,6 +28,18 @@ pub fn claim(dir: &Path) -> Option<Instance> {
     match file.try_lock() {
         Err(TryLockError::WouldBlock) => None,
         _ => Some(Instance(Some(file))),
+    }
+}
+
+/// Waits for another Lodestone that is ending.
+pub fn claim_within(dir: &Path, at_most: Duration) -> Option<Instance> {
+    let end = Instant::now() + at_most;
+    loop {
+        let claimed = claim(dir);
+        if claimed.is_some() || Instant::now() >= end {
+            return claimed;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 

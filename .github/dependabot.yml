@@ -1,0 +1,31 @@
+# Pull requests for newer versions, once a month and few at a time. Fixes for known
+# security problems don't wait for that: those come on their own, whatever is here.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    # Our copies of AccessKit are updated by hand, see vendor/README.md.
+    exclude-paths: ["vendor/**"]
+    ignore:
+      - dependency-name: "accesskit*"
+      - dependency-name: "atspi*"
+    schedule:
+      interval: monthly
+    # A bad version is usually found and taken back within days.
+    cooldown:
+      default-days: 7
+    groups:
+      # These only work together. Look at the pictures and at vendor/README.md.
+      window:
+        patterns: ["eframe", "egui*"]
+      small:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

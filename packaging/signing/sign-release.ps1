@@ -20,7 +20,7 @@ $names = 'windows-x64.msi', 'linux-amd64.deb', 'linux-x86_64.tar.gz', 'macos-arm
     ForEach-Object { "lodestone-$Version-$_" }
 $work = Join-Path ([IO.Path]::GetTempPath()) "lodestone-signing-$([Guid]::NewGuid().ToString('N'))"
 
-$release = gh release view $tag --repo $repository --json isDraft, targetCommitish | ConvertFrom-Json
+$release = gh release view $tag --repo $repository --json "isDraft,targetCommitish" | ConvertFrom-Json
 if (-not $release.isDraft) { throw "$tag is public already. Sign a release before publishing it." }
 $root = Split-Path (Split-Path $PSScriptRoot)
 $commit = git -C $root rev-parse HEAD

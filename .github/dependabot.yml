@@ -1,4 +1,5 @@
-# Pull requests for newer versions, once a month and few at a time. Fixes for known
+# Pull requests for newer versions, once a month and few at a time. The group
+# "small" merges by itself (workflows/dependabot.yml). Fixes for known
 # security problems don't wait for that: those come on their own, whatever is here.
 version: 2
 updates:

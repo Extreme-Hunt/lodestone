@@ -4,7 +4,8 @@ name: ci
 # marked ready for review, or when a commit message contains "[mac]".
 on:
   push:
-    branches-ignore: [release]
+    # Dependabot's branches are checked as pull requests.
+    branches-ignore: [release, "dependabot/**"]
   workflow_call:
   pull_request:
     types: [opened, synchronize, ready_for_review]

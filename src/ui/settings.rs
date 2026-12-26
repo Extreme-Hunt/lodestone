@@ -1,6 +1,8 @@
 //! The settings, in Jagex's own layout: sections on the left, one page on the
 //! right.
 
+use std::time::Duration;
+
 use eframe::egui::accesskit::{Live, Node, Role};
 use eframe::egui::epaint::StrokeKind;
 use eframe::egui::{
@@ -17,6 +19,9 @@ use crate::feeds::loader::Want;
 use crate::feeds::update;
 use crate::platform;
 use crate::preferences::{Background, NEWS_COUNTS};
+
+/// Long enough to see that something happened.
+const CHECK_SECONDS: f64 = 1.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Page {
@@ -599,8 +604,9 @@ impl LodestoneApp {
 
     fn about(&mut self, ui: &mut Ui) {
         ui.label(concat!("Lodestone ", env!("CARGO_PKG_VERSION")));
+        ui.add_space(4.0);
         self.newest_version(ui);
-        ui.add_space(8.0);
+        ui.add_space(16.0);
         ui.label("An unofficial launcher. Not made or endorsed by Jagex.");
         ui.add_space(8.0);
         let credits = "Castle wall and Torchlit ruin are made from free textures by Poly Haven. \
@@ -608,37 +614,75 @@ impl LodestoneApp {
         ui.label(RichText::new(credits).size(14.0).color(theme::WEAK_TEXT));
     }
 
-    /// Also after the notice in the window was closed.
+    /// Also after the notice in the window was closed. Its lines keep their
+    /// places, so that a check doesn't make them jump.
     fn newest_version(&mut self, ui: &mut Ui) {
-        let newer = self.newer();
-        let (text, action) = match (newer, self.check) {
-            (Some(version), _) => (format!("Lodestone {version} is available"), "Download"),
-            (None, Check::Running) => ("Checking for a new version…".into(), "Check now"),
-            (None, Check::Failed) => ("Couldn’t check for a new version".into(), "Try again"),
-            (None, Check::Done) => ("You have the newest version".into(), "Check now"),
-            (None, Check::NotYet) => (
-                "Lodestone doesn’t check for new versions by itself".into(),
-                "Check now",
-            ),
-        };
-        let name = match action {
-            "Download" => "Download the new Lodestone",
-            "Try again" => "Try again to check for a new version",
-            _ => "Check for a new version now",
+        let now = ui.input(|i| i.time);
+        // The answer mostly comes at once: too soon to see that it checked.
+        let just_clicked = self
+            .check_clicked_at
+            .is_some_and(|at| now < at + CHECK_SECONDS);
+        let newer = self.newer().filter(|_| !just_clicked);
+        let is_checking = just_clicked || newer.is_none() && self.check == Check::Running;
+        let (text, detail) = if is_checking {
+            ("Checking for a new version…".into(), String::new())
+        } else if let Some(version) = newer {
+            let text = format!("Lodestone {version} is available");
+            (text, "Download opens its page in your browser".into())
+        } else {
+            match self.check {
+                Check::Done => {
+                    ui.ctx().request_repaint_after(Duration::from_secs(60));
+                    let ago = now - self.checked_at.unwrap_or(now);
+                    ("You have the newest version".into(), checked(ago))
+                }
+                Check::Failed => (
+                    "Couldn’t check for a new version".into(),
+                    "Is this computer connected to the internet?".into(),
+                ),
+                _ => (
+                    "Lodestone doesn’t check for new versions by itself".into(),
+                    "You can switch that on in General".into(),
+                ),
+            }
         };
         ui.horizontal(|ui| {
-            ui.set_min_height(widgets::ROW);
+            ui.set_min_height(24.0);
             widgets::announce(&ui.label(text), Live::Polite);
-            ui.add_space(8.0);
-            if !widgets::quiet_button(ui, action, name).clicked() {
-                return;
-            }
-            if newer.is_some() {
-                self.browse(ui.ctx(), update::PAGE);
-            } else if self.check != Check::Running {
-                self.check_for_update(ui.ctx());
+            if is_checking {
+                ui.add(egui::Spinner::new().size(16.0).color(theme::GOLD));
             }
         });
+        ui.label(RichText::new(detail).size(14.0).color(theme::WEAK_TEXT));
+        ui.add_space(8.0);
+        let (action, name) = if newer.is_some() {
+            ("Download", "Download the new Lodestone")
+        } else if !is_checking && self.check == Check::Failed {
+            ("Try again", "Try again to check for a new version")
+        } else {
+            ("Check now", "Check for a new version now")
+        };
+        // Not disabled meanwhile: that would take the keyboard away from it.
+        if !widgets::quiet_button(ui, action, name).clicked() || is_checking {
+            return;
+        }
+        if newer.is_some() {
+            self.browse(ui.ctx(), update::PAGE);
+        } else {
+            self.check_clicked_at = Some(now);
+            self.check_for_update(ui.ctx());
+        }
+    }
+}
+
+fn checked(seconds_ago: f64) -> String {
+    let minutes = (seconds_ago / 60.0) as u64;
+    match (minutes / 60, minutes) {
+        (0, 0) => "Checked just now".into(),
+        (0, 1) => "Checked 1 minute ago".into(),
+        (0, _) => format!("Checked {minutes} minutes ago"),
+        (1, _) => "Checked 1 hour ago".into(),
+        (hours, _) => format!("Checked {hours} hours ago"),
     }
 }
 

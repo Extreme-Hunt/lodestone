@@ -191,6 +191,9 @@ pub struct LodestoneApp {
     newest: Option<Version>,
     newest_asked_at: Option<f64>,
     pub(super) check: Check,
+    pub(super) checked_at: Option<f64>,
+    /// When the user last asked for it.
+    pub(super) check_clicked_at: Option<f64>,
     /// Looked up again each time the settings open.
     pub(super) starts_by_itself: Option<bool>,
     pub(super) prefs: Preferences,
@@ -267,6 +270,8 @@ impl LodestoneApp {
             newest: None,
             newest_asked_at: None,
             check: Check::NotYet,
+            checked_at: None,
+            check_clicked_at: None,
             starts_by_itself: None,
             accounts: vec![],
             runelite_app: None,
@@ -527,6 +532,7 @@ impl LodestoneApp {
                 Want::Update => {
                     self.check = if let Some(Got::Update(version)) = got {
                         self.newest = Some(version);
+                        self.checked_at = Some(ctx.input(|i| i.time));
                         Check::Done
                     } else {
                         Check::Failed
@@ -746,6 +752,7 @@ impl LodestoneApp {
         if !self.prefs.check_for_updates {
             self.newest = None;
             self.check = Check::NotYet;
+            self.check_clicked_at = None;
         }
     }
 

@@ -1135,6 +1135,22 @@ fn about_tells_whether_there_is_a_newer_lodestone() {
         open_settings(&mut w, "About");
         w
     };
+    // It checks for long enough to see, however soon the answer is there.
+    let check = |w: &mut Window, button: &str| {
+        w.click(button);
+        // Time only passes with the steps here, a quarter of a second each.
+        let end = Instant::now() + Duration::from_secs(10);
+        let time = w.harness.ctx.input(|i| i.time);
+        while w.harness.state().loader.is_waiting() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+            w.harness.input_mut().time = Some(time + 0.1);
+            w.harness.step();
+        }
+        assert!(w.sees("Checking for a new version…"));
+        assert!(!w.sees("Download opens its page") && !w.sees("newest version"));
+        w.harness.run_steps(6);
+        assert!(!w.sees("Checking for a new version…"));
+    };
     // Also after the notice was closed.
     newest(Some("v99.0.0"));
     let mut closed = Preferences {
@@ -1153,8 +1169,7 @@ fn about_tells_whether_there_is_a_newer_lodestone() {
     closed.closed_update = None;
     let mut w = about(&closed);
     assert!(w.sees("doesn’t check for new versions by itself"));
-    w.click("Check for a new version now");
-    w.settle();
+    check(&mut w, "Check for a new version now");
     assert!(w.sees("Lodestone 99.0.0 is available"));
     w.press(Key::Escape);
     assert!(!w.sees("is available"));
@@ -1165,12 +1180,10 @@ fn about_tells_whether_there_is_a_newer_lodestone() {
     let mut w = about(&Preferences::default());
     assert!(w.sees("Couldn’t check for a new version"));
     newest(Some(concat!("v", env!("CARGO_PKG_VERSION"))));
-    w.click("Try again to check for a new version");
-    w.settle();
-    assert!(w.sees("You have the newest version"));
+    check(&mut w, "Try again to check for a new version");
+    assert!(w.sees("You have the newest version") && w.sees("Checked just now"));
     newest(Some("v99.0.0"));
-    w.click("Check for a new version now");
-    w.settle();
+    check(&mut w, "Check for a new version now");
     assert!(w.sees("Lodestone 99.0.0 is available"));
 }
 
@@ -1625,7 +1638,7 @@ fn pictures_of_the_update_notice() {
         *web.newest.lock().unwrap() = Some("v99.0.0".into());
         *web.notice.lock().unwrap() = notice.into();
         *web.written.lock().unwrap() = Some("Wed, 23 Dec 2099 10:00:58 GMT".into());
-        let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
+        let mut w = Window::with(web.clone(), web.clone(), SIZE).with_accounts();
         let shoot = |w: &mut Window, view: &str| {
             w.settle();
             let picture = w.harness.render().unwrap();
@@ -1646,6 +1659,12 @@ fn pictures_of_the_update_notice() {
         w.harness.state_mut().prefs.check_for_updates = false;
         w.harness.state_mut().forget_update();
         shoot(&mut w, "simple-about-off");
+        *web.newest.lock().unwrap() = Some(concat!("v", env!("CARGO_PKG_VERSION")).into());
+        w.click("Check for a new version now");
+        w.harness.state_mut().check_clicked_at = Some(f64::MAX);
+        shoot(&mut w, "simple-about-checking");
+        w.harness.state_mut().check_clicked_at = None;
+        shoot(&mut w, "simple-about-newest");
     }
 }
 

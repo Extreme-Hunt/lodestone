@@ -21,7 +21,8 @@ jobs:
           gh pr diff "$PR" > changes
           if new="$(grep '^+name = ' changes)"; then
               echo "::notice::Not by itself, because of new libraries: $(echo $new)"
-              gh pr merge "$PR" --disable-auto
+              # Fails when it was never on, which is fine.
+              gh pr merge "$PR" --disable-auto || true
           else
               gh pr merge "$PR" --auto --rebase
           fi

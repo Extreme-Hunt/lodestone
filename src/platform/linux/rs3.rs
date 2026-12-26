@@ -48,6 +48,7 @@ impl AppImageInstaller {
 impl From<DownloadError> for Rs3Error {
     fn from(e: DownloadError) -> Self {
         match e {
+            e @ DownloadError::NotFound(_) => Self::Http(e.to_string()),
             DownloadError::Http(e) => Self::Http(e),
             DownloadError::BadUrl(u) => Self::BadUrl(u),
             DownloadError::TooLarge => Self::TooLarge("RuneScape.AppImage".into()),

@@ -57,6 +57,15 @@ const SMALLEST: Vec2 = vec2(650.0, 460.0);
 
 pub type OpenAddress = Arc<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;
 
+/// The last look for a newer Lodestone.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Check {
+    NotYet,
+    Running,
+    Failed,
+    Done,
+}
+
 /// Whoever comes first waits for the worker.
 pub type SharedFinish = Rc<RefCell<Option<Finish>>>;
 
@@ -181,6 +190,7 @@ pub struct LodestoneApp {
     /// The newest Lodestone, also when it is this one.
     newest: Option<Version>,
     newest_asked_at: Option<f64>,
+    pub(super) check: Check,
     /// Looked up again each time the settings open.
     pub(super) starts_by_itself: Option<bool>,
     pub(super) prefs: Preferences,
@@ -256,6 +266,7 @@ impl LodestoneApp {
             in_tray: false,
             newest: None,
             newest_asked_at: None,
+            check: Check::NotYet,
             starts_by_itself: None,
             accounts: vec![],
             runelite_app: None,
@@ -514,9 +525,12 @@ impl LodestoneApp {
                     }
                 }
                 Want::Update => {
-                    if let Some(Got::Update(version)) = got {
+                    self.check = if let Some(Got::Update(version)) = got {
                         self.newest = Some(version);
-                    }
+                        Check::Done
+                    } else {
+                        Check::Failed
+                    };
                 }
                 Want::Picture(url) => {
                     let ready = picture(got, "news");
@@ -694,17 +708,15 @@ impl LodestoneApp {
         }
         if self.prefs.check_for_updates {
             // Without an answer, such as before there is internet, it asks again.
-            let every = match self.newest {
-                Some(_) => UPDATE_SECONDS,
-                None => NOTICE_SECONDS,
+            let every = match self.check {
+                Check::Done => UPDATE_SECONDS,
+                _ => NOTICE_SECONDS,
             };
             if self.newest_asked_at.is_none_or(|t| due(t, every)) {
-                self.newest_asked_at = Some(now);
-                self.loader.ask(Want::Update);
+                self.check_for_update(ctx);
             }
             ctx.request_repaint_after(Duration::from_secs_f64(every));
         } else {
-            self.newest = None;
             self.newest_asked_at = None;
         }
     }
@@ -723,11 +735,29 @@ impl LodestoneApp {
             .retain(|_, picture| !matches!(picture, Picture::Failed));
     }
 
+    pub(super) fn check_for_update(&mut self, ctx: &egui::Context) {
+        self.newest_asked_at = Some(ctx.input(|i| i.time));
+        self.check = Check::Running;
+        self.loader.ask(Want::Update);
+    }
+
+    /// What someone who switched the check off asked for once gets old.
+    pub(super) fn forget_update(&mut self) {
+        if !self.prefs.check_for_updates {
+            self.newest = None;
+            self.check = Check::NotYet;
+        }
+    }
+
+    pub(super) fn newer(&self) -> Option<Version> {
+        self.newest.filter(|v| *v > Version::this())
+    }
+
     /// A newer Lodestone that the user hasn't closed the notice of.
     pub(super) fn update(&self) -> Option<Version> {
         let is_closed = |v: &Version| self.prefs.closed_update == Some(v.to_string());
-        self.newest
-            .filter(|v| self.prefs.check_for_updates && *v > Version::this() && !is_closed(v))
+        self.newer()
+            .filter(|v| self.prefs.check_for_updates && !is_closed(v))
     }
 
     /// Whether the work in this notice of the game was seen to be over.

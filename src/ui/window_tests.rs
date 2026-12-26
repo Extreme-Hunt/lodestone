@@ -1126,6 +1126,55 @@ fn a_newer_lodestone_is_told_once_and_only_when_wanted() {
 }
 
 #[test]
+fn about_tells_whether_there_is_a_newer_lodestone() {
+    let web = FakeWeb::default();
+    let newest = |tag: Option<&str>| *web.newest.lock().unwrap() = tag.map(Into::into);
+    let about = |prefs: &Preferences| {
+        let mut w = Window::remembering(web.clone(), web.clone(), SIZE, prefs).with_accounts();
+        w.settle();
+        open_settings(&mut w, "About");
+        w
+    };
+    // Also after the notice was closed.
+    newest(Some("v99.0.0"));
+    let mut closed = Preferences {
+        closed_update: Some("99.0.0".into()),
+        ..Default::default()
+    };
+    let mut w = about(&closed);
+    assert!(w.sees("Lodestone 99.0.0 is available"));
+    w.click("Download the new Lodestone");
+    assert_eq!(w.opened(1), [update::PAGE]);
+    w.press(Key::Escape);
+    assert!(!w.sees("is available"), "stays closed in the window");
+
+    // Switched off, it only looks when asked, and only tells it here.
+    closed.check_for_updates = false;
+    closed.closed_update = None;
+    let mut w = about(&closed);
+    assert!(w.sees("doesn’t check for new versions by itself"));
+    w.click("Check for a new version now");
+    w.settle();
+    assert!(w.sees("Lodestone 99.0.0 is available"));
+    w.press(Key::Escape);
+    assert!(!w.sees("is available"));
+    open_settings(&mut w, "About");
+    assert!(w.sees("doesn’t check for new versions by itself"));
+
+    newest(None);
+    let mut w = about(&Preferences::default());
+    assert!(w.sees("Couldn’t check for a new version"));
+    newest(Some(concat!("v", env!("CARGO_PKG_VERSION"))));
+    w.click("Try again to check for a new version");
+    w.settle();
+    assert!(w.sees("You have the newest version"));
+    newest(Some("v99.0.0"));
+    w.click("Check for a new version now");
+    w.settle();
+    assert!(w.sees("Lodestone 99.0.0 is available"));
+}
+
+#[test]
 fn a_notice_that_is_over_is_not_shown() {
     let web = FakeWeb::default();
     *web.notice.lock().unwrap() =
@@ -1586,10 +1635,17 @@ fn pictures_of_the_update_notice() {
         shoot(&mut w, "full");
         w.click("Settings");
         shoot(&mut w, "settings");
+        w.click("About");
+        shoot(&mut w, "about");
         w.press(Key::Escape);
         w.click("Simple view");
         w.harness.set_size(SIMPLE_SIZE);
         shoot(&mut w, "simple");
+        open_settings(&mut w, "About");
+        shoot(&mut w, "simple-about");
+        w.harness.state_mut().prefs.check_for_updates = false;
+        w.harness.state_mut().forget_update();
+        shoot(&mut w, "simple-about-off");
     }
 }
 

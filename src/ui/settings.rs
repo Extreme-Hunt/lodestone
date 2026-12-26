@@ -8,12 +8,13 @@ use eframe::egui::{
     UiBuilder, UiKind, WidgetInfo, pos2, vec2,
 };
 
-use super::app::{Dialog, Draft, LodestoneApp, Pick, Picture, Task};
+use super::app::{Check, Dialog, Draft, LodestoneApp, Pick, Picture, Task};
 use super::play_panel::choice_field;
 use super::{theme, widgets};
 use crate::clients::{Client, wrapper};
 use crate::controller::Command;
 use crate::feeds::loader::Want;
+use crate::feeds::update;
 use crate::platform;
 use crate::preferences::{Background, NEWS_COUNTS};
 
@@ -178,6 +179,7 @@ impl LodestoneApp {
             return;
         }
         self.starts_by_itself = None;
+        self.forget_update();
         // They get another chance the next time.
         self.previews
             .retain(|_, preview| !matches!(preview, Picture::Failed));
@@ -595,13 +597,48 @@ impl LodestoneApp {
         });
     }
 
-    fn about(&self, ui: &mut Ui) {
+    fn about(&mut self, ui: &mut Ui) {
         ui.label(concat!("Lodestone ", env!("CARGO_PKG_VERSION")));
+        self.newest_version(ui);
+        ui.add_space(8.0);
         ui.label("An unofficial launcher. Not made or endorsed by Jagex.");
         ui.add_space(8.0);
         let credits = "Castle wall and Torchlit ruin are made from free textures by Poly Haven. \
                        The lettering is Cabin and Cinzel, under the SIL Open Font License.";
         ui.label(RichText::new(credits).size(14.0).color(theme::WEAK_TEXT));
+    }
+
+    /// Also after the notice in the window was closed.
+    fn newest_version(&mut self, ui: &mut Ui) {
+        let newer = self.newer();
+        let (text, action) = match (newer, self.check) {
+            (Some(version), _) => (format!("Lodestone {version} is available"), "Download"),
+            (None, Check::Running) => ("Checking for a new version…".into(), "Check now"),
+            (None, Check::Failed) => ("Couldn’t check for a new version".into(), "Try again"),
+            (None, Check::Done) => ("You have the newest version".into(), "Check now"),
+            (None, Check::NotYet) => (
+                "Lodestone doesn’t check for new versions by itself".into(),
+                "Check now",
+            ),
+        };
+        let name = match action {
+            "Download" => "Download the new Lodestone",
+            "Try again" => "Try again to check for a new version",
+            _ => "Check for a new version now",
+        };
+        ui.horizontal(|ui| {
+            ui.set_min_height(widgets::ROW);
+            widgets::announce(&ui.label(text), Live::Polite);
+            ui.add_space(8.0);
+            if !widgets::quiet_button(ui, action, name).clicked() {
+                return;
+            }
+            if newer.is_some() {
+                self.browse(ui.ctx(), update::PAGE);
+            } else if self.check != Check::Running {
+                self.check_for_update(ui.ctx());
+            }
+        });
     }
 }
 

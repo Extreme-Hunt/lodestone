@@ -4,8 +4,8 @@ version: 2
 updates:
   - package-ecosystem: cargo
     directory: /
-    # Our copies of AccessKit are updated by hand, see vendor/README.md.
-    exclude-paths: ["vendor/**"]
+    # Our copies of AccessKit are updated by hand, see vendor/README.md. Leaving out
+    # their folder doesn't work: cargo can't read the project without it.
     ignore:
       - dependency-name: "accesskit*"
       - dependency-name: "atspi*"

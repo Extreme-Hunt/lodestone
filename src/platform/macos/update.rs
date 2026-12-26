@@ -27,7 +27,7 @@ fn can_replace(app: &Path) -> bool {
         || app
             .components()
             .any(|part| part.as_os_str() == "AppTranslocation");
-    !away && app.parent().is_some_and(|dir| is_writable(dir))
+    !away && app.parent().is_some_and(is_writable)
 }
 
 fn is_writable(dir: &Path) -> bool {

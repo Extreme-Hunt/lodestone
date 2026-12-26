@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+
 use crate::files;
 use crate::update::{Update, UpdateError, Way};
 
@@ -67,29 +69,22 @@ impl Drop for Disk {
     }
 }
 
-/// The old one stays until the new one is complete next to it.
+/// The new one is made complete next to the old one, and then they change
+/// places in one step: there always is an app.
 fn replace_app(new: &Path, app: &Path) -> Result<(), UpdateError> {
-    let beside = |name: &str| app.with_file_name(format!(".Lodestone-{name}.app"));
-    let (ready, old) = (beside("new"), beside("old"));
+    let ready = app.with_file_name(format!(".Lodestone-{}.app", std::process::id()));
     let result = (|| {
         files::remove(&ready)?;
-        files::remove(&old)?;
         let copied = "the new version couldn’t be copied — check your free disk space";
         run(Command::new("/usr/bin/ditto").arg(new).arg(&ready), copied)?;
         let mut check = Command::new("/usr/bin/codesign");
         check.args(["--verify", "--strict"]).arg(&ready);
         run(&mut check, "the new version is damaged")?;
-        std::fs::rename(app, &old).map_err(not_allowed)?;
-        if let Err(e) = std::fs::rename(&ready, app) {
-            std::fs::rename(&old, app)?;
-            return Err(not_allowed(e));
-        }
-        Ok(())
+        renameat_with(CWD, &ready, CWD, app, RenameFlags::EXCHANGE)
+            .map_err(|e| not_allowed(e.into()))
     })();
+    // The old one, or a new one that isn't right.
     let _ = files::remove(&ready);
-    if app.exists() {
-        let _ = files::remove(&old);
-    }
     result
 }
 
@@ -168,6 +163,7 @@ mod tests {
             version: Version::this(),
             file,
             sha256: String::new(),
+            list: PathBuf::new(),
         };
         let exe = installed.join("Contents/MacOS/lodestone");
         way(&exe).unwrap().install(&update).unwrap();

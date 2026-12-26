@@ -141,6 +141,7 @@ impl Updater for FakeUpdater {
             version,
             file: "new".into(),
             sha256: String::new(),
+            list: PathBuf::new(),
         })
     }
     fn install(&self, _: &Update) -> Result<(), UpdateError> {
@@ -2012,6 +2013,20 @@ impl Window {
         }
     }
 
+    /// What the window asks of the system after this event.
+    fn after(&mut self, event: ViewportEvent) -> Vec<ViewportCommand> {
+        let input = self.harness.input_mut();
+        let window = input.viewports.entry(ViewportId::ROOT).or_default();
+        window.events = vec![event];
+        self.harness.step();
+        let output = &self.harness.output().viewport_output[&ViewportId::ROOT];
+        let commands = output.commands.clone();
+        let input = self.harness.input_mut();
+        let window = input.viewports.entry(ViewportId::ROOT).or_default();
+        window.events.clear();
+        commands
+    }
+
     /// Whether the window was asked to close, within some frames.
     fn closes(&mut self) -> bool {
         (0..40).any(|_| {
@@ -2043,6 +2058,9 @@ fn an_update_is_downloaded_installed_and_opened() {
     *w.updater.fetched.lock().unwrap() = Some(Ok(()));
     w.until("Installing Lodestone 99.0.0…");
     assert!(!w.sees("Cancel the update"));
+    // Closing halfway could leave an update that isn't whole.
+    let stays = ViewportCommand::CancelClose;
+    assert!(w.after(ViewportEvent::Close).contains(&stays));
     assert!(w.reopen.borrow().is_none());
     *w.updater.installed.lock().unwrap() = Some(Ok(()));
     assert!(w.closes(), "also when closing leads to the tray");

@@ -6,7 +6,7 @@
 set -euo pipefail
 
 [[ -f /.dockerenv ]] || { echo "error: only run this in a container" >&2; exit 2; }
-DIST="$(dirname "$0")/../../dist"
+DIST="$(realpath "$(dirname "$0")/../../dist")"
 say() { echo "ok    $*"; }
 fail() { echo "WRONG $*" >&2; exit 1; }
 as_player() { su player -c "$*"; }
@@ -38,18 +38,32 @@ if command -v apt-get >/dev/null; then
     apt-get install -yq xvfb x11-utils dbus mesa-vulkan-drivers libgl1-mesa-dri >/dev/null 2>&1
     useradd -m player
     opens /usr/bin/lodestone
-    # As Lodestone does after the password question, which a container doesn't have.
-    cp "$DIST"/lodestone-*.deb /tmp/new.deb
+    # As Lodestone does after the password question, which a container doesn't
+    # have. Signed with a key of its own: the real one isn't here.
+    cd /tmp
+    openssl genrsa -out test.key 3072 2>/dev/null
+    openssl rsa -in test.key -pubout -outform DER -out test.der 2>/dev/null
+    sign() { { openssl dgst -sha256 -sign test.key "$1" | base64 -w0; echo; cat "$1"; } > "$1.signed"; }
+    cp "$DIST"/lodestone-*.deb new.deb
+    name="$(basename "$DIST"/lodestone-*.deb)"
+    entry() { printf '{"version":"1.2.3","files":[{"name":"%s","size":1,"sha256":"%s"}]}' "$name" "$1"; }
+    entry "$(sha256sum new.deb | cut -d' ' -f1)" > good
+    entry "$(printf '0%.0s' $(seq 64))" > other
+    sign good; sign other
+    refused() {
+        if /usr/lib/lodestone/install-update new.deb "$1" 2>update.log; then fail "it installs with $1"; fi
+        grep -q "error: the update $2" update.log || { cat update.log; fail "it doesn't say why"; }
+    }
     sum="$(sha256sum /usr/bin/lodestone)"
     echo changed >> /usr/bin/lodestone
-    if /usr/lib/lodestone/install-update /tmp/new.deb "$(printf '0%.0s' $(seq 64))" 2>/tmp/update.log; then
-        fail "it installs a file with another hash"
-    fi
-    grep -q "error: the update was changed" /tmp/update.log || fail "it doesn't say why"
-    /usr/lib/lodestone/install-update /tmp/new.deb "$(sha256sum /tmp/new.deb | cut -d' ' -f1)" >/tmp/update.log 2>&1 ||
-        { cat /tmp/update.log; fail "updating"; }
+    refused good.signed "isn't signed"
+    cp test.der /usr/lib/lodestone/update-key.der
+    refused good "isn't signed"
+    refused other.signed "was changed"
+    /usr/lib/lodestone/install-update new.deb good.signed >update.log 2>&1 || { cat update.log; fail "updating"; }
     sha256sum --check --status <<<"$sum" || fail "the update isn't there"
-    say "it updates, and refuses a changed file"
+    cmp -s test.der /usr/lib/lodestone/update-key.der && fail "the key isn't the one of the package"
+    say "it updates, and refuses what is changed or not signed"
     opens /usr/bin/lodestone
     apt-get remove -yq lodestone >/dev/null 2>&1
     [[ -z "$(find /usr -iname '*lodestone*')" ]] || fail "files stay behind"

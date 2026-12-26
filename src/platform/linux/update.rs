@@ -6,7 +6,7 @@ use std::process::{Command, Output, Stdio};
 
 use crate::update::{Update, UpdateError, Way};
 
-/// Runs as root: checks the file once more and installs it. In the .deb, with
+/// Runs as root: checks the signature itself and installs the file. In the .deb, with
 /// the text of the password question (packaging/linux).
 const INSTALL: &str = "/usr/lib/lodestone/install-update";
 const PKEXEC: &str = "/usr/bin/pkexec";
@@ -34,7 +34,7 @@ impl Way for Deb {
         let done = Command::new(PKEXEC)
             .arg(INSTALL)
             .arg(&update.file)
-            .arg(&update.sha256)
+            .arg(&update.list)
             .stdin(Stdio::null())
             .output()?;
         deb_result(&done)
@@ -167,6 +167,7 @@ mod tests {
             version,
             file,
             sha256: String::new(),
+            list: PathBuf::new(),
         };
         let why = Archive.install(&update).unwrap_err();
         assert_eq!(why.to_string(), "it ran");

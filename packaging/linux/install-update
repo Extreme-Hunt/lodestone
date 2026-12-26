@@ -1,20 +1,30 @@
 #!/bin/sh
 # Installs an update of Lodestone. Lodestone runs it as root, after the system
-# asked for a password (the .policy file next to this one in packaging/linux):
+# asked for a password (packaging/linux/lodestone.policy):
 #
-#   install-update <file.deb> <sha256>
+#   install-update <file.deb> <signed list>
+#
+# Any program can ask for this, so it only believes the signature on the list
+# (src/update.rs): on the first line, of everything after it.
 set -eu
-umask 077
-[ $# -eq 2 ] || { echo "error: this is for Lodestone itself" >&2; exit 2; }
+fail() { echo "error: $*" >&2; exit 1; }
+[ $# -eq 2 ] || fail "this is for Lodestone itself"
 export DEBIAN_FRONTEND=noninteractive
 
-# A copy that only root can change, checked after copying.
+# Copies that only root can change, checked after copying.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cp -- "$1" "$work/lodestone.deb"
-echo "$2  $work/lodestone.deb" | sha256sum --check --status ||
-    { echo "error: the update was changed after its download" >&2; exit 1; }
-[ "$(dpkg-deb --field "$work/lodestone.deb" Package)" = lodestone ] ||
-    { echo "error: this isn't Lodestone" >&2; exit 1; }
-# Not as another user: that one can't read the copy.
-apt-get install -y -o APT::Sandbox::User=root -o DPkg::Lock::Timeout=60 "$work/lodestone.deb"
+cp -- "$2" "$work/signed"
+
+unsigned="the update isn't signed by the maker of Lodestone"
+head -n 1 "$work/signed" | base64 -d > "$work/signature" 2>/dev/null || fail "$unsigned"
+tail -n +2 "$work/signed" > "$work/list"
+openssl pkey -pubin -inform DER -in /usr/lib/lodestone/update-key.der -out "$work/key"
+openssl dgst -sha256 -verify "$work/key" -signature "$work/signature" "$work/list" >/dev/null 2>&1 || fail "$unsigned"
+
+sha256="$(sed -n 's/.*"name":"lodestone-[0-9.]*-linux-amd64\.deb","size":[0-9]*,"sha256":"\([0-9a-f]\{64\}\)".*/\1/p' "$work/list")"
+[ -n "$sha256" ] || fail "$unsigned"
+echo "$sha256  $work/lodestone.deb" | sha256sum --check --status || fail "the update was changed after its download"
+# Refuses an older version. Not as another user: that one can't read the copy.
+apt-get install -y --reinstall -o APT::Sandbox::User=root -o DPkg::Lock::Timeout=60 "$work/lodestone.deb"

@@ -27,6 +27,7 @@ use crate::clients::download::HttpWeb;
 use crate::controller::{self, Deps};
 use crate::feeds::loader::{Loader, Sources};
 use crate::feeds::servers;
+use crate::files;
 use crate::instance;
 use crate::ipc::{self, HelperResponse};
 use crate::log;
@@ -133,6 +134,10 @@ pub fn run() {
         drop(instance);
         if let Err(e) = platform::update::reopen(&exe, &update) {
             log::note("opening Lodestone after an update", &e);
+            // Better the old one than none.
+            let why = "it couldn’t be started".to_owned();
+            update::leave_note(&dir, &update.version.to_string(), Some(why));
+            let _ = std::process::Command::new(&exe).spawn();
         }
     }
 }
@@ -140,10 +145,13 @@ pub fn run() {
 /// `exe` is this program.
 fn updater(exe: &std::path::Path) -> Option<std::sync::Arc<dyn Updater>> {
     let way = update::IS_PACKAGED.then(|| platform::update::way(exe))??;
+    let dir = platform::cache_dir().join("update");
+    // Of earlier updates. What is still in use goes the next time.
+    let _ = files::remove(&dir);
     Some(std::sync::Arc::new(SignedUpdater {
         web: Box::new(HttpWeb::new()),
         way,
-        dir: platform::cache_dir().join("update"),
+        dir,
     }))
 }
 

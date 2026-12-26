@@ -402,6 +402,11 @@ impl LodestoneApp {
 
     /// The user closes the window: into the tray, if that is what they chose.
     fn close(&mut self, ctx: &egui::Context) {
+        // It closes by itself in a moment.
+        if self.is_installing() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            return;
+        }
         let Some(tray) = &mut self.tray else { return };
         if self.quitting || !self.prefs.close_to_tray {
             return;

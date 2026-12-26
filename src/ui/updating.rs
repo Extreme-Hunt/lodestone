@@ -48,6 +48,12 @@ impl LodestoneApp {
         }
     }
 
+    /// Closing now could leave an update that isn't whole.
+    pub(super) fn is_installing(&self) -> bool {
+        let stage = self.updating.as_ref().map(|updating| &updating.stage);
+        matches!(stage, Some(Stage::Installing(..)))
+    }
+
     /// Whether Update is offered, or else Download.
     pub(super) fn can_update(&self) -> bool {
         self.updater.is_some() && !self.update_failed

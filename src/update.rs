@@ -4,6 +4,7 @@
 //! is per system, in `platform`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rsa::pkcs8::DecodePublicKey;
 use rsa::{Pkcs1v15Sign, PublicKey};
@@ -43,6 +44,8 @@ pub struct Update {
     pub version: Version,
     pub file: PathBuf,
     pub sha256: String,
+    /// What the maker signed, for who doesn't take our word for it.
+    pub list: PathBuf,
 }
 
 /// How this Lodestone gets a newer one in its place.
@@ -64,7 +67,7 @@ pub trait Way: Send + Sync {
 pub struct SignedUpdater {
     pub web: Box<dyn Web>,
     pub way: Box<dyn Way>,
-    /// Emptied before every download.
+    /// Every download gets a folder of its own in here.
     pub dir: PathBuf,
 }
 
@@ -93,12 +96,17 @@ impl SignedUpdater {
             let url = Url::parse(&address).map_err(|_| DownloadError::BadUrl(address))?;
             self.web.get(&url, limit, received).map(|reply| reply.body)
         };
-        let list = get(
+        let signed = get(
             &format!("lodestone-{version}-update.txt"),
             MAX_LIST,
             &|_| {},
-        )?;
-        let list = read_list(key, &list).ok_or(UpdateError::NotSigned)?;
+        )
+        .map_err(|e| match e {
+            // A release that nobody signed.
+            DownloadError::NotFound(_) => UpdateError::NotSigned,
+            e => e.into(),
+        })?;
+        let list = read_list(key, &signed).ok_or(UpdateError::NotSigned)?;
         let name = format!("lodestone-{version}-{}", self.way.file());
         let entry = list
             .files
@@ -116,14 +124,20 @@ impl SignedUpdater {
         if sha256_hex(&body) != entry.sha256 {
             return Err(UpdateError::NotSigned);
         }
-        files::remove(&self.dir)?;
-        platform::create_private_dir(&self.dir)?;
-        let file = self.dir.join(&name);
+        // A cancelled download may still be at work in another one.
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = self.dir.join(format!("{}-{number}", std::process::id()));
+        files::remove(&dir)?;
+        platform::create_private_dir(&dir)?;
+        let (file, list_file) = (dir.join(&name), dir.join("update.txt"));
         files::replace(&file, &body)?;
+        files::replace(&list_file, &signed)?;
         Ok(Update {
             version,
             file,
             sha256: entry.sha256.clone(),
+            list: list_file,
         })
     }
 }
@@ -295,8 +309,6 @@ pub mod tests {
     #[test]
     fn a_signed_file_is_downloaded_and_kept() {
         let s = setup();
-        std::fs::create_dir(&s.updater.dir).unwrap();
-        std::fs::write(s.updater.dir.join("earlier"), "x").unwrap();
         let seen = Mutex::new(0.0);
         let update = s
             .updater
@@ -307,7 +319,11 @@ pub mod tests {
         assert_eq!(*seen.lock().unwrap(), 1.0);
         assert_eq!(std::fs::read(&update.file).unwrap(), FILE);
         assert_eq!(update.sha256, sha256_hex(FILE));
-        assert_eq!(std::fs::read_dir(&s.updater.dir).unwrap().count(), 1);
+        assert!(std::fs::read(&update.list).unwrap().ends_with(b"}"));
+        // One that was cancelled can't touch the files of the next.
+        let next = s.fetch("99.0.0").unwrap();
+        assert_ne!(update.file.parent(), next.file.parent());
+        assert!(update.file.exists());
     }
 
     #[test]
@@ -348,6 +364,22 @@ pub mod tests {
             };
             refused(&old_release, old);
         }
+    }
+
+    #[test]
+    fn a_release_that_nobody_signed_is_not_a_problem_of_the_internet() {
+        struct Missing;
+        impl Web for Missing {
+            fn get(&self, _: &Url, _: u64, _: &dyn Fn(u64)) -> Result<Reply, DownloadError> {
+                Err(DownloadError::NotFound("github.com".into()))
+            }
+            fn head(&self, _: &Url) -> Result<Reply, DownloadError> {
+                unreachable!()
+            }
+        }
+        let mut s = setup();
+        s.updater.web = Box::new(Missing);
+        assert!(matches!(s.fetch("99.0.0"), Err(UpdateError::NotSigned)));
     }
 
     #[test]

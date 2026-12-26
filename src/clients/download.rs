@@ -9,6 +9,8 @@ use url::Url;
 pub enum DownloadError {
     #[error("network error: {0}")]
     Http(String),
+    #[error("HTTP 404 from {0}")]
+    NotFound(String),
     #[error("not a secure web address: {0}")]
     BadUrl(String),
     #[error("the download is larger than expected")]
@@ -64,11 +66,14 @@ fn http_error(e: impl std::fmt::Display) -> DownloadError {
 }
 
 fn check(url: &Url, status: ureq::http::StatusCode) -> Result<(), DownloadError> {
-    if status.as_u16() == 200 {
-        Ok(())
-    } else {
-        let host = url.host_str().unwrap_or_default();
-        Err(DownloadError::Http(format!("HTTP {status} from {host}")))
+    let host = || url.host_str().unwrap_or_default().to_owned();
+    match status.as_u16() {
+        200 => Ok(()),
+        404 => Err(DownloadError::NotFound(host())),
+        _ => {
+            let text = format!("HTTP {status} from {}", host());
+            Err(DownloadError::Http(text))
+        }
     }
 }
 

@@ -46,6 +46,7 @@ install -Dm644 assets/icon/AppIcon.png "$ROOT/usr/share/icons/hicolor/512x512/ap
 install -Dm644 LICENSE "$ROOT/usr/share/doc/lodestone/copyright"
 install -Dm644 "$LICENCES" "$ROOT/usr/share/doc/lodestone/Licences.html"
 install -Dm755 packaging/linux/install-update "$ROOT/usr/lib/lodestone/install-update"
+install -Dm644 assets/keys/lodestone-update.der "$ROOT/usr/lib/lodestone/update-key.der"
 install -Dm644 packaging/linux/lodestone.policy \
     "$ROOT/usr/share/polkit-1/actions/io.github.extreme-hunt.lodestone.policy"
 # It wants to be in a source package.
@@ -66,6 +67,7 @@ Maintainer: Extreme-Hunt <10193417+Extreme-Hunt@users.noreply.github.com>
 Homepage: https://github.com/Extreme-Hunt/lodestone
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
 Depends: $LINKED,
+ openssl,
  libegl1, libwayland-client0, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0
 Recommends: libasound2, pkexec | policykit-1, libvulkan1, xdg-desktop-portal, xdg-utils
 Suggests: gnome-keyring

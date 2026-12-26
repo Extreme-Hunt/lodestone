@@ -17,11 +17,11 @@ fn main() {
     let way = way(&exe).expect("this one can't be replaced");
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     assert!(name.ends_with(way.file()), "{name} isn't for it");
-    // Next to a copy, as Lodestone has it in its own folder.
     let update = Update {
         version: Version::this(),
         sha256: String::new(),
         file: file.clone(),
+        list: PathBuf::new(),
     };
     way.install(&update).unwrap_or_else(|e| panic!("{e}"));
     println!("installed");

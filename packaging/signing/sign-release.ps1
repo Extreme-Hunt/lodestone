@@ -3,8 +3,11 @@
 #
 #   pwsh -File packaging\signing\sign-release.ps1 1.2.3
 #
-# Needs GitHub's tool (gh), the key of new-key.ps1, and its password.
-#Requires -Version 7
+# Needs GitHub's tool (gh), the key of new-key.ps1, and its password. Run it from
+# the source code of that release, as you know it: GitHub's word for what it was
+# built from isn't enough, because the signature protects against someone who
+# got into GitHub.
+#Requires -Version 7.4
 param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -19,6 +22,16 @@ $work = Join-Path ([IO.Path]::GetTempPath()) "lodestone-signing-$([Guid]::NewGui
 
 $release = gh release view $tag --repo $repository --json isDraft, targetCommitish | ConvertFrom-Json
 if (-not $release.isDraft) { throw "$tag is public already. Sign a release before publishing it." }
+$root = Split-Path (Split-Path $PSScriptRoot)
+$commit = git -C $root rev-parse HEAD
+if (git -C $root status --porcelain) { throw "$root has changes that aren't committed." }
+if ($release.targetCommitish -ne $commit) {
+    throw "The draft is built from $($release.targetCommitish), but this folder has $commit."
+}
+$before = git -C $root describe --tags --abbrev=0 "$commit^"
+Write-Host "Changes since ${before}:"
+git -C $root --no-pager log --format='  %h %s' "$before..$commit"
+if ((Read-Host "`nAre these all yours? (yes/no)") -ne 'yes') { throw 'Not signed.' }
 New-Item -ItemType Directory $work | Out-Null
 try {
     Write-Host "Downloading the draft of $Version..."
@@ -26,8 +39,8 @@ try {
     $files = foreach ($name in $names) {
         $file = Join-Path $work $name
         # That GitHub built it from the source code, and nobody changed it since.
-        gh attestation verify $file --repo $repository --source-digest $release.targetCommitish `
-            --signer-workflow "$repository/.github/workflows/release.yml" | Out-Null
+        gh attestation verify $file --repo $repository --source-digest $commit `
+            --signer-workflow "$repository/.github/workflows/release.yml" --deny-self-hosted-runners | Out-Null
         Write-Host "ok    GitHub built $name"
         [ordered]@{
             name   = $name

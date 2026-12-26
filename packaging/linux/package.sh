@@ -19,7 +19,10 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 # Rust puts the paths of source files in the program, and with them your user name.
-CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~" cargo build --release --locked
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"
+# So that Lodestone may replace itself by a newer download (src/update.rs).
+export LODESTONE_PACKAGED=1
+cargo build --release --locked
 PROGRAM="$TARGET/release/lodestone"
 if grep -qF "$HOME" "$PROGRAM"; then
     echo "error: the program contains $HOME" >&2
@@ -42,6 +45,9 @@ install -Dm644 packaging/linux/lodestone.desktop "$ROOT/usr/share/applications/l
 install -Dm644 assets/icon/AppIcon.png "$ROOT/usr/share/icons/hicolor/512x512/apps/lodestone.png"
 install -Dm644 LICENSE "$ROOT/usr/share/doc/lodestone/copyright"
 install -Dm644 "$LICENCES" "$ROOT/usr/share/doc/lodestone/Licences.html"
+install -Dm755 packaging/linux/install-update "$ROOT/usr/lib/lodestone/install-update"
+install -Dm644 packaging/linux/lodestone.policy \
+    "$ROOT/usr/share/polkit-1/actions/io.github.extreme-hunt.lodestone.policy"
 # It wants to be in a source package.
 mkdir -p "$WORK/debian"
 printf 'Source: lodestone\n\nPackage: lodestone\nArchitecture: amd64\n' > "$WORK/debian/control"
@@ -61,7 +67,7 @@ Homepage: https://github.com/Extreme-Hunt/lodestone
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
 Depends: $LINKED,
  libegl1, libwayland-client0, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0
-Recommends: libasound2, libvulkan1, xdg-desktop-portal, xdg-utils
+Recommends: libasound2, pkexec | policykit-1, libvulkan1, xdg-desktop-portal, xdg-utils
 Suggests: gnome-keyring
 Description: unofficial launcher for RuneScape with several Jagex accounts
  Sign in once per account, then start any of your characters with one click.

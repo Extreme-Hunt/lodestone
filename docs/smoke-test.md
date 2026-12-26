@@ -45,6 +45,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P33 | Settings, Startup and closing: start Lodestone when you sign in; restart the computer | Lodestone opens by itself, and the news appears once there is internet | | |
 | P34 | Windows: switch Lodestone off in Task Manager, Startup apps, then open Lodestone's settings | the box is no longer ticked; ticking it switches it on again | | n/a |
 | P35 | Windows: choose to keep it in the system tray and close the window; click the icon; close again and start Lodestone from the Start menu; close again, right-click the icon and quit | the icon appears as soon as it is chosen and stays while the window is open; the window comes back to the front both times; quitting removes the icon | | n/a |
+| P36 | With a newer version published: press Update in the notice, with a game open that Lodestone started | it downloads, closes, installs and opens again as the new version, and says so; the game stays open; accounts and settings are still there. On Ubuntu and Debian it asks for your password | | |
+| P37 | Update again, but press Cancel: in the download; on Windows in the installer; on Ubuntu in the password question | the old version stays or opens again, says what happened, and offers Download after the last two | | |
 
 ## macOS: setup checks
 

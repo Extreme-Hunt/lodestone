@@ -12,7 +12,7 @@ use super::app::{Dialog, LodestoneApp, Task};
 use super::order::Order;
 use super::{settings, theme, widgets};
 use crate::controller::Command;
-use crate::feeds::{Game, update};
+use crate::feeds::Game;
 
 pub const HEIGHT: f32 = 79.0;
 /// The copper line at the bottom.
@@ -299,14 +299,8 @@ impl LodestoneApp {
             vec2(bar.width() - 56.0, widgets::ROW),
         );
 
-        let text = format!("Lodestone {version} is available");
-        let words = row.with_max_x(row.right() - 170.0);
-        let label = ui.interact(words, ui.scope_id().with("update"), egui::Sense::hover());
-        label.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, &text));
-        widgets::announce(&label, Live::Polite);
-        let font = theme::semibold(16.0);
-        widgets::line_in(ui, words, egui::Align::Min, &text, font, theme::TEXT);
-
+        let text = self.update_text(version);
+        // The buttons first: the text gets what is left.
         let mut buttons = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt("update buttons")
@@ -314,8 +308,16 @@ impl LodestoneApp {
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
         );
         // An outline: Play stays the main one.
-        if widgets::quiet_button(&mut buttons, "Download", "Download the new Lodestone").clicked() {
-            self.browse(ui.ctx(), update::PAGE);
+        self.update_buttons(&mut buttons, version);
+        let words = row.with_max_x(buttons.min_rect().left() - 16.0);
+        let label = ui.interact(words, ui.scope_id().with("update"), egui::Sense::hover());
+        label.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, &text));
+        widgets::announce(&label, Live::Polite);
+        let font = theme::semibold(16.0);
+        widgets::line_in(ui, words, egui::Align::Min, &text, font, theme::TEXT);
+
+        if self.updating.is_some() {
+            return bar.height();
         }
         let center = pos2(below.right() - 36.0, middle);
         let target = Rect::from_center_size(center, egui::Vec2::splat(widgets::ROW));

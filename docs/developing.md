@@ -96,6 +96,7 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | RS3 download and Jagex's key (Linux) | `src/platform/linux/rs3.rs`, `appimage.rs` |
 | What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |
 | Allow another host in the sign-in window (the error names it) | `LOGIN_ALLOWED_HOSTS` in `src/auth/consts.rs`. First check what the named host is: the first blocked host may be an unrelated frame, not the cause. Only add hosts the Jagex sign-in genuinely needs |
+| Updating itself | `src/update.rs`, and `update.rs` per system. Only copies made by `packaging/` do it, and only with a list signed by the key in `assets/keys/lodestone-update.der` |
 | Windows installer | `packaging/windows/lodestone.wxs` |
 | Linux and macOS downloads | `packaging/linux/package.sh`, `packaging/macos/package.sh`, each with a `test-package.sh` |
 | Window look | `src/ui/theme.rs`, and one file per part of the window in `src/ui/` |
@@ -109,7 +110,10 @@ By hand: [smoke-test.md](smoke-test.md).
 2. `git push origin main:release`
 3. GitHub runs the checks, builds and tries out the downloads for every system, and makes a draft under
    [Releases](https://github.com/Extreme-Hunt/lodestone/releases) (`.github/workflows/release.yml`).
-4. Install a file from the draft and try it, write what is new, and publish it.
+4. Install a file from the draft and try it.
+5. Sign it, so that Lodestone can update itself to it: `pwsh -File packaging/signing/sign-release.ps1 <version>`.
+   Only the maker can, with the key of `packaging/signing/new-key.ps1` and its password.
+6. Write what is new, and publish it.
 
 To try that without a draft: `gh workflow run release.yml --ref <branch>`.
 

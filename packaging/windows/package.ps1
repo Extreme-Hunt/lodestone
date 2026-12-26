@@ -43,9 +43,14 @@ try {
 
     # Rust puts the paths of source files in the program, and with them your Windows user name.
     $before = $env:CARGO_ENCODED_RUSTFLAGS
+    # So that Lodestone may replace itself by a newer installer (src\update.rs).
+    $env:LODESTONE_PACKAGED = '1'
     $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$HOME=~"
     try { cargo "+$toolchain" build --release --locked }
-    finally { $env:CARGO_ENCODED_RUSTFLAGS = $before }
+    finally {
+        $env:CARGO_ENCODED_RUSTFLAGS = $before
+        Remove-Item Env:LODESTONE_PACKAGED
+    }
     if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'The build failed.' }
     $program = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $target 'release\lodestone.exe')))
     foreach ($path in $HOME, $HOME.Replace('\', '/')) {

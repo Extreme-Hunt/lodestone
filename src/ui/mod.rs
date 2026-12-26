@@ -12,6 +12,7 @@ mod simple;
 mod status;
 mod theme;
 mod top_bar;
+mod updating;
 mod widgets;
 #[cfg(test)]
 mod window_tests;
@@ -32,6 +33,7 @@ use crate::log;
 use crate::platform;
 use crate::preferences::Preferences;
 use crate::settings::Settings;
+use crate::update::{self, SignedUpdater, Updater};
 
 fn unix_now() -> i64 {
     SystemTime::now()
@@ -84,7 +86,7 @@ pub fn run() {
         }
         claimed
     });
-    let Some(_instance) = claimed else { return };
+    let Some(instance) = claimed else { return };
     log::start(&dir);
     platform::login::remove_leftovers();
     let preferences = platform::settings_dir().join("window.json");
@@ -99,6 +101,7 @@ pub fn run() {
     // Looked up now, like in `real_deps`.
     let exe = std::env::current_exe().unwrap_or_default();
     let worker = app::SharedFinish::default();
+    let reopen = app::Reopen::default();
     open_window(viewport, |cc| {
         let wake = || {
             let ctx = cc.egui_ctx.clone();
@@ -115,12 +118,33 @@ pub fn run() {
             open_address: std::sync::Arc::new(platform::open_address),
             startup: platform::startup(&exe),
             tray: platform::tray(&platform::settings_dir(), wake()),
+            updater: updater(&exe),
+            reopen: reopen.clone(),
+            updated: update::take_note(&platform::settings_dir()),
         };
         Box::new(app::LodestoneApp::new(&cc.egui_ctx, parts))
     });
     if let Some(worker) = worker.take() {
         worker.wait(app::FINISHING);
     }
+    if let Some(update) = reopen.take() {
+        update::leave_note(&dir, &update.version.to_string(), None);
+        // The new one is the only one then.
+        drop(instance);
+        if let Err(e) = platform::update::reopen(&exe, &update) {
+            log::note("opening Lodestone after an update", &e);
+        }
+    }
+}
+
+/// `exe` is this program.
+fn updater(exe: &std::path::Path) -> Option<std::sync::Arc<dyn Updater>> {
+    let way = update::IS_PACKAGED.then(|| platform::update::way(exe))??;
+    Some(std::sync::Arc::new(SignedUpdater {
+        web: Box::new(HttpWeb::new()),
+        way,
+        dir: platform::cache_dir().join("update"),
+    }))
 }
 
 fn sources() -> Sources {

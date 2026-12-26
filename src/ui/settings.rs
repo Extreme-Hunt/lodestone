@@ -16,7 +16,6 @@ use super::{theme, widgets};
 use crate::clients::{Client, wrapper};
 use crate::controller::Command;
 use crate::feeds::loader::Want;
-use crate::feeds::update;
 use crate::platform;
 use crate::preferences::{Background, NEWS_COUNTS};
 
@@ -622,13 +621,20 @@ impl LodestoneApp {
         let just_clicked = self
             .check_clicked_at
             .is_some_and(|at| now < at + CHECK_SECONDS);
-        let newer = self.newer().filter(|_| !just_clicked);
+        let updating = self.updating.as_ref().map(|updating| updating.version);
+        let newer = updating.or(self.newer()).filter(|_| !just_clicked);
         let is_checking = just_clicked || newer.is_none() && self.check == Check::Running;
         let (text, detail) = if is_checking {
             ("Checking for a new version…".into(), String::new())
         } else if let Some(version) = newer {
-            let text = format!("Lodestone {version} is available");
-            (text, "Download opens its page in your browser".into())
+            let detail = if self.updating.is_some() {
+                "Lodestone closes when it is ready, and opens again"
+            } else if self.can_update() {
+                "Update installs it and opens Lodestone again"
+            } else {
+                "Download opens its page in your browser"
+            };
+            (self.update_text(version), detail.into())
         } else {
             match self.check {
                 Check::Done => {
@@ -655,20 +661,20 @@ impl LodestoneApp {
         });
         ui.label(RichText::new(detail).size(14.0).color(theme::WEAK_TEXT));
         ui.add_space(8.0);
-        let (action, name) = if newer.is_some() {
-            ("Download", "Download the new Lodestone")
-        } else if !is_checking && self.check == Check::Failed {
+        if let Some(version) = newer {
+            ui.horizontal(|ui| {
+                ui.set_min_height(widgets::ROW);
+                self.update_buttons(ui, version);
+            });
+            return;
+        }
+        let (action, name) = if !is_checking && self.check == Check::Failed {
             ("Try again", "Try again to check for a new version")
         } else {
             ("Check now", "Check for a new version now")
         };
         // Not disabled meanwhile: that would take the keyboard away from it.
-        if !widgets::quiet_button(ui, action, name).clicked() || is_checking {
-            return;
-        }
-        if newer.is_some() {
-            self.browse(ui.ctx(), update::PAGE);
-        } else {
+        if widgets::quiet_button(ui, action, name).clicked() && !is_checking {
             self.check_clicked_at = Some(now);
             self.check_for_update(ui.ctx());
         }

@@ -18,6 +18,7 @@ use image::RgbImage;
 use url::Url;
 
 use super::status::Light;
+use super::updating::Updating;
 use super::{theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
@@ -34,6 +35,7 @@ use crate::preferences::{Background, Chosen, Preferences, Saver};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
+use crate::update::{Update, Updater};
 
 /// How long a message stays once somebody can see it.
 const MESSAGE_SECONDS: f64 = 7.0;
@@ -68,6 +70,7 @@ pub enum Check {
 
 /// Whoever comes first waits for the worker.
 pub type SharedFinish = Rc<RefCell<Option<Finish>>>;
+pub type Reopen = Rc<RefCell<Option<Update>>>;
 
 /// What the window works with, so tests can use their own.
 pub struct Parts {
@@ -79,6 +82,12 @@ pub struct Parts {
     pub open_address: OpenAddress,
     pub startup: Box<dyn Startup>,
     pub tray: Option<Box<dyn Tray>>,
+    /// `None` when this Lodestone can't replace itself.
+    pub updater: Option<Arc<dyn Updater>>,
+    /// The update to open when the window has closed.
+    pub reopen: Reopen,
+    /// What came of the update that it was closed for.
+    pub updated: Option<Result<String, String>>,
 }
 
 /// What the worker is doing for us.
@@ -183,8 +192,12 @@ pub struct LodestoneApp {
     open_address: OpenAddress,
     startup: Box<dyn Startup>,
     tray: Option<Box<dyn Tray>>,
+    pub(super) updater: Option<Arc<dyn Updater>>,
+    pub(super) updating: Option<Updating>,
+    pub(super) update_failed: bool,
+    pub(super) reopen: Reopen,
     /// The next close is for real.
-    quitting: bool,
+    pub(super) quitting: bool,
     /// The window is hidden, so nothing has to be drawn or loaded.
     in_tray: bool,
     /// The newest Lodestone, also when it is this one.
@@ -209,13 +222,13 @@ pub struct LodestoneApp {
     /// What the worker is busy with, until it reports `Idle`.
     pub(super) task: Option<Task>,
     /// Games to start. The worker is at the first while `task` is `Launch`.
-    starts: VecDeque<Start>,
+    pub(super) starts: VecDeque<Start>,
     /// Commands that the worker got while it was busy. Each ends with an
     /// `Idle` of its own.
-    queued: usize,
+    pub(super) queued: usize,
     pub(super) busy_text: String,
     pub(super) progress: Option<f32>,
-    worker_gone: bool,
+    pub(super) worker_gone: bool,
     placed: bool,
     /// To go back to from the simple view.
     full_size: Option<Vec2>,
@@ -265,6 +278,10 @@ impl LodestoneApp {
             open_address: parts.open_address,
             startup: parts.startup,
             tray: parts.tray,
+            updater: parts.updater,
+            updating: None,
+            update_failed: false,
+            reopen: parts.reopen,
             quitting: false,
             in_tray: false,
             newest: None,
@@ -310,6 +327,11 @@ impl LodestoneApp {
             opening: vec![],
             prefs,
         };
+        match parts.updated {
+            Some(Ok(version)) => app.say(format!("Lodestone is updated to {version}")),
+            Some(Err(why)) => app.stop_updating(&why),
+            None => {}
+        }
         app.update_tray();
         app.loader.ask(Want::Wall(app.prefs.background));
         // Also shown at news without a picture.
@@ -370,6 +392,12 @@ impl LodestoneApp {
             is_error: true,
             until: None,
         });
+    }
+
+    /// Also when closing leads to the tray.
+    pub(super) fn quit(&mut self, ctx: &egui::Context) {
+        self.quitting = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     /// The user closes the window: into the tray, if that is what they chose.
@@ -763,6 +791,10 @@ impl LodestoneApp {
     /// A newer Lodestone that the user hasn't closed the notice of.
     pub(super) fn update(&self) -> Option<Version> {
         let is_closed = |v: &Version| self.prefs.closed_update == Some(v.to_string());
+        // Its notice stays until it is done, also when it was started in About.
+        if let Some(updating) = &self.updating {
+            return Some(updating.version);
+        }
         self.newer()
             .filter(|v| self.prefs.check_for_updates && !is_closed(v))
     }
@@ -1216,12 +1248,10 @@ impl eframe::App for LodestoneApp {
         while let Some(asked) = self.tray.as_mut().and_then(|tray| tray.asked()) {
             match asked {
                 Asked::Open => self.open_again(ctx),
-                Asked::Quit => {
-                    self.quitting = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
+                Asked::Quit => self.quit(ctx),
             }
         }
+        self.continue_update(ctx);
     }
 
     fn on_exit(&mut self) {

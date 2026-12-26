@@ -22,5 +22,23 @@ echo "ok    the app in the .dmg is whole"
 open -n "$APP"
 sleep 10
 PROCESS="$(pgrep -f "$APP/Contents/MacOS/lodestone")" || { echo "WRONG it doesn't stay open" >&2; exit 1; }
-kill "$PROCESS"
 echo "ok    it opens"
+
+# As Lodestone does it itself, while it is open.
+echo old > "$APP/Contents/Resources/old"
+hdiutil detach -quiet "$WORK/disk"
+mkdir "$WORK/update"
+cp dist/lodestone-*-macos-arm64.dmg "$WORK/update/"
+target/release/examples/install_update "$APP/Contents/MacOS/lodestone" "$WORK"/update/*.dmg
+[[ ! -e "$APP/Contents/Resources/old" ]] || { echo "WRONG the old one is still there" >&2; exit 1; }
+codesign --verify --strict "$APP"
+[[ "$(ls -A "$WORK" | grep -c '\.app$')" == 1 ]] || { echo "WRONG something is left behind" >&2; exit 1; }
+kill -0 "$PROCESS" || { echo "WRONG the open one stopped" >&2; exit 1; }
+echo "ok    it updates while it is open"
+kill "$PROCESS"
+sleep 2
+open -n "$APP"
+sleep 10
+PROCESS="$(pgrep -f "$APP/Contents/MacOS/lodestone")" || { echo "WRONG the new one doesn't stay open" >&2; exit 1; }
+kill "$PROCESS"
+echo "ok    the new one opens"

@@ -16,6 +16,8 @@ MINIMUM="$(plutil -extract LSMinimumSystemVersion raw assets/Info.plist)"
 
 # Rust puts the paths of source files in the program, and with them your user name.
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"
+# So that Lodestone may replace itself by a newer download (src/update.rs).
+export LODESTONE_PACKAGED=1
 MACOSX_DEPLOYMENT_TARGET="$MINIMUM" LODESTONE_SIGN_IDENTITY=- LODESTONE_LICENCES="$LICENCES" \
     packaging/macos/bundle.sh
 if grep -qF "$HOME" target/Lodestone.app/Contents/MacOS/lodestone; then

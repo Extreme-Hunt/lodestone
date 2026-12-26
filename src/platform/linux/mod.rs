@@ -5,6 +5,7 @@ mod appimage;
 pub mod login;
 mod rs3;
 mod store;
+pub mod update;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

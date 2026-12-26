@@ -38,6 +38,19 @@ if command -v apt-get >/dev/null; then
     apt-get install -yq xvfb x11-utils dbus mesa-vulkan-drivers libgl1-mesa-dri >/dev/null 2>&1
     useradd -m player
     opens /usr/bin/lodestone
+    # As Lodestone does after the password question, which a container doesn't have.
+    cp "$DIST"/lodestone-*.deb /tmp/new.deb
+    sum="$(sha256sum /usr/bin/lodestone)"
+    echo changed >> /usr/bin/lodestone
+    if /usr/lib/lodestone/install-update /tmp/new.deb "$(printf '0%.0s' $(seq 64))" 2>/tmp/update.log; then
+        fail "it installs a file with another hash"
+    fi
+    grep -q "error: the update was changed" /tmp/update.log || fail "it doesn't say why"
+    /usr/lib/lodestone/install-update /tmp/new.deb "$(sha256sum /tmp/new.deb | cut -d' ' -f1)" >/tmp/update.log 2>&1 ||
+        { cat /tmp/update.log; fail "updating"; }
+    sha256sum --check --status <<<"$sum" || fail "the update isn't there"
+    say "it updates, and refuses a changed file"
+    opens /usr/bin/lodestone
     apt-get remove -yq lodestone >/dev/null 2>&1
     [[ -z "$(find /usr -iname '*lodestone*')" ]] || fail "files stay behind"
     say "removing leaves nothing in /usr"
@@ -56,6 +69,16 @@ fi
 useradd -m player
 as_player "tar -C ~ -xzf $(realpath "$DIST")/lodestone-*.tar.gz && ~/lodestone-*/install.sh"
 say "the .tar.gz installs"
+opens /home/player/.local/bin/lodestone
+# As Lodestone does it itself.
+sum="$(sha256sum /home/player/.local/bin/lodestone)"
+echo changed >> /home/player/.local/bin/lodestone
+install -d -o player /tmp/update
+cp "$DIST"/lodestone-*.tar.gz /tmp/update/
+as_player "$(realpath "$DIST")/install_update ~/.local/bin/lodestone /tmp/update/lodestone-*.tar.gz" ||
+    fail "updating"
+sha256sum --check --status <<<"$sum" || fail "the update isn't there"
+say "it updates"
 opens /home/player/.local/bin/lodestone
 as_player "~/lodestone-*/install.sh --uninstall" >/dev/null
 [[ -z "$(find /home/player/.local -iname '*lodestone*' -type f)" ]] || fail "files stay behind"

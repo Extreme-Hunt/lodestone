@@ -4,6 +4,7 @@ mod consts;
 mod keychain;
 mod launch;
 pub mod login;
+pub mod update;
 mod verify;
 
 use std::path::{Path, PathBuf};

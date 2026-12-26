@@ -29,6 +29,28 @@ function Invoke-Installer($arguments) {
     $run = Start-Process msiexec.exe -ArgumentList "$arguments /qn /norestart /l*v `"$work\msi.log`"" -PassThru -Wait
     $run.ExitCode
 }
+function Close-Lodestone($process) {
+    if (-not $process) { return }
+    $null = $process.CloseMainWindow()
+    if (-not $process.WaitForExit(10000)) { $process.Kill(); $process.WaitForExit() }
+}
+# Returns the Lodestone that opens afterwards.
+function Update-Itself($open, $installer, $hash) {
+    $copy = Join-Path $work 'lodestone-update.exe'
+    Copy-Item $exe $copy -Force
+    Copy-Item "$folder\WebView2Loader.dll" $work -Force
+    $start = New-Object Diagnostics.ProcessStartInfo $copy
+    $start.UseShellExecute = $false
+    $start.EnvironmentVariables['LOCALAPPDATA'] = $work
+    $start.Arguments = "--finish-update $($open.Id) `"$exe`" `"$installer`" $hash 0.0.2"
+    $helper = [Diagnostics.Process]::Start($start)
+    Start-Sleep 1
+    if ($helper.HasExited) { Write-Host 'WRONG it did not wait' -ForegroundColor Red; $script:failed = $true }
+    Close-Lodestone $open
+    if (-not $helper.WaitForExit(120000)) { $helper.Kill(); return }
+    Start-Sleep 5
+    Get-Process Lodestone -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Select-Object -First 1
+}
 function Get-Installed {
     # Windows keeps 64-bit programs of one user in the list of the whole computer.
     $lists = 'HKCU:', 'HKLM:' | ForEach-Object { "$_\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" }
@@ -74,12 +96,17 @@ try {
     $open = [Diagnostics.Process]::Start($start)
     Start-Sleep 4
     Test-That 'refuses while Lodestone is open' (-not $open.HasExited -and (Invoke-Installer "/i `"$new`"") -eq 1603)
-    $null = $open.CloseMainWindow()
-    if (-not $open.WaitForExit(10000)) { $open.Kill(); $open.WaitForExit() }
 
     # As the setting in Lodestone does.
     Set-ItemProperty $run -Name $name -Value "`"$exe`""
-    Test-That 'updates' ((Invoke-Installer "/i `"$new`"") -eq 0)
+    # As Lodestone does it itself: a copy waits until it has closed. First with another hash.
+    $wrong = Update-Itself $open $new ('0' * 64)
+    $said = Get-Content (Join-Path $work 'Lodestone\log.txt') -Raw -ErrorAction SilentlyContinue
+    Test-That 'refuses a changed installer' ("$((Get-Installed).DisplayVersion)" -eq '0.0.1')
+    Test-That 'opens again and tells why' ($wrong -and "$said" -like '*changed after its download*')
+    $updated = Update-Itself $wrong $new (Get-FileHash $new).Hash.ToLowerInvariant()
+    Test-That 'updates itself and opens again' ([bool]$updated)
+    Close-Lodestone $updated
     Test-That 'listed once, as 0.0.2' ("$((Get-Installed).DisplayVersion)" -eq '0.0.2')
     Test-That 'still starts with Windows' (Test-Starts)
     Test-That 'works after the update' ((Get-FileHash $exe).Hash -eq $right)

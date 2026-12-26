@@ -1,0 +1,20 @@
+#!/bin/sh
+# Installs an update of Lodestone. Lodestone runs it as root, after the system
+# asked for a password (the .policy file next to this one in packaging/linux):
+#
+#   install-update <file.deb> <sha256>
+set -eu
+umask 077
+[ $# -eq 2 ] || { echo "error: this is for Lodestone itself" >&2; exit 2; }
+export DEBIAN_FRONTEND=noninteractive
+
+# A copy that only root can change, checked after copying.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cp -- "$1" "$work/lodestone.deb"
+echo "$2  $work/lodestone.deb" | sha256sum --check --status ||
+    { echo "error: the update was changed after its download" >&2; exit 1; }
+[ "$(dpkg-deb --field "$work/lodestone.deb" Package)" = lodestone ] ||
+    { echo "error: this isn't Lodestone" >&2; exit 1; }
+# Not as another user: that one can't read the copy.
+apt-get install -y -o APT::Sandbox::User=root -o DPkg::Lock::Timeout=60 "$work/lodestone.deb"

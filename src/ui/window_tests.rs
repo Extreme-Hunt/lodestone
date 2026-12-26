@@ -2,6 +2,7 @@
 //! screen reader would.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -13,19 +14,21 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use tempfile::TempDir;
 use url::Url;
 
-use super::app::{Feed, LodestoneApp, Parts, Picture, SIMPLE_SIZE, START_SIZE as SIZE};
+use super::app::{Feed, LodestoneApp, Parts, Picture, Reopen, SIMPLE_SIZE, START_SIZE as SIZE};
 use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
 use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Loader, Sources};
+use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
 use crate::preferences::{Background, Preferences};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
+use crate::update::{Update, UpdateError, Updater};
 
 /// The internet as the window sees it. Fields can change while it runs.
 #[derive(Clone, Default)]
@@ -105,7 +108,45 @@ struct Window {
     web: FakeWeb,
     startup: FakeStartup,
     tray: FakeTray,
+    updater: Arc<FakeUpdater>,
+    reopen: Reopen,
     dir: TempDir,
+}
+
+/// Every step waits until the test lets it go, with how it ends.
+#[derive(Default)]
+struct FakeUpdater {
+    received: Mutex<f32>,
+    fetched: Mutex<Option<Result<(), UpdateError>>>,
+    installed: Mutex<Option<Result<(), UpdateError>>>,
+    installs: AtomicUsize,
+}
+
+fn wait_for<T>(answer: &Mutex<Option<T>>, meanwhile: impl Fn()) -> T {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(answer) = answer.lock().unwrap().take() {
+            return answer;
+        }
+        assert!(Instant::now() < end, "nobody answers");
+        meanwhile();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+impl Updater for FakeUpdater {
+    fn fetch(&self, version: Version, received: &dyn Fn(f32)) -> Result<Update, UpdateError> {
+        wait_for(&self.fetched, || received(*self.received.lock().unwrap()))?;
+        Ok(Update {
+            version,
+            file: "new".into(),
+            sha256: String::new(),
+        })
+    }
+    fn install(&self, _: &Update) -> Result<(), UpdateError> {
+        self.installs.fetch_add(1, Ordering::SeqCst);
+        wait_for(&self.installed, || {})
+    }
 }
 
 /// Whether the icon is there, and what the user does with it.
@@ -175,7 +216,13 @@ impl Window {
         };
         let startup = FakeStartup::default();
         let tray = FakeTray::default();
+        let updater = Arc::new(FakeUpdater::default());
+        let reopen = Reopen::default();
         let parts = Parts {
+            // Most tests are about a Lodestone that can't replace itself.
+            updater: None,
+            reopen: reopen.clone(),
+            updated: None,
             startup: Box::new(startup.clone()),
             tray: Some(Box::new(tray.clone())),
             commands: command_sender,
@@ -204,6 +251,8 @@ impl Window {
             web,
             startup,
             tray,
+            updater,
+            reopen,
             dir,
         };
         window.settle();
@@ -1665,6 +1714,29 @@ fn pictures_of_the_update_notice() {
         shoot(&mut w, "simple-about-checking");
         w.harness.state_mut().check_clicked_at = None;
         shoot(&mut w, "simple-about-newest");
+
+        // The same when Lodestone can replace itself.
+        let mut w = Window::with_update();
+        w.harness.set_size(SIMPLE_SIZE);
+        shoot(&mut w, "self-offer");
+        w.click(UPDATE);
+        *w.updater.received.lock().unwrap() = 0.42;
+        w.until("42%");
+        shoot(&mut w, "self-download");
+        open_settings(&mut w, "About");
+        shoot(&mut w, "self-about");
+        w.press(Key::Escape);
+        w.click("Play");
+        *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+        w.until("Waiting to install");
+        shoot(&mut w, "self-waiting");
+        w.tell([Event::Idle]);
+        w.until("Installing");
+        shoot(&mut w, "self-installing");
+        let why = "macOS didn’t allow it — allow Lodestone in System Settings, Privacy & Security, App Management";
+        *w.updater.installed.lock().unwrap() = Some(Err(UpdateError::Install(why.into())));
+        w.until("didn’t allow it");
+        shoot(&mut w, "self-failed");
     }
 }
 
@@ -1917,5 +1989,127 @@ fn choosing_the_tray_shows_the_icon_at_once() {
         w.click(next);
         assert_eq!(*w.tray.0.lock().unwrap(), icon);
         assert_eq!(w.preferences().close_to_tray, icon);
+    }
+}
+
+impl Window {
+    /// With a newer Lodestone, which this one can replace itself by.
+    fn with_update() -> Self {
+        let web = FakeWeb::default();
+        *web.newest.lock().unwrap() = Some("v99.0.0".into());
+        let mut w = Self::with(web.clone(), web, SIZE).with_accounts();
+        w.harness.state_mut().updater = Some(w.updater.clone());
+        w.settle();
+        w
+    }
+
+    fn until(&mut self, text: &str) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !self.sees(text) {
+            assert!(Instant::now() < end, "never says {text}");
+            std::thread::sleep(Duration::from_millis(5));
+            self.harness.run_steps(1);
+        }
+    }
+
+    /// Whether the window was asked to close, within some frames.
+    fn closes(&mut self) -> bool {
+        (0..40).any(|_| {
+            std::thread::sleep(Duration::from_millis(5));
+            self.harness.step();
+            let output = &self.harness.output().viewport_output[&ViewportId::ROOT];
+            output.commands.contains(&ViewportCommand::Close)
+        })
+    }
+}
+
+const UPDATE: &str = "Update Lodestone and open it again";
+
+#[test]
+fn an_update_is_downloaded_installed_and_opened() {
+    let mut w = Window::with_update();
+    assert!(!w.sees("Download the new Lodestone"));
+    w.click("What is new in this version");
+    assert_eq!(w.opened(1), [update::PAGE]);
+    w.harness.state_mut().prefs.close_to_tray = true;
+    w.click(UPDATE);
+    *w.updater.received.lock().unwrap() = 0.425;
+    w.until("Downloading Lodestone 99.0.0: 42%");
+    // The notice can't be closed meanwhile, and About tells the same.
+    assert!(!w.sees("Close update notice"));
+    open_settings(&mut w, "About");
+    assert!(w.sees("Lodestone closes when it is ready, and opens again"));
+    w.press(Key::Escape);
+    *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+    w.until("Installing Lodestone 99.0.0…");
+    assert!(!w.sees("Cancel the update"));
+    assert!(w.reopen.borrow().is_none());
+    *w.updater.installed.lock().unwrap() = Some(Ok(()));
+    assert!(w.closes(), "also when closing leads to the tray");
+    let update = w.reopen.borrow_mut().take().unwrap();
+    assert_eq!(update.version.to_string(), "99.0.0");
+}
+
+#[test]
+fn an_update_waits_for_a_game_that_is_starting() {
+    let mut w = Window::with_update();
+    w.click(UPDATE);
+    w.click("Play");
+    *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+    w.until("Waiting to install Lodestone 99.0.0…");
+    assert!(!w.closes());
+    assert_eq!(w.updater.installs.load(Ordering::SeqCst), 0);
+    // Another one started while it installs also gets its time.
+    w.tell([Event::Idle]);
+    w.until("Installing Lodestone 99.0.0…");
+    w.click("Play");
+    *w.updater.installed.lock().unwrap() = Some(Ok(()));
+    assert!(!w.closes());
+    assert!(w.reopen.borrow().is_none());
+    w.tell([Event::Idle]);
+    assert!(w.reopen.borrow().is_some());
+}
+
+#[test]
+fn an_update_can_be_cancelled_until_it_installs() {
+    let mut w = Window::with_update();
+    w.click(UPDATE);
+    w.click("Cancel the update");
+    assert!(w.sees("Lodestone 99.0.0 is available"));
+    // What was still being downloaded is not used.
+    *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+    assert!(!w.closes());
+    assert_eq!(w.updater.installs.load(Ordering::SeqCst), 0);
+    assert!(w.sees(UPDATE));
+}
+
+#[test]
+fn a_failed_update_says_why_and_offers_what_is_left() {
+    let mut w = Window::with_update();
+    // The internet may come back.
+    w.click(UPDATE);
+    let offline = DownloadError::Http("offline".into());
+    *w.updater.fetched.lock().unwrap() = Some(Err(offline.into()));
+    w.until("the download failed");
+    assert!(w.sees(UPDATE));
+    w.click("Close message");
+    for (step, why) in [
+        (0, UpdateError::NotSigned),
+        (1, UpdateError::Install("it was cancelled".into())),
+    ] {
+        let said = why.to_string();
+        w.harness.state_mut().update_failed = false;
+        w.harness.run_steps(2);
+        w.click(UPDATE);
+        if step == 0 {
+            *w.updater.fetched.lock().unwrap() = Some(Err(why));
+        } else {
+            *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+            *w.updater.installed.lock().unwrap() = Some(Err(why));
+        }
+        w.until(&said);
+        assert!(w.sees("Download the new Lodestone") && !w.sees(UPDATE));
+        assert!(w.reopen.borrow().is_none());
+        w.click("Close message");
     }
 }

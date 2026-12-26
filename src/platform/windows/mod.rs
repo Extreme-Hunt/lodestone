@@ -6,6 +6,7 @@ pub mod login;
 mod startup;
 mod store;
 mod tray;
+pub mod update;
 mod verify;
 
 pub use tray::summon;

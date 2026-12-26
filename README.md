@@ -70,8 +70,8 @@ needs the ALSA library (`libasound2` or `alsa-lib`).
 
 1. Open the `.dmg` and drag Lodestone to Applications.
 2. Open it. macOS says that it can't check Lodestone, because it isn't signed through Apple.
-3. Go to System Settings, Privacy & Security, scroll down and press "Open Anyway". This is needed again after an
-   update.
+3. Go to System Settings, Privacy & Security, scroll down and press "Open Anyway". This is needed again when you
+   install an update yourself, not when Lodestone does it.
 
 After an update, macOS also asks once per account whether Lodestone may use its saved login: choose "Always Allow".
 Install [RuneLite](https://runelite.net) yourself; Lodestone finds it in Applications. Jagex only makes the official
@@ -128,7 +128,7 @@ Lodestone sends no usage data. It talks only to:
 |---|---|
 | Jagex | Signing in, RuneScape, news with its pictures, maintenance notices, whether the game servers answer, the official torches background |
 | GitHub, Adoptium | RuneLite and Java, on Windows and Linux |
-| GitHub | Whether there is a newer Lodestone, at the start and once a day. You can switch that off in Settings, General; then only when you press Check now in Settings, About |
+| GitHub | The newer Lodestone when you press Update, and whether there is one: at the start and once a day. You can switch that off in Settings, General; then only when you press Check now in Settings, About |
 | Cloudflare | The "are you human" check on Jagex's sign-in page |
 | Steam | News of Dragonwilds with its pictures, when you open that tab |
 | framerusercontent.com, which hosts Jagex's website | The official wall, when you open the Background settings or use it |

@@ -5,5 +5,9 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--login-helper") {
         lodestone::helper::run();
     }
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if lodestone::platform::update::finish(&args) {
+        return;
+    }
     lodestone::ui::run();
 }

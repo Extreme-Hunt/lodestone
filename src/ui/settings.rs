@@ -215,6 +215,7 @@ impl LodestoneApp {
         if let Some(chosen) = choice_field(ui, label, &all, now) {
             self.prefs.close_to_tray = chosen == 1;
             self.save_preferences();
+            self.update_tray();
         }
         if self.prefs.close_to_tray {
             ui.add_space(8.0);

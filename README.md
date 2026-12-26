@@ -92,8 +92,8 @@ To change the order of your accounts, drag them by their dots, in the **Accounts
 The up and down keys work too, after a click on the dots.
 
 In **Settings**, **Startup and closing**, you can let Lodestone open by itself when you sign in to your computer. On
-Windows it can also stay in the system tray when you close it: click its icon next to the clock to open it again, or
-right-click it to quit.
+Windows it can also stay in the system tray when you close it: its icon is then always next to the clock. Click it to
+open Lodestone again, or right-click it to quit.
 
 ## Settings for RuneLite and launch commands
 

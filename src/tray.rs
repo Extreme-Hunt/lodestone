@@ -1,4 +1,4 @@
-//! Lodestone in the system tray while its window is closed.
+//! Lodestone in the system tray, where it stays when its window closes.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Asked {

@@ -1264,10 +1264,14 @@ fn closing_goes_to_the_tray_only_when_chosen() {
     let stays = ViewportCommand::CancelClose;
     assert!(!after(&mut w, close).contains(&stays), "closes by default");
 
+    let has_icon = |w: &Window| *w.tray.0.lock().unwrap();
+    assert!(!has_icon(&w));
     w.harness.state_mut().prefs.close_to_tray = true;
+    w.harness.state_mut().update_tray();
+    assert!(has_icon(&w), "also while the window is open");
     let asked = after(&mut w, close);
     assert!(asked.contains(&stays) && asked.contains(&ViewportCommand::Visible(false)));
-    assert!(*w.tray.0.lock().unwrap());
+    assert!(has_icon(&w));
     // Nothing is loaded for a window that nobody sees.
     w.harness.state_mut().servers_asked_at.clear();
     after(&mut w, None);
@@ -1277,12 +1281,29 @@ fn closing_goes_to_the_tray_only_when_chosen() {
     assert!(asked.contains(&ViewportCommand::Visible(true)));
     assert!(asked.contains(&ViewportCommand::Focus));
     assert!(!w.harness.state().servers_asked_at.is_empty());
-    assert!(!*w.tray.0.lock().unwrap());
+    assert!(has_icon(&w), "it keeps its place");
 
     after(&mut w, close);
     w.tray.1.lock().unwrap().push(Asked::Quit);
     assert!(after(&mut w, None).contains(&ViewportCommand::Close));
     assert!(!after(&mut w, close).contains(&stays), "quits for real");
+
+    w.harness.state_mut().prefs.close_to_tray = false;
+    w.harness.state_mut().update_tray();
+    assert!(!has_icon(&w));
+}
+
+#[test]
+fn the_tray_icon_is_there_from_the_start_when_chosen() {
+    for close_to_tray in [false, true] {
+        let prefs = Preferences {
+            close_to_tray,
+            ..Default::default()
+        };
+        let web = FakeWeb::default();
+        let w = Window::remembering(web.clone(), web, SIZE, &prefs);
+        assert_eq!(*w.tray.0.lock().unwrap(), close_to_tray);
+    }
 }
 
 #[test]
@@ -1806,4 +1827,20 @@ fn pictures_of_every_state() {
     *web.offline.lock().unwrap() = true;
     let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
     shoot(&mut w, "offline");
+}
+
+#[cfg(windows)]
+#[test]
+fn choosing_the_tray_shows_the_icon_at_once() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Startup and closing");
+    for (now, next, icon) in [
+        ("Quit", "Keep it in the system tray", true),
+        ("Keep it in the system tray", "Quit", false),
+    ] {
+        w.click(&format!("When you close Lodestone: {now}"));
+        w.click(next);
+        assert_eq!(*w.tray.0.lock().unwrap(), icon);
+        assert_eq!(w.preferences().close_to_tray, icon);
+    }
 }

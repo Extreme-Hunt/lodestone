@@ -240,7 +240,7 @@ impl LodestoneApp {
     pub fn new(ctx: &egui::Context, parts: Parts) -> Self {
         theme::apply(ctx);
         let prefs = Preferences::load(&parts.preferences);
-        let app = Self {
+        let mut app = Self {
             commands: parts.commands,
             events: parts.events,
             loader: parts.loader,
@@ -294,6 +294,7 @@ impl LodestoneApp {
             opening: vec![],
             prefs,
         };
+        app.update_tray();
         app.loader.ask(Want::Wall(app.prefs.background));
         // Also shown at news without a picture.
         app.loader.ask(Want::Preview(Background::Castle));
@@ -371,10 +372,17 @@ impl LodestoneApp {
         }
     }
 
-    fn open_again(&mut self, ctx: &egui::Context) {
-        if let Some(tray) = &mut self.tray {
-            tray.hide();
+    /// The icon is there for as long as closing leads to it, also next to an
+    /// open window: it keeps its place, and shows what closing will do.
+    pub(super) fn update_tray(&mut self) {
+        match &mut self.tray {
+            Some(tray) if self.prefs.close_to_tray => _ = tray.show(),
+            Some(tray) => tray.hide(),
+            None => {}
         }
+    }
+
+    fn open_again(&mut self, ctx: &egui::Context) {
         self.in_tray = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));

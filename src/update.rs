@@ -1,7 +1,7 @@
-//! Replacing Lodestone by a newer one. The maker signs a list of the files of
-//! every release with a key that isn't on GitHub, so whoever could change a
-//! release there still can't get anything installed. How a file is installed
-//! is per system, in `platform`.
+//! Replacing Lodestone by a newer one. Every release has a signed list of its
+//! files, so changing the files of a release isn't enough to get something
+//! installed. GitHub only gives the key to the build of a release. How a file
+//! is installed is per system, in `platform`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

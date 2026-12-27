@@ -107,18 +107,25 @@ By hand: [smoke-test.md](smoke-test.md).
 
 ### Publishing a version
 
-1. Raise `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, add the version and the date to
-   `packaging/linux/flatpak/*.metainfo.xml`, and get that into `main`.
+1. Raise `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, write what is new in `CHANGELOG.md`,
+   add the version and the date to `packaging/linux/flatpak/*.metainfo.xml`, and get that into `main`.
 2. `git push origin main:release`
-3. GitHub runs the checks, builds and tries out the downloads for every system, and makes a draft under
-   [Releases](https://github.com/Extreme-Hunt/lodestone/releases) (`.github/workflows/release.yml`).
-4. Install a file from the draft and try it.
-5. Sign it, so that Lodestone can update itself to it: `pwsh -File packaging/signing/sign-release.ps1 <version>`.
-   Only the maker can, with the key of `packaging/signing/new-key.ps1` and its password. Windows keeps that after
-   the first time.
-6. Write what is new, and publish it.
+3. GitHub runs the checks, builds and tries out the downloads for every system, signs them, and publishes them as
+   the newest [release](https://github.com/Extreme-Hunt/lodestone/releases) (`.github/workflows/release.yml`). If
+   anything goes wrong, nothing is published.
 
-To try that without a draft: `gh workflow run release.yml --ref <branch>`.
+There is no draft to look at, so try the files first: `gh workflow run release.yml --ref <branch>` builds them without
+publishing, and keeps them with that run.
+
+The signature is for Lodestone, which refuses to update itself without one. GitHub needs the key of
+`packaging/signing/new-key.ps1` for that, as two secrets of the environment `release`, which only the branch `release`
+can use. Once, in PowerShell; the second one asks for the password:
+
+    Get-Content ~\lodestone-signing\update-key.pem -Raw | gh secret set UPDATE_KEY --env release --repo Extreme-Hunt/lodestone
+    gh secret set UPDATE_KEY_PASSWORD --env release --repo Extreme-Hunt/lodestone
+
+Whoever can push to `release` can send an update to everyone who has Lodestone. So protect the GitHub account with
+two-factor sign-in, and look at what goes to `release`.
 
 ### The AppImage after March 2027
 

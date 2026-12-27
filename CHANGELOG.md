@@ -1,0 +1,13 @@
+# What is new in Lodestone
+
+Older versions: [Releases](https://github.com/Extreme-Hunt/lodestone/releases). The part of a version becomes the
+text of its release.
+
+## 0.5.0
+
+- **Move your characters:** drag them by their dots into the order you want, within their account. It works in the character menu and in the simple view, also with the up and down keys after a click on the dots.
+- **A look of its own:** the top bar now has Lodestone's stone between two compass needles.
+- **Fedora:** there is an `.rpm`, which installs the libraries it needs. If you use the `.tar.gz`, that keeps updating itself. To switch, first run its `./install.sh --uninstall`; your accounts stay.
+- **Windows without installing:** a `.zip` that you only unpack. It updates itself too.
+- **Arrow keys:** in the Accounts menu they could move an account by accident. They now skip the dots.
+- **Play:** moving accounts no longer changes who Play starts.

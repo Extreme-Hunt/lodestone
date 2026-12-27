@@ -2,8 +2,8 @@
 #
 #   pwsh -File packaging\signing\new-key.ps1
 #
-# The private part is protected with a password and stays on this computer, in
-# ~\lodestone-signing. The public part goes into Lodestone, which refuses every
+# The private part is protected with a password, and is in ~\lodestone-signing.
+# docs/developing.md tells how to give it to GitHub. The public part goes into Lodestone, which refuses every
 # update that isn't signed with this key. Without the key or its password no
 # Lodestone can update itself any more, so keep a copy of the file elsewhere.
 #Requires -Version 7
@@ -14,7 +14,7 @@ $public = Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'assets/keys/lodesto
 if (Test-Path $private) { throw "There is a key already: $private" }
 
 Write-Host "`nThis makes the key that signs updates of Lodestone."
-Write-Host "Choose a password of at least 12 characters. You need it for every release; nobody can recover it.`n"
+Write-Host "Choose a password of at least 12 characters. GitHub needs it too; nobody can recover it.`n"
 while ($true) {
     $password = Read-Host 'Password' -MaskInput
     if ($password.Length -lt 12) { Write-Host 'That is too short.'; continue }

@@ -75,6 +75,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - run: packaging/signing/test-sign.sh
       # Starting by itself in a Flatpak, with a desktop that only plays one.
       - run: dbus-run-session -- cargo test --locked --lib portal -- --ignored
       # What app stores show. The pictures are looked at too.

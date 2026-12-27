@@ -1,6 +1,8 @@
 //! The bar at the top: tabs, accounts and settings. Below it, what Jagex says
 //! about maintenance, and whether there is a newer Lodestone.
 
+use std::f32::consts::TAU;
+
 use eframe::egui::accesskit::{Live, Role};
 use eframe::egui::epaint::StrokeKind;
 use eframe::egui::epaint::text::{LayoutJob, TextFormat, TextWrapping};
@@ -26,7 +28,7 @@ impl LodestoneApp {
         widgets::gradient(ui.painter(), inside, top, bottom);
 
         let mut x = bar.left() + 20.0;
-        cube(ui.painter(), pos2(x + 17.0, inside.center().y));
+        cube(ui.painter(), pos2(x + 17.0, inside.center().y), 0.347);
         x += 42.0;
         let simple = self.prefs.simple_view;
         if wide || simple {
@@ -340,7 +342,9 @@ fn link_color(response: &egui::Response) -> Color32 {
     }
 }
 
-/// The copper edge and the gem, which hang over what is below the bar.
+/// The copper edge, and on it the stone between two compass needles: a
+/// lodestone is what the first compasses were made with. They hang over what is
+/// below the bar.
 pub fn ornament(ui: &egui::Ui, bar: Rect, wide: bool) {
     let painter = ui.painter();
     let edge = bar.with_min_y(bar.bottom() - EDGE);
@@ -350,25 +354,26 @@ pub fn ornament(ui: &egui::Ui, bar: Rect, wide: bool) {
     if !wide {
         return;
     }
-    let origin = pos2(bar.center().x - 55.0, bar.bottom() - 10.0);
-    let at = |x: f32, y: f32| origin + vec2(x, y);
-    let shape = |points: Vec<Pos2>, color| Shape::convex_polygon(points, color, Stroke::NONE);
-    let dark = Color32::from_gray(0x1B);
-    painter.add(shape(
-        vec![at(28.0, 1.0), at(82.0, 1.0), at(55.0, 28.0)],
-        dark,
-    ));
-    let line = [
-        (8.0, 9.0),
-        (28.0, 9.0),
-        (55.0, 28.0),
-        (82.0, 9.0),
-        (102.0, 9.0),
-    ];
-    let line = line.map(|(x, y)| at(x, y)).to_vec();
-    painter.add(Shape::line(line, Stroke::new(2.5, theme::GOLD)));
-    let gem = [(55.0, 4.0), (63.0, 12.0), (55.0, 20.0), (47.0, 12.0)];
-    painter.add(shape(gem.map(|(x, y)| at(x, y)).to_vec(), theme::GOLD));
+    let center = edge.center();
+    let shape = |points: Vec<Pos2>, color, stroke| {
+        painter.add(Shape::convex_polygon(points, color, stroke));
+    };
+    for side in [-1.0, 1.0] {
+        for (half, color) in [(-4.5, theme::GOLD), (4.5, theme::SHADED_GOLD)] {
+            // From under the frame.
+            let needle = [(10.8, 0.0), (20.5, half), (86.0, 0.0)];
+            let needle = needle.map(|(x, y)| center + vec2(x * side, y));
+            shape(needle.to_vec(), color, Stroke::NONE);
+        }
+    }
+    let corner = |n: i32| center + 13.5 * egui::Vec2::angled((n as f32 + 0.5) * TAU / 6.0);
+    let frame = Stroke::new(1.8, theme::GOLD);
+    shape(
+        (0..6).map(corner).collect(),
+        Color32::from_gray(0x1B),
+        frame,
+    );
+    cube(painter, center, 0.2);
 }
 
 /// Three lines with a dot in front.
@@ -384,14 +389,14 @@ fn paint_gear(painter: &egui::Painter, center: Pos2, color: Color32) {
     painter.circle_stroke(center, 5.5, Stroke::new(3.5, color));
     let stroke = Stroke::new(3.5, color);
     for n in 0..8 {
-        let out = egui::Vec2::angled(n as f32 * std::f32::consts::TAU / 8.0);
+        let out = egui::Vec2::angled(n as f32 * TAU / 8.0);
         painter.line_segment([center + out * 6.5, center + out * 11.0], stroke);
     }
 }
 
 /// The app icon's stone.
-fn cube(painter: &egui::Painter, center: Pos2) {
-    let at = |(x, y): (f32, f32)| center + (vec2(x, y) - vec2(100.0, 91.0)) * 0.347;
+fn cube(painter: &egui::Painter, center: Pos2, scale: f32) {
+    let at = |(x, y): (f32, f32)| center + (vec2(x, y) - vec2(100.0, 91.0)) * scale;
     for (points, color) in [
         ([(100.0, 46.0), (64.0, 68.0), (100.0, 92.0)], 0xE6C877),
         ([(100.0, 46.0), (136.0, 68.0), (100.0, 92.0)], 0xC8A24A),

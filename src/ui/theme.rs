@@ -16,6 +16,8 @@ pub const TEXT: Color32 = hex(0xFBF6EA);
 pub const SOFT_TEXT: Color32 = hex(0xD8D2C6);
 pub const WEAK_TEXT: Color32 = hex(0xB9B3A8);
 pub const GOLD: Color32 = hex(0xFFD98A);
+/// The side away from the light.
+pub const SHADED_GOLD: Color32 = hex(0xA9813F);
 pub const BRIGHT_GOLD: Color32 = hex(0xFFE5AB);
 pub const LINK: Color32 = hex(0xFFC95C);
 pub const TITLE: Color32 = hex(0xFFD48A);

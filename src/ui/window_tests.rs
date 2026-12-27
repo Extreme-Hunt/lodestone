@@ -815,6 +815,24 @@ fn the_grips_stay_clear_of_the_buttons() {
 }
 
 #[test]
+fn all_buttons_of_the_simple_view_end_at_the_same_line() {
+    let mut w = simple(FakeWeb::default());
+    let mut all = accounts();
+    for characters in [2, 1] {
+        all[0].characters.truncate(characters);
+        w.tell([Event::AccountsChanged(all.clone()), Event::Idle]);
+        let ends = [
+            "Play RuneScape as Stonecutter",
+            "Play RuneScape as Lone Pine",
+            "Sign in to Old one#9012 again",
+            "Play Dragonwilds on Steam",
+        ]
+        .map(|name| w.harness.get_by_label(name).rect().right());
+        assert!(ends.iter().all(|end| *end == ends[0]), "{ends:?}");
+    }
+}
+
+#[test]
 fn escape_stops_moving_an_account() {
     let mut w = simple(FakeWeb::default());
     w.tell([Event::AccountsChanged(accounts()), Event::Idle]);

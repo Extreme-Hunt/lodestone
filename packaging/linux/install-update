@@ -2,7 +2,7 @@
 # Installs an update of Lodestone. Lodestone runs it as root, after the system
 # asked for a password (packaging/linux/lodestone.policy):
 #
-#   install-update <file.deb> <signed list>
+#   install-update <file.deb or .rpm> <signed list>
 #
 # Any program can ask for this, so it only believes the signature on the list
 # (src/update.rs): on the first line, of everything after it.
@@ -14,7 +14,12 @@ export DEBIAN_FRONTEND=noninteractive
 # Copies that only root can change, checked after copying.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-cp -- "$1" "$work/lodestone.deb"
+if [ -e /var/lib/dpkg/info/lodestone.list ]; then
+    package="$work/lodestone.deb" name='linux-amd64\.deb'
+else
+    package="$work/lodestone.rpm" name='linux-x86_64\.rpm'
+fi
+cp -- "$1" "$package"
 cp -- "$2" "$work/signed"
 
 unsigned="the update isn't signed by the maker of Lodestone"
@@ -23,8 +28,17 @@ tail -n +2 "$work/signed" > "$work/list"
 openssl pkey -pubin -inform DER -in /usr/lib/lodestone/update-key.der -out "$work/key"
 openssl dgst -sha256 -verify "$work/key" -signature "$work/signature" "$work/list" >/dev/null 2>&1 || fail "$unsigned"
 
-sha256="$(sed -n 's/.*"name":"lodestone-[0-9.]*-linux-amd64\.deb","size":[0-9]*,"sha256":"\([0-9a-f]\{64\}\)".*/\1/p' "$work/list")"
+sha256="$(sed -n 's/.*"name":"lodestone-[0-9.]*-'"$name"'","size":[0-9]*,"sha256":"\([0-9a-f]\{64\}\)".*/\1/p' "$work/list")"
 [ -n "$sha256" ] || fail "$unsigned"
-echo "$sha256  $work/lodestone.deb" | sha256sum --check --status || fail "the update was changed after its download"
-# Refuses an older version. Not as another user: that one can't read the copy.
-apt-get install -y --reinstall -o APT::Sandbox::User=root -o DPkg::Lock::Timeout=60 "$work/lodestone.deb"
+echo "$sha256  $package" | sha256sum --check --status || fail "the update was changed after its download"
+# Both refuse an older version, dnf without calling that an error.
+case "$package" in
+    *.deb)
+        # Not as another user: that one can't read the copy.
+        apt-get install -y --reinstall -o APT::Sandbox::User=root -o DPkg::Lock::Timeout=60 "$package"
+        ;;
+    *)
+        dnf upgrade -y "$package"
+        [ "$(rpm -q lodestone)" = "$(rpm -qp "$package" 2>/dev/null)" ] || fail "it isn't newer than this Lodestone"
+        ;;
+esac

@@ -1,4 +1,5 @@
-# Builds the Windows installer: dist\lodestone-<version>-windows-x64.msi
+# Builds the Windows downloads in dist: lodestone-<version>-windows-x64.msi, the
+# installer, and the same in a .zip, which only has to be unpacked.
 #
 #   powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1
 #
@@ -71,7 +72,29 @@ try {
         -d "Name=$Name" -d "UpgradeCode=$UpgradeCode" -d "Version=$Version" -d "Root=$root" -d "Files=$files" `
         -o $Out
     if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Building the installer failed.' }
+
+    # src\platform\windows\update.rs replaces these files. By Portable.txt it knows
+    # that nobody installed them.
+    Copy-Item LICENSE (Join-Path $files 'LICENSE.txt') -Force
+    Set-Content (Join-Path $files 'Portable.txt') -Encoding utf8 -Value @(
+        'This Lodestone does not need to be installed: open Lodestone.exe.'
+        'Keep all files in this folder together, also this one: with it Lodestone can update itself.'
+        ''
+        'Your accounts and settings are not in this folder. They stay on this computer, for your Windows user only.'
+        'If you let Lodestone start by itself, switch that off in Settings before you move or delete the folder.'
+    )
+    $zip = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($Out), 'zip')
+    Remove-Item $zip -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+    try {
+        foreach ($name in 'Lodestone.exe', 'WebView2Loader.dll', 'Licences.html', 'LICENSE.txt', 'Portable.txt') {
+            $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive, (Join-Path $files $name), "Lodestone/$name", 'Optimal')
+        }
+    }
+    finally { $archive.Dispose() }
 }
 finally { Pop-Location }
 
-Write-Host "Built $Out"
+Write-Host "Built $Out and $zip"

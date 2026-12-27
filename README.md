@@ -26,8 +26,10 @@ nowhere else:
 | Your computer | File |
 |---|---|
 | Windows 10 or 11, 64-bit | `lodestone-<version>-windows-x64.msi` |
+| Windows, without installing | `lodestone-<version>-windows-x64.zip` |
 | Ubuntu 22.04, Debian 12, or newer | `lodestone-<version>-linux-amd64.deb` |
-| Fedora, Arch and other Linux, x86-64 | `lodestone-<version>-linux-x86_64.tar.gz` |
+| Fedora | `lodestone-<version>-linux-x86_64.rpm` |
+| Arch and other Linux, x86-64 | `lodestone-<version>-linux-x86_64.tar.gz` |
 | Any of these Linux systems, without installing | `lodestone-<version>-linux-x86_64.AppImage` |
 | Mac with Apple Silicon or Intel, macOS 15 or newer | `lodestone-<version>-macos-universal.dmg` |
 
@@ -44,6 +46,10 @@ Mac with Apple Silicon. On an Intel Mac only the automatic tests ran so far.
 Open the file and press Install. It doesn't need an administrator. Windows may warn about an unknown publisher,
 because the file isn't signed: choose "More info", then "Run anyway". To remove Lodestone, go to Settings, Apps.
 
+The **`.zip`** needs no installing: unpack it in a folder of your own and open `Lodestone.exe`. Keep the files
+together, then it can update itself. Your accounts and settings aren't in that folder but stay on that computer, so
+on another one you sign in again. To remove it, switch off starting by itself in **Settings** and delete the folder.
+
 Signing in uses Microsoft's WebView2 Runtime, which most computers have. If the sign-in window doesn't open,
 [install it](https://developer.microsoft.com/microsoft-edge/webview2/).
 
@@ -53,9 +59,12 @@ On **Ubuntu and Debian**, install the `.deb` from the folder with the download. 
 
     sudo apt install ./lodestone-*-linux-amd64.deb
 
+On **Fedora**, install the `.rpm` the same way. `sudo dnf remove lodestone` removes it.
+
+    sudo dnf install ./lodestone-*-linux-x86_64.rpm
+
 On **other systems**, first install the libraries it needs:
 
-    sudo dnf install webkit2gtk4.1 gtk3 libxkbcommon-x11       # Fedora
     sudo pacman -S webkit2gtk-4.1 gtk3 libxkbcommon-x11        # Arch
 
 Then unpack the `.tar.gz` and run the script in it. It installs to `~/.local/bin` with a menu entry, without root.
@@ -71,7 +80,7 @@ The **AppImage** needs no installing and no libraries. Put it in a folder of you
     ./lodestone-*-linux-x86_64.AppImage
 
 It has its own WebKit, the part that shows Jagex's sign-in page. Your system's updates don't reach that one, so
-always use the newest Lodestone. With the `.deb` and the `.tar.gz`, your system keeps WebKit up to date. To remove
+always use the newest Lodestone. With the `.deb`, the `.rpm` and the `.tar.gz`, your system keeps WebKit up to date. To remove
 the AppImage, switch off starting by itself in **Settings** and delete the file.
 
 Lodestone needs a password store, such as GNOME Keyring or KDE Wallet, which most desktops have. RuneScape 3 also

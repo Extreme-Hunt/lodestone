@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds the Linux downloads in dist/: a .deb for Debian and Ubuntu, and a
-# .tar.gz with an install script for everything else.
+# Builds the Linux downloads in dist/: a .deb for Debian and Ubuntu, an .rpm for
+# Fedora, and a .tar.gz with an install script for everything else.
 #
 #   packaging/linux/package.sh <Licences.html>
 #
 # The page comes from packaging/licences/collect.ps1. Build on the oldest system
 # that must run it: programs don't start with an older glibc than they were
-# built with. Needs what scripts/install-linux.sh needs, and dpkg-dev.
+# built with. Needs what scripts/install-linux.sh needs, dpkg-dev and rpm.
 set -euo pipefail
 
 LICENCES="$(realpath "${1:?usage: packaging/linux/package.sh <Licences.html>}")"
@@ -76,4 +76,52 @@ Description: unofficial launcher for RuneScape with several Jagex accounts
  Starts RuneLite and RuneScape 3. Not made or endorsed by Jagex.
 EOF
 dpkg-deb --build --root-owner-group -Zxz "$ROOT" "dist/lodestone-$VERSION-linux-amd64.deb"
+
+# ---- .rpm ----
+# rpmbuild finds the libraries itself, by their file names. The ones named here
+# are what the window loads while starting.
+cat > "$WORK/lodestone.spec" <<EOF
+%global debug_package %{nil}
+%global _build_id_links none
+%global __os_install_post %{nil}
+%global _binary_payload w6.xzdio
+Name: lodestone
+Version: %{package_version}
+Release: 1
+Summary: Unofficial launcher for RuneScape with several Jagex accounts
+License: GPL-3.0-or-later
+URL: https://github.com/Extreme-Hunt/lodestone
+Requires: openssl
+Requires: libEGL.so.1()(64bit), libwayland-client.so.0()(64bit), libX11-xcb.so.1()(64bit)
+Requires: libXcursor.so.1()(64bit), libXi.so.6()(64bit)
+Requires: libxkbcommon.so.0()(64bit), libxkbcommon-x11.so.0()(64bit)
+Recommends: libasound.so.2()(64bit), libvulkan.so.1()(64bit), polkit, xdg-desktop-portal, xdg-utils
+Suggests: gnome-keyring
+%description
+Sign in once per account, then start any of your characters with one click.
+Starts RuneLite and RuneScape 3. Not made or endorsed by Jagex.
+%install
+mkdir -p %{buildroot}/usr/share/licenses/lodestone
+cp -a $ROOT/usr %{buildroot}/
+mv %{buildroot}/usr/share/doc/lodestone/copyright %{buildroot}/usr/share/licenses/lodestone/LICENSE
+%files
+%defattr(-,root,root)
+/usr/bin/lodestone
+/usr/lib/lodestone
+/usr/share/applications/lodestone.desktop
+/usr/share/doc/lodestone
+/usr/share/icons/hicolor/512x512/apps/lodestone.png
+/usr/share/licenses/lodestone
+/usr/share/polkit-1/actions/io.github.extreme-hunt.lodestone.policy
+EOF
+make_rpm() {
+    rpmbuild -bb --quiet --target x86_64 --define "_topdir $WORK/rpm" --define "package_version $1" "$WORK/lodestone.spec"
+    mv "$WORK/rpm/RPMS/x86_64/lodestone-$1-1.x86_64.rpm" "$2"
+}
+make_rpm "$VERSION" "dist/lodestone-$VERSION-linux-x86_64.rpm"
+LINKED="$(rpm -qp --requires "dist/lodestone-$VERSION-linux-x86_64.rpm")"
+[[ "$LINKED" == *libwebkit2gtk-4.1.so* ]] || { echo "error: unexpected libraries: $LINKED" >&2; exit 1; }
+# For test-package.sh, to update from.
+mkdir -p "$TARGET/release/examples"
+make_rpm 0.0.1 "$TARGET/release/examples/old.rpm"
 ls -l dist

@@ -1,14 +1,15 @@
-//! Updating with the installer. It refuses to run while a Lodestone.exe is
-//! open, so a copy with another name waits until Lodestone has closed, runs
-//! the installer, and opens Lodestone again.
+//! Updating with the installer, or by replacing the files of the portable
+//! Lodestone. Neither works while Lodestone.exe is open, so a copy with another
+//! name waits until it has closed, does the work, and opens Lodestone again.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
@@ -19,20 +20,45 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::{detach, settings_dir, wide};
-use crate::log;
 use crate::update::{self, Update, UpdateError, Way};
+use crate::{files, log};
 
 /// The first argument of the copy.
 const FINISH: &str = "--finish-update";
 const COPY: &str = "lodestone-update.exe";
 /// Next to every Lodestone.exe, which doesn't start without it.
 const LIBRARY: &str = "WebView2Loader.dll";
+const PROGRAM: &str = "Lodestone.exe";
+/// Only in the .zip (packaging/windows/package.ps1).
+const PORTABLE: &str = "Portable.txt";
+/// The folder in the .zip, and all that is in it.
+const FOLDER: &str = "Lodestone";
+const FILES: [&str; 5] = [PROGRAM, LIBRARY, "Licences.html", "LICENSE.txt", PORTABLE];
 /// How long Lodestone may take to close.
 const CLOSING_MS: u32 = 60_000;
 
-/// `exe` is this program. Only for the one that the installer put there.
+/// `exe` is this program. Only for the one that the installer put there, and
+/// for the portable one.
 pub fn way(exe: &Path) -> Option<Box<dyn Way>> {
-    is_in(exe, &installed_in()?).then(|| Box::new(Msi(exe.into())) as Box<dyn Way>)
+    if installed_in().is_some_and(|dir| is_in(exe, &dir)) {
+        return Some(Box::new(Msi(exe.into())));
+    }
+    is_portable(exe).then(|| Box::new(Zip(exe.into())) as Box<dyn Way>)
+}
+
+/// And in a folder where its files can be replaced.
+fn is_portable(exe: &Path) -> bool {
+    let test = beside(exe, ".new");
+    exe.with_file_name(PORTABLE).is_file()
+        && files::remove(&test).is_ok()
+        && File::create_new(&test).is_ok()
+        && std::fs::remove_file(&test).is_ok()
+}
+
+fn beside(path: &Path, ending: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(ending);
+    name.into()
 }
 
 fn is_in(exe: &Path, dir: &Path) -> bool {
@@ -73,13 +99,30 @@ impl Way for Msi {
         "windows-x64.msi"
     }
 
-    /// Only the copy: the rest has to wait until Lodestone has closed.
     fn install(&self, update: &Update) -> Result<(), UpdateError> {
-        let to = update.file.with_file_name(COPY);
-        std::fs::copy(&self.0, &to)?;
-        std::fs::copy(self.0.with_file_name(LIBRARY), to.with_file_name(LIBRARY))?;
-        Ok(())
+        prepare(&self.0, update)
     }
+}
+
+/// The portable one.
+struct Zip(PathBuf);
+
+impl Way for Zip {
+    fn file(&self) -> &'static str {
+        "windows-x64.zip"
+    }
+
+    fn install(&self, update: &Update) -> Result<(), UpdateError> {
+        prepare(&self.0, update)
+    }
+}
+
+/// Only the copy: the rest has to wait until Lodestone has closed.
+fn prepare(exe: &Path, update: &Update) -> Result<(), UpdateError> {
+    let to = update.file.with_file_name(COPY);
+    std::fs::copy(exe, &to)?;
+    std::fs::copy(exe.with_file_name(LIBRARY), to.with_file_name(LIBRARY))?;
+    Ok(())
 }
 
 /// The last thing that Lodestone does. `exe` is this program.
@@ -97,7 +140,7 @@ pub fn reopen(exe: &Path, update: &Update) -> std::io::Result<()> {
 
 /// The whole work of the copy, when this is it.
 pub fn finish(args: &[OsString]) -> bool {
-    let [flag, pid, exe, msi, sha256, version] = args else {
+    let [flag, pid, exe, file, sha256, version] = args else {
         return args.first().is_some_and(|arg| arg == FINISH);
     };
     if flag != FINISH {
@@ -110,7 +153,12 @@ pub fn finish(args: &[OsString]) -> bool {
         if !pid.is_some_and(has_closed) {
             return Err("Lodestone didn’t close".to_owned());
         }
-        run_installer(Path::new(msi), sha256)
+        let file = Path::new(file);
+        if file.extension().is_some_and(|ending| ending == "zip") {
+            replace_portable(Path::new(exe), file, sha256)
+        } else {
+            run_installer(file, sha256)
+        }
     })();
     if let Err(why) = done {
         log::note("updating Lodestone", &why);
@@ -160,6 +208,75 @@ fn run_installer(msi: &Path, sha256: &OsStr) -> Result<(), String> {
             "the installer stopped with error {}",
             code.unwrap_or(-1)
         )),
+    }
+}
+
+fn replace_portable(exe: &Path, zip: &Path, sha256: &OsStr) -> Result<(), String> {
+    let broken = |e: &dyn std::fmt::Display| format!("the download couldn’t be read: {e}");
+    let held = hold(zip, sha256)
+        .map_err(|e| broken(&e))?
+        .ok_or("the new version was changed after its download")?;
+    let mut zip = zip::ZipArchive::new(held).map_err(|e| broken(&e))?;
+    let mut new = vec![];
+    for name in FILES {
+        let mut data = vec![];
+        zip.by_name(&format!("{FOLDER}/{name}"))
+            .map_err(|e| broken(&e))?
+            .read_to_end(&mut data)
+            .map_err(|e| broken(&e))?;
+        // The user may have given the program another name.
+        let to = if name == PROGRAM {
+            exe.into()
+        } else {
+            exe.with_file_name(name)
+        };
+        new.push((to, data));
+    }
+    replace_all(&new).map_err(|e| format!("its files couldn’t be replaced: {e}"))
+}
+
+/// All of them, or none.
+fn replace_all(new: &[(PathBuf, Vec<u8>)]) -> std::io::Result<()> {
+    let clean = || {
+        new.iter().try_for_each(|(path, _)| {
+            files::remove(&beside(path, ".new"))?;
+            files::remove(&beside(path, ".old"))
+        })
+    };
+    clean()?;
+    let done = (|| {
+        for (path, data) in new {
+            let mut file = File::create_new(beside(path, ".new"))?;
+            file.write_all(data)?;
+            file.sync_all()?;
+            if path.exists() {
+                std::fs::copy(path, beside(path, ".old"))?;
+            }
+        }
+        new.iter()
+            .try_for_each(|(path, _)| rename(&beside(path, ".new"), path))
+    })();
+    if done.is_err() {
+        for (path, _) in new {
+            let old = beside(path, ".old");
+            if old.exists() {
+                let _ = rename(&old, path);
+            }
+        }
+    }
+    let _ = clean();
+    done
+}
+
+/// Another program, such as a virus scanner, may hold a file for a moment.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(_) if tries < 10 => std::thread::sleep(Duration::from_millis(200)),
+            done => return done,
+        }
+        tries += 1;
     }
 }
 
@@ -236,6 +353,76 @@ mod tests {
         let why = run_installer(&msi, "00".as_ref()).unwrap_err();
         assert!(why.contains("changed"), "{why}");
         assert!(run_installer(&dir.path().join("b"), "00".as_ref()).is_err());
+    }
+
+    /// A folder with the portable Lodestone, and a .zip with a newer one.
+    fn portable() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("my games");
+        std::fs::create_dir(&folder).unwrap();
+        for name in FILES {
+            std::fs::write(folder.join(name), "old").unwrap();
+        }
+        // With a name that the user gave it.
+        let exe = folder.join("My launcher.exe");
+        std::fs::rename(folder.join(PROGRAM), &exe).unwrap();
+        std::fs::write(folder.join("notes.txt"), "mine").unwrap();
+        let path = dir.path().join("a.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        for name in FILES {
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file(format!("{FOLDER}/{name}"), options).unwrap();
+            zip.write_all(format!("new {name}").as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        (dir, exe, path)
+    }
+
+    fn hash(path: &Path) -> OsString {
+        sha256_hex(&std::fs::read(path).unwrap()).into()
+    }
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn the_portable_one_is_replaced_where_it_is() {
+        let (_dir, exe, zip) = portable();
+        assert_eq!(way(&exe).unwrap().file(), "windows-x64.zip");
+        replace_portable(&exe, &zip, &hash(&zip)).unwrap();
+        assert_eq!(read(&exe), "new Lodestone.exe");
+        assert_eq!(read(&exe.with_file_name(LIBRARY)), format!("new {LIBRARY}"));
+        assert_eq!(read(&exe.with_file_name("notes.txt")), "mine");
+        // Nothing extra stays behind.
+        let count = std::fs::read_dir(exe.parent().unwrap()).unwrap().count();
+        assert_eq!(count, FILES.len() + 1);
+        // Without this file someone copied the program out of the folder.
+        std::fs::remove_file(exe.with_file_name(PORTABLE)).unwrap();
+        assert!(way(&exe).is_none());
+    }
+
+    #[test]
+    fn a_portable_one_stays_whole_when_replacing_fails() {
+        let (_dir, exe, zip) = portable();
+        let why = replace_portable(&exe, &zip, "00".as_ref()).unwrap_err();
+        assert!(why.contains("changed after its download"), "{why}");
+        assert_eq!(read(&exe), "old");
+        // The program was replaced already when this one refuses.
+        let library = exe.with_file_name(LIBRARY);
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&library)
+            .unwrap();
+        assert!(replace_portable(&exe, &zip, &hash(&zip)).is_err());
+        drop(held);
+        assert_eq!((read(&exe), read(&library)), ("old".into(), "old".into()));
+        let count = std::fs::read_dir(exe.parent().unwrap()).unwrap().count();
+        assert_eq!(count, FILES.len() + 1);
+        std::fs::write(&zip, "no zip").unwrap();
+        assert!(replace_portable(&exe, &zip, &hash(&zip)).is_err());
+        assert_eq!(read(&exe), "old");
     }
 
     #[test]

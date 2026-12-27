@@ -1,5 +1,6 @@
 # Installs, updates and removes the Windows installer for real, under another
-# name and in another folder, so your own Lodestone isn't touched.
+# name and in another folder, so your own Lodestone isn't touched. Then it opens and
+# updates the portable one.
 #
 #   powershell -ExecutionPolicy Bypass -File packaging\windows\test-installer.ps1
 $ErrorActionPreference = 'Stop'
@@ -35,10 +36,10 @@ function Close-Lodestone($process) {
     if (-not $process.WaitForExit(10000)) { $process.Kill(); $process.WaitForExit() }
 }
 # Returns the Lodestone that opens afterwards.
-function Update-Itself($open, $installer, $hash) {
+function Update-Itself($open, $installer, $hash, $exe = $script:exe) {
     $copy = Join-Path $work 'lodestone-update.exe'
     Copy-Item $exe $copy -Force
-    Copy-Item "$folder\WebView2Loader.dll" $work -Force
+    Copy-Item (Join-Path (Split-Path $exe) 'WebView2Loader.dll') $work -Force
     $start = New-Object Diagnostics.ProcessStartInfo $copy
     $start.UseShellExecute = $false
     $start.EnvironmentVariables['LOCALAPPDATA'] = $work
@@ -115,6 +116,28 @@ try {
 
     Test-That 'removes' ((Invoke-Installer "/x `"$new`"") -eq 0)
     Test-That 'and leaves nothing behind' (Test-Clean)
+
+    $zip = Join-Path $work '0.0.2.zip'
+    Expand-Archive $zip "$work\portable"
+    $portable = "$work\portable\Lodestone\Lodestone.exe"
+    $all = @(Get-ChildItem "$work\portable" -Recurse -File).Count
+    Test-That 'the .zip has all files' ($all -eq 5 -and (Get-FileHash $portable).Hash -eq $right)
+    # So that an update has something to replace.
+    [IO.File]::WriteAllBytes($portable, $bytes + [byte[]](1, 2, 3))
+    $start.FileName = $portable
+    $open = [Diagnostics.Process]::Start($start)
+    Start-Sleep 4
+    Test-That 'the portable one opens' (-not $open.HasExited)
+    Remove-Item (Join-Path $work 'Lodestone\log.txt') -ErrorAction SilentlyContinue
+    $wrong = Update-Itself $open $zip ('0' * 64) $portable
+    $said = Get-Content (Join-Path $work 'Lodestone\log.txt') -Raw -ErrorAction SilentlyContinue
+    Test-That 'it refuses a changed .zip and tells why' ($wrong -and "$said" -like '*changed after its download*' -and
+        (Get-FileHash $portable).Hash -ne $right)
+    $updated = Update-Itself $wrong $zip (Get-FileHash $zip).Hash.ToLowerInvariant() $portable
+    Test-That 'it updates itself and opens again' ($updated -and (Get-FileHash $portable).Hash -eq $right)
+    Test-That 'and keeps only its own files' (@(Get-ChildItem "$work\portable" -Recurse -File).Count -eq $all)
+    Close-Lodestone $updated
+    Test-That 'and installs nothing' (Test-Clean)
 }
 finally {
     foreach ($entry in Get-Installed) { $null = Invoke-Installer "/x $($entry.PSChildName)" }

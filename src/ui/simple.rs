@@ -73,6 +73,7 @@ impl LodestoneApp {
         if account.needs_sign_in {
             let name = format!("Sign in to {} again", account.nickname);
             row(ui, "Sign-in needed", None, |ui| {
+                self.room_for_dots(ui);
                 ui.add_enabled_ui(self.can_act(), |ui| {
                     if widgets::button(ui, "Sign in again", &name).clicked() {
                         let sub = account.sub.clone();
@@ -101,9 +102,7 @@ impl LodestoneApp {
             let detail = (!running.is_empty()).then(|| format!("{} running", running.join(", ")));
             let line = row(ui, name, detail.as_deref(), |ui| {
                 // From the right.
-                if self.accounts.iter().any(has_order) {
-                    ui.add_space(DOTS);
-                }
+                self.room_for_dots(ui);
                 for game in [Game::RuneScape, Game::OldSchool] {
                     let client = self.prefs.client(game).name();
                     let start = Start {
@@ -123,6 +122,13 @@ impl LodestoneApp {
             }
         }
         self.finish_characters(ui, &characters, &account.sub);
+    }
+
+    /// All buttons end at the same line, also where there is nothing to move.
+    fn room_for_dots(&self, ui: &mut Ui) {
+        if self.accounts.iter().any(has_order) {
+            ui.add_space(DOTS);
+        }
     }
 
     fn start_button(&mut self, ui: &mut Ui, start: Start, client: &str, character: &str) {
@@ -165,6 +171,7 @@ impl LodestoneApp {
 
     fn dragonwilds_row(&mut self, ui: &mut Ui) {
         row(ui, Game::Dragonwilds.name(), None, |ui| {
+            self.room_for_dots(ui);
             let name = "Play Dragonwilds on Steam";
             if widgets::quiet_button(ui, "Play on Steam", name).clicked() {
                 self.open_dragonwilds(ui.ctx());

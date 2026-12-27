@@ -97,7 +97,7 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |
 | Allow another host in the sign-in window (the error names it) | `LOGIN_ALLOWED_HOSTS` in `src/auth/consts.rs`. First check what the named host is: the first blocked host may be an unrelated frame, not the cause. Only add hosts the Jagex sign-in genuinely needs |
 | Updating itself | `src/update.rs`, and `update.rs` per system. Only copies made by `packaging/` do it, and only with a list signed by the key in `assets/keys/lodestone-update.der` |
-| Windows installer | `packaging/windows/lodestone.wxs` |
+| Windows installer and `.zip` | `packaging/windows/lodestone.wxs`, `package.ps1` |
 | The AppImage | `packaging/linux/appimage.sh`, with `test-appimage.sh`; `src/platform/linux/appdir.rs` |
 | Linux and macOS downloads | `packaging/linux/package.sh`, `packaging/macos/package.sh`, each with a `test-package.sh` |
 | Window look | `src/ui/theme.rs`, and one file per part of the window in `src/ui/` |
@@ -126,8 +126,8 @@ The AppImage takes WebKitGTK along from the system it is built on. Ubuntu 22.04 
 that, so `release.yml` then refuses to build. To move it:
 
 1. In `release.yml`, build it in the oldest system that still gets fixes. Debian 12 gets them until the middle of 2028
-   and keeps everything working except Ubuntu 22.04; a newer Ubuntu would leave out Debian 12 too. The `.deb` and the
-   `.tar.gz` use the WebKitGTK of the user's system, so they can stay on an older one.
+   and keeps everything working except Ubuntu 22.04; a newer Ubuntu would leave out Debian 12 too. The `.deb`, the
+   `.rpm` and the `.tar.gz` use the WebKitGTK of the user's system, so they can stay on an older one.
 2. In `packaging/linux/appimage.sh`, change the name and the address of the system, and compare its list of system libraries with
    [the one of AppImage](https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist).
 3. Programs don't start on systems with an older glibc than they were built with. Take those systems out of the
@@ -139,7 +139,7 @@ that, so `release.yml` then refuses to build. To move it:
     powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1
     powershell -ExecutionPolicy Bypass -File packaging\windows\test-installer.ps1
 
-The first makes `dist\lodestone-<version>-windows-x64.msi`; the top of the script says
+The first makes `dist\lodestone-<version>-windows-x64.msi` and the portable `.zip`; the top of the script says
 what it needs. The second installs, updates and removes a copy with another name, so
 your own Lodestone isn't touched.
 

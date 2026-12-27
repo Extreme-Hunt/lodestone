@@ -1,4 +1,4 @@
-//! Updating the .deb with the system's own package manager, the .tar.gz with
+//! Updating the .deb and the .rpm with the system's own package manager, the .tar.gz with
 //! the script that is in it, and the AppImage by replacing it.
 
 use std::fs;
@@ -9,10 +9,15 @@ use super::appdir;
 use crate::files;
 use crate::update::{Update, UpdateError, Way};
 
-/// Runs as root: checks the signature itself and installs the file. In the .deb, with
-/// the text of the password question (packaging/linux).
+/// Runs as root: checks the signature itself and installs the file. In both
+/// packages, with the text of the password question (packaging/linux).
 const INSTALL: &str = "/usr/lib/lodestone/install-update";
 const PKEXEC: &str = "/usr/bin/pkexec";
+/// Where Debian and Ubuntu write down what the .deb installed.
+const FROM_DEB: &str = "/var/lib/dpkg/info/lodestone.list";
+const DNF: &str = "/usr/bin/dnf";
+/// On a Fedora whose programs can't be replaced one by one.
+const FIXED_SYSTEM: &str = "/run/ostree-booted";
 
 /// `exe` is this program. Only for where our own packages put it.
 pub fn way(exe: &Path) -> Option<Box<dyn Way>> {
@@ -21,19 +26,25 @@ pub fn way(exe: &Path) -> Option<Box<dyn Way>> {
     }
     let home = std::env::home_dir().unwrap_or_default();
     if exe == Path::new("/usr/bin/lodestone") {
-        let there = [INSTALL, PKEXEC]
-            .iter()
-            .all(|path| Path::new(path).exists());
-        return there.then(|| Box::new(Deb) as Box<dyn Way>);
+        let there = |path: &str| Path::new(path).exists();
+        let file = if there(FROM_DEB) {
+            "linux-amd64.deb"
+        } else if there(DNF) && !there(FIXED_SYSTEM) {
+            "linux-x86_64.rpm"
+        } else {
+            return None;
+        };
+        return (there(INSTALL) && there(PKEXEC)).then(|| Box::new(Package(file)) as Box<dyn Way>);
     }
     (exe == home.join(".local/bin/lodestone")).then(|| Box::new(Archive) as Box<dyn Way>)
 }
 
-struct Deb;
+/// The .deb or the .rpm.
+struct Package(&'static str);
 
-impl Way for Deb {
+impl Way for Package {
     fn file(&self) -> &'static str {
-        "linux-amd64.deb"
+        self.0
     }
 
     fn install(&self, update: &Update) -> Result<(), UpdateError> {
@@ -43,11 +54,11 @@ impl Way for Deb {
             .arg(&update.list)
             .stdin(Stdio::null())
             .output()?;
-        deb_result(&done)
+        package_result(&done)
     }
 }
 
-fn deb_result(done: &Output) -> Result<(), UpdateError> {
+fn package_result(done: &Output) -> Result<(), UpdateError> {
     // The first two are pkexec's own.
     match done.status.code() {
         Some(126) => Err(UpdateError::Install("it was cancelled".into())),
@@ -222,8 +233,8 @@ mod tests {
 
     #[test]
     fn what_went_wrong_is_told() {
-        let why = |done: Output| deb_result(&done).unwrap_err().to_string();
-        assert!(deb_result(&output(0, "warning: x")).is_ok());
+        let why = |done: Output| package_result(&done).unwrap_err().to_string();
+        assert!(package_result(&output(0, "warning: x")).is_ok());
         assert_eq!(why(output(126, "")), "it was cancelled");
         assert!(why(output(127, "")).contains("permission"));
         assert_eq!(why(output(100, "W: a\nE: no room\nE: b\n")), "no room");

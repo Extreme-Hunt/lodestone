@@ -237,7 +237,9 @@ impl LodestoneApp {
             self.prefs.show_notices ^= true;
         }
         let updates = "Tell me when there is a new version of Lodestone";
-        if widgets::checkbox(ui, before.check_for_updates, updates).clicked() {
+        if !self.updated_by_system
+            && widgets::checkbox(ui, before.check_for_updates, updates).clicked()
+        {
             self.prefs.check_for_updates ^= true;
             // Whoever switches it on wants to see it.
             self.prefs.closed_update = None;
@@ -604,7 +606,12 @@ impl LodestoneApp {
     fn about(&mut self, ui: &mut Ui) {
         ui.label(concat!("Lodestone ", env!("CARGO_PKG_VERSION")));
         ui.add_space(4.0);
-        self.newest_version(ui);
+        if self.updated_by_system {
+            let text = "New versions come with the updates of your other apps";
+            ui.label(RichText::new(text).size(14.0).color(theme::WEAK_TEXT));
+        } else {
+            self.newest_version(ui);
+        }
         ui.add_space(16.0);
         ui.label("An unofficial launcher. Not made or endorsed by Jagex.");
         ui.add_space(8.0);

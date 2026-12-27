@@ -3,7 +3,9 @@
 
 mod appdir;
 mod appimage;
+mod flatpak;
 pub mod login;
+mod portal;
 mod rs3;
 mod store;
 pub mod update;
@@ -40,9 +42,32 @@ pub fn cache_dir() -> PathBuf {
     xdg_dir(std::env::var_os("XDG_CACHE_HOME"), ".cache")
 }
 
+/// Under this name the desktop knows the menu entry, and with it the icon.
+pub fn app_id() -> String {
+    flatpak::id().unwrap_or_else(|| "lodestone".into())
+}
+
+/// Whether newer versions come from the place where this one was installed.
+pub fn is_updated_by_system() -> bool {
+    flatpak::id().is_some()
+}
+
+/// What the games see as the user's home folder.
+pub fn games_home() -> PathBuf {
+    match flatpak::id() {
+        Some(_) => flatpak::games_home(),
+        None => std::env::home_dir().unwrap_or_default(),
+    }
+}
+
 /// `exe` is this program. The file is in the desktop's folder for this;
 /// scripts/install-linux.sh removes it.
 pub fn startup(exe: &Path) -> Box<dyn Startup> {
+    if flatpak::id().is_some() {
+        return Box::new(portal::PortalStartup {
+            mark: settings_dir().join("starts-by-itself"),
+        });
+    }
     let config = settings_dir().with_file_name("autostart");
     Box::new(StartupFile {
         path: config.join("lodestone.desktop"),

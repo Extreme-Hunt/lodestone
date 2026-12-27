@@ -2862,6 +2862,7 @@ dependencies = [
  "eframe",
  "egui_kittest",
  "flate2",
+ "futures-util",
  "getrandom 0.4.4",
  "httpdate",
  "httpmock",
@@ -2891,6 +2892,7 @@ dependencies = [
  "windows-sys 0.101.0",
  "winresource",
  "wry",
+ "zbus",
  "zeroize",
  "zip",
 ]

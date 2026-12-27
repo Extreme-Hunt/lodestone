@@ -84,6 +84,8 @@ pub struct Parts {
     pub tray: Option<Box<dyn Tray>>,
     /// `None` when this Lodestone can't replace itself.
     pub updater: Option<Arc<dyn Updater>>,
+    /// Then Lodestone doesn't look for newer versions itself.
+    pub updated_by_system: bool,
     /// The update to open when the window has closed.
     pub reopen: Reopen,
     /// What came of the update that it was closed for.
@@ -193,6 +195,7 @@ pub struct LodestoneApp {
     startup: Box<dyn Startup>,
     tray: Option<Box<dyn Tray>>,
     pub(super) updater: Option<Arc<dyn Updater>>,
+    pub(super) updated_by_system: bool,
     pub(super) updating: Option<Updating>,
     pub(super) update_failed: bool,
     pub(super) reopen: Reopen,
@@ -279,6 +282,7 @@ impl LodestoneApp {
             startup: parts.startup,
             tray: parts.tray,
             updater: parts.updater,
+            updated_by_system: parts.updated_by_system,
             updating: None,
             update_failed: false,
             reopen: parts.reopen,
@@ -745,7 +749,7 @@ impl LodestoneApp {
             self.notices.clear();
             self.notices_asked_at = None;
         }
-        if self.prefs.check_for_updates {
+        if self.prefs.check_for_updates && !self.updated_by_system {
             // Without an answer, such as before there is internet, it asks again.
             let every = match self.check {
                 Check::Done => UPDATE_SECONDS,

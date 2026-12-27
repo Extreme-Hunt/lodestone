@@ -222,6 +222,7 @@ impl Window {
         let parts = Parts {
             // Most tests are about a Lodestone that can't replace itself.
             updater: None,
+            updated_by_system: false,
             reopen: reopen.clone(),
             updated: None,
             startup: Box::new(startup.clone()),
@@ -1173,6 +1174,27 @@ fn a_newer_lodestone_is_told_once_and_only_when_wanted() {
     let prefs = w.preferences();
     assert!(!prefs.check_for_updates);
     assert!(!open(&prefs).sees("is available"));
+}
+
+#[test]
+fn a_lodestone_that_the_system_updates_doesnt_look_itself() {
+    let web = FakeWeb::default();
+    *web.newest.lock().unwrap() = Some("v99.0.0".into());
+    let off = Preferences {
+        check_for_updates: false,
+        ..Default::default()
+    };
+    let mut w = Window::remembering(web.clone(), web, SIZE, &off).with_accounts();
+    w.harness.state_mut().updated_by_system = true;
+    w.harness.state_mut().prefs.check_for_updates = true;
+    w.settle();
+    assert!(!w.sees("is available"));
+    open_settings(&mut w, "About");
+    assert!(w.sees("New versions come with the updates of your other apps"));
+    assert!(!w.sees("99.0.0") && !w.sees("Check now"));
+    w.press(Key::Escape);
+    open_settings(&mut w, "General");
+    assert!(!w.sees("Tell me when there is a new version"));
 }
 
 #[test]

@@ -72,6 +72,21 @@ pub fn cache_dir() -> PathBuf {
         .join("Library/Caches/Lodestone")
 }
 
+/// Under this name the desktop knows the program. Only Linux uses it.
+pub fn app_id() -> String {
+    "lodestone".into()
+}
+
+/// Whether newer versions come from the place where this one was installed.
+pub fn is_updated_by_system() -> bool {
+    false
+}
+
+/// What the games see as the user's home folder.
+pub fn games_home() -> PathBuf {
+    std::env::home_dir().unwrap_or_default()
+}
+
 /// `exe` is this program.
 pub fn startup(exe: &Path) -> Box<dyn Startup> {
     let home = std::env::home_dir().unwrap_or_default();

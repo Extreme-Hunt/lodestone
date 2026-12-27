@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What app stores show. The newest version comes first in <releases>. -->
+<component type="desktop-application">
+  <id>io.github.extreme_hunt.lodestone</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Lodestone</name>
+  <summary>Play RuneScape with several Jagex accounts</summary>
+  <developer id="io.github.extreme_hunt">
+    <name>Extreme-Hunt</name>
+  </developer>
+  <description>
+    <p>Lodestone keeps several Jagex accounts signed in. Sign in once per account, then start any of your characters with one click.</p>
+    <ul>
+      <li>Starts RuneLite and RuneScape 3, and opens Dragonwilds in Steam</li>
+      <li>Gives each account its own RuneLite settings</li>
+      <li>Shows the news, maintenance notices and how many people are playing</li>
+      <li>Keeps logins in the password store of your desktop</li>
+    </ul>
+    <p>Lodestone is unofficial. Jagex didn't make it and doesn't support it.</p>
+  </description>
+  <launchable type="desktop-id">io.github.extreme_hunt.lodestone.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The news, and the Play button with your characters</caption>
+      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/v0.4.0/docs/full-view.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The simple view, with a button per game for every character</caption>
+      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/v0.4.0/docs/simple-view.png</image>
+    </screenshot>
+  </screenshots>
+  <url type="homepage">https://github.com/Extreme-Hunt/lodestone</url>
+  <url type="bugtracker">https://github.com/Extreme-Hunt/lodestone/issues</url>
+  <url type="vcs-browser">https://github.com/Extreme-Hunt/lodestone</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.4.0" date="2026-12-27">
+      <url>https://github.com/Extreme-Hunt/lodestone/releases/tag/v0.4.0</url>
+    </release>
+  </releases>
+</component>

@@ -66,7 +66,7 @@ fn real_deps() -> Deps {
         }),
         settings_path: Settings::default_path(),
         rs3_dir: platform::data_dir(),
-        home: std::env::home_dir().unwrap_or_default(),
+        home: platform::games_home(),
         now: Box::new(unix_now),
     }
 }
@@ -120,6 +120,7 @@ pub fn run() {
             startup: platform::startup(&exe),
             tray: platform::tray(&platform::settings_dir(), wake()),
             updater: updater(&exe),
+            updated_by_system: platform::is_updated_by_system(),
             reopen: reopen.clone(),
             updated: update::take_note(&platform::settings_dir()),
         };
@@ -177,7 +178,9 @@ fn open_window(
     make: impl FnOnce(&eframe::CreationContext<'_>) -> Box<dyn eframe::App>,
 ) {
     // The app id ties the window to its menu entry and icon on Wayland.
-    let mut viewport = viewport.with_title("Lodestone").with_app_id("lodestone");
+    let mut viewport = viewport
+        .with_title("Lodestone")
+        .with_app_id(platform::app_id());
     // eframe sets the Dock icon at runtime and falls back to its own default icon,
     // which would hide the bundle's AppIcon.icns; give it ours instead.
     if let Some(icon) = app_icon() {

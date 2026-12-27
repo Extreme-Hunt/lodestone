@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use url::Url;
 
-use super::{RS3_ENTRY, appimage};
+use super::{RS3_ENTRY, appimage, flatpak};
 use crate::clients::Rs3Installer;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
 use crate::clients::launch::{LaunchError, LaunchIdentity, Running, base_command, spawn_detached};
@@ -135,10 +135,19 @@ fn has_fuse(device: &Path, path: Option<std::ffi::OsString>) -> bool {
 }
 
 /// `unpack_in`: where the game must unpack itself because it can't mount.
-fn command(app: &Path, id: &LaunchIdentity, unpack_in: Option<&Path>) -> Command {
+/// `home`: where it keeps its files, if that isn't the user's own home folder.
+fn command(
+    app: &Path,
+    id: &LaunchIdentity,
+    unpack_in: Option<&Path>,
+    home: Option<&Path>,
+) -> Command {
     let mut cmd = base_command(app, id);
     if let Some(dir) = unpack_in {
         cmd.env("APPIMAGE_EXTRACT_AND_RUN", "1").env("TMPDIR", dir);
+    }
+    if let Some(home) = home {
+        cmd.env("HOME", home);
     }
     cmd
 }
@@ -183,14 +192,22 @@ pub fn start(app: &Path, id: &LaunchIdentity, wrapper: &Wrapper) -> Result<Runni
         Err(e) => return Err(refused(app, &e.kind().to_string()).into()),
     };
     appimage::verify(&file).map_err(|why| refused(app, why))?;
-    let parent = app.parent().unwrap_or(Path::new("/"));
+    let cant = |e: std::io::Error| LaunchError::Spawn(e.to_string());
+    let sandbox = flatpak::id().map(|_| (flatpak::unpack_in(), flatpak::games_home()));
+    let (parent, home) = match &sandbox {
+        Some((parent, home)) => {
+            platform::create_private_dir(home).map_err(cant)?;
+            (parent.as_path(), Some(home.as_path()))
+        }
+        None => (app.parent().unwrap_or(Path::new("/")), None),
+    };
     remove_unpacked(parent);
     let unpack_in = if has_fuse(Path::new("/dev/fuse"), std::env::var_os("PATH")) {
         None
     } else {
-        Some(unpack_dir(parent).map_err(|e| LaunchError::Spawn(e.to_string()))?)
+        Some(unpack_dir(parent).map_err(cant)?)
     };
-    spawn_detached(wrapper.around(command(app, id, unpack_in.as_deref())))
+    spawn_detached(wrapper.around(command(app, id, unpack_in.as_deref(), home)))
 }
 
 #[cfg(test)]
@@ -292,7 +309,7 @@ mod tests {
     #[test]
     fn starts_without_arguments_and_unpacks_itself_without_fuse() {
         let app = Path::new("/g/RuneScape.AppImage");
-        let with = command(app, &id(), None);
+        let with = command(app, &id(), None, None);
         assert_eq!(with.get_args().count(), 0);
         assert_eq!(env_of(&with, "APPIMAGE_EXTRACT_AND_RUN"), None);
         assert_eq!(
@@ -300,8 +317,10 @@ mod tests {
             Some(Some("sess-123".into()))
         );
         assert_eq!(env_of(&with, "TMPDIR"), None);
-        let without = command(app, &id(), Some(Path::new("/g/u")));
+        let without = command(app, &id(), Some(Path::new("/g/u")), Some(Path::new("/g/h")));
         assert_eq!(env_of(&without, "TMPDIR"), Some(Some("/g/u".into())));
+        assert_eq!(env_of(&with, "HOME"), None);
+        assert_eq!(env_of(&without, "HOME"), Some(Some("/g/h".into())));
         assert_eq!(
             env_of(&without, "APPIMAGE_EXTRACT_AND_RUN"),
             Some(Some("1".into()))

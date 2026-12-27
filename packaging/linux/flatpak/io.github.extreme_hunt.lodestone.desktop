@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lodestone
+Comment=Launcher for your Jagex accounts
+Exec=lodestone
+Icon=io.github.extreme_hunt.lodestone
+Categories=Game;
+StartupWMClass=io.github.extreme_hunt.lodestone

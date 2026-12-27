@@ -38,6 +38,19 @@ jobs:
             fi
             echo "::warning::version $version is published already"
           fi
+          if ! grep -qF "<release version=\"$version\" " packaging/linux/flatpak/*.metainfo.xml; then
+            echo "::error::version $version isn't in packaging/linux/flatpak/*.metainfo.xml"
+            exit 1
+          fi
+          # The AppImage takes WebKit along from Ubuntu 22.04, which gets no more
+          # security fixes after this (docs/developing.md).
+          today=$(date +%F)
+          if [[ "$today" > 2027-03-31 ]]; then
+            echo "::error::the AppImage must be built on a newer system first; see docs/developing.md"
+            exit 1
+          elif [[ "$today" > 2027-01-31 ]]; then
+            echo "::warning::from April 2027 the AppImage must be built on a newer system; see docs/developing.md"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
   checks:
     needs: version

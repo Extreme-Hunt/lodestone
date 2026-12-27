@@ -107,7 +107,8 @@ By hand: [smoke-test.md](smoke-test.md).
 
 ### Publishing a version
 
-1. Raise `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and get that into `main`.
+1. Raise `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, add the version and the date to
+   `packaging/linux/flatpak/*.metainfo.xml`, and get that into `main`.
 2. `git push origin main:release`
 3. GitHub runs the checks, builds and tries out the downloads for every system, and makes a draft under
    [Releases](https://github.com/Extreme-Hunt/lodestone/releases) (`.github/workflows/release.yml`).
@@ -118,6 +119,20 @@ By hand: [smoke-test.md](smoke-test.md).
 6. Write what is new, and publish it.
 
 To try that without a draft: `gh workflow run release.yml --ref <branch>`.
+
+### The AppImage after March 2027
+
+The AppImage takes WebKitGTK along from the system it is built on. Ubuntu 22.04 gets no more security fixes after
+that, so `release.yml` then refuses to build. To move it:
+
+1. In `release.yml`, build it in the oldest system that still gets fixes. Debian 12 gets them until the middle of 2028
+   and keeps everything working except Ubuntu 22.04; a newer Ubuntu would leave out Debian 12 too. The `.deb` and the
+   `.tar.gz` use the WebKitGTK of the user's system, so they can stay on an older one.
+2. In `packaging/linux/appimage.sh`, change the name and the address of the system, and compare its list of system libraries with
+   [the one of AppImage](https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist).
+3. Programs don't start on systems with an older glibc than they were built with. Take those systems out of the
+   tests in `release.yml`, the README and the text of the release.
+4. Change the date in `release.yml` to the end of support of the new one.
 
 ### Making the Windows installer yourself
 

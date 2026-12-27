@@ -75,5 +75,15 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # Starting by itself in a Flatpak, with a desktop that only plays one.
+      - run: dbus-run-session -- cargo test --locked --lib portal -- --ignored
+      # What app stores show. The pictures are looked at too.
+      # In a newer system: this one's checker doesn't know all of it yet.
+      - run: |
+          docker run --rm -v "$PWD/packaging/linux:/files:ro" debian:13 sh -ec '
+            apt-get update -q >/dev/null
+            apt-get install -yq appstream desktop-file-utils ca-certificates >/dev/null 2>&1
+            appstreamcli validate --explain /files/flatpak/*.metainfo.xml
+            desktop-file-validate /files/*.desktop /files/flatpak/*.desktop'
       # The copies of AccessKit, which only Linux uses.
       - run: cargo test --locked -p accesskit_unix -p accesskit_atspi_common -p atspi

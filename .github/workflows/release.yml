@@ -76,17 +76,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-x11-0 dpkg-dev
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-x11-0 dpkg-dev \
+            patchelf squashfs-tools glib-networking libxcursor1 libxi6
+      # The AppImage takes libraries along: the newest of this system.
+      - run: sudo apt-get upgrade -y
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo install cargo-about --version 0.9.3 --locked --features cli
       - run: packaging/licences/collect.ps1 -Target x86_64-unknown-linux-gnu -Out Licences.html
         shell: pwsh
       - run: packaging/linux/package.sh Licences.html
-      - run: cargo build --release --locked --example install_update
+      - run: packaging/linux/appimage.sh
+      - run: cargo build --release --locked --example install_update --example sign_in_window
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-linux
-          path: target/release/examples/install_update
+          path: |
+            target/release/examples/install_update
+            target/release/examples/sign_in_window
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -94,6 +102,7 @@ jobs:
           path: |
             dist/*.deb
             dist/*.tar.gz
+            dist/*.AppImage
           if-no-files-found: error
   linux-test:
     needs: linux
@@ -115,8 +124,17 @@ jobs:
         with:
           name: test-linux
           path: dist
-      - run: chmod +x dist/install_update
+      - run: chmod +x dist/install_update dist/sign_in_window
       - run: docker run --rm -v "$PWD:/lodestone:ro" "$SYSTEM" /lodestone/packaging/linux/test-package.sh
+        env:
+          SYSTEM: ${{ matrix.system }}
+      # The protection of this system also stops programs in a container from
+      # mounting themselves, which the AppImage does.
+      - run: sudo apparmor_parser -R /etc/apparmor.d/fusermount3
+      - run: |
+          docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined \
+            -v "$PWD:/lodestone:ro" "$SYSTEM" /lodestone/packaging/linux/test-appimage.sh
+        if: ${{ !cancelled() }}
         env:
           SYSTEM: ${{ matrix.system }}
   macos:
@@ -170,7 +188,7 @@ jobs:
       - name: Draft the release
         run: |
           cd files
-          files=("$NAME-windows-x64.msi" "$NAME-linux-amd64.deb" "$NAME-linux-x86_64.tar.gz" "$NAME-macos-arm64.dmg")
+          files=("$NAME-windows-x64.msi" "$NAME-linux-amd64.deb" "$NAME-linux-x86_64.tar.gz" "$NAME-linux-x86_64.AppImage" "$NAME-macos-arm64.dmg")
           [[ "$(ls | wc -l)" == "${#files[@]}" ]]
           sha256sum "${files[@]}" > ../sums.txt
           cat > ../notes.md <<END
@@ -181,9 +199,10 @@ jobs:
           | Windows 10 or 11, 64-bit | \`${files[0]}\` |
           | Ubuntu 22.04, Debian 12, or newer | \`${files[1]}\` |
           | Fedora, Arch and other Linux, x86-64 | \`${files[2]}\` |
-          | Mac with Apple Silicon, macOS 15 or newer | \`${files[3]}\` |
+          | Any of these Linux systems, without installing | \`${files[3]}\` |
+          | Mac with Apple Silicon, macOS 15 or newer | \`${files[4]}\` |
 
-          [How to install it](https://github.com/$GH_REPO#install). Windows and macOS warn the first time, because the files aren't signed by a company that they know. The Linux version passes its automatic tests, but nobody has tried it with a real account yet: please [report](https://github.com/$GH_REPO/issues) how it goes.
+          [How to install it](https://github.com/$GH_REPO#install). Windows and macOS warn the first time, because the files aren't signed by a company that they know. The Linux version is tried with real accounts on Kubuntu, and by automatic tests on others: please [report](https://github.com/$GH_REPO/issues) how it goes.
 
           To check a file, compare its SHA-256:
 

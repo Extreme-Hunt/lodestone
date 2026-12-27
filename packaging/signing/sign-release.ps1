@@ -19,7 +19,7 @@ $tag = "v$Version"
 $private = Join-Path $HOME 'lodestone-signing/update-key.pem'
 $saved = Join-Path $HOME 'lodestone-signing/password.txt'
 $public = Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'assets/keys/lodestone-update.der'
-$names = 'windows-x64.msi', 'linux-amd64.deb', 'linux-x86_64.tar.gz', 'macos-arm64.dmg' |
+$names = 'windows-x64.msi', 'linux-amd64.deb', 'linux-x86_64.tar.gz', 'linux-x86_64.AppImage', 'macos-arm64.dmg' |
     ForEach-Object { "lodestone-$Version-$_" }
 $work = Join-Path ([IO.Path]::GetTempPath()) "lodestone-signing-$([Guid]::NewGuid().ToString('N'))"
 

@@ -98,6 +98,7 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | Allow another host in the sign-in window (the error names it) | `LOGIN_ALLOWED_HOSTS` in `src/auth/consts.rs`. First check what the named host is: the first blocked host may be an unrelated frame, not the cause. Only add hosts the Jagex sign-in genuinely needs |
 | Updating itself | `src/update.rs`, and `update.rs` per system. Only copies made by `packaging/` do it, and only with a list signed by the key in `assets/keys/lodestone-update.der` |
 | Windows installer | `packaging/windows/lodestone.wxs` |
+| The AppImage | `packaging/linux/appimage.sh`, with `test-appimage.sh`; `src/platform/linux/appdir.rs` |
 | Linux and macOS downloads | `packaging/linux/package.sh`, `packaging/macos/package.sh`, each with a `test-package.sh` |
 | Window look | `src/ui/theme.rs`, and one file per part of the window in `src/ui/` |
 | Addresses of news, notices and links | `src/feeds/mod.rs` |

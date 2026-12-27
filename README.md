@@ -28,13 +28,14 @@ nowhere else:
 | Windows 10 or 11, 64-bit | `lodestone-<version>-windows-x64.msi` |
 | Ubuntu 22.04, Debian 12, or newer | `lodestone-<version>-linux-amd64.deb` |
 | Fedora, Arch and other Linux, x86-64 | `lodestone-<version>-linux-x86_64.tar.gz` |
+| Any of these Linux systems, without installing | `lodestone-<version>-linux-x86_64.AppImage` |
 | Mac with Apple Silicon, macOS 15 or newer | `lodestone-<version>-macos-arm64.dmg` |
 
-To make sure that a file is the real one, compare its SHA-256 with the one on the release page. To update, install
-a newer version the same way. Lodestone tells you when there is one, but doesn't install it by itself. If you closed
-that notice, you find it again in **Settings**, **About**.
+To make sure that a file is the real one, compare its SHA-256 with the one on the release page. When there
+is a newer version, Lodestone tells you, and **Update** installs it. If you closed that notice, you find it again in
+**Settings**, **About**.
 
-**On Linux** Lodestone passes its automatic tests, but nobody has tried it with a real account yet. Please
+**On Linux** Lodestone passes its automatic tests, and works with real accounts on Kubuntu. Please
 [report](https://github.com/Extreme-Hunt/lodestone/issues) how it goes. It has been used on Windows and on a Mac.
 
 ### Windows
@@ -62,6 +63,15 @@ Then unpack the `.tar.gz` and run the script in it. It installs to `~/.local/bin
     tar -xzf lodestone-*-linux-x86_64.tar.gz
     cd lodestone-*-linux-x86_64
     ./install.sh
+
+The **AppImage** needs no installing and no libraries. Put it in a folder of your own, allow it to run, and open it:
+
+    chmod +x lodestone-*-linux-x86_64.AppImage
+    ./lodestone-*-linux-x86_64.AppImage
+
+It has its own WebKit, the part that shows Jagex's sign-in page. Your system's updates don't reach that one, so
+always use the newest Lodestone. With the `.deb` and the `.tar.gz`, your system keeps WebKit up to date. To remove
+the AppImage, switch off starting by itself in **Settings** and delete the file.
 
 Lodestone needs a password store, such as GNOME Keyring or KDE Wallet, which most desktops have. RuneScape 3 also
 needs the ALSA library (`libasound2` or `alsa-lib`).

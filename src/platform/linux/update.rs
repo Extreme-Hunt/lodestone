@@ -1,9 +1,12 @@
-//! Updating the .deb with the system's own package manager, and the .tar.gz
-//! with the script that is in it.
+//! Updating the .deb with the system's own package manager, the .tar.gz with
+//! the script that is in it, and the AppImage by replacing it.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use super::appdir;
+use crate::files;
 use crate::update::{Update, UpdateError, Way};
 
 /// Runs as root: checks the signature itself and installs the file. In the .deb, with
@@ -13,6 +16,9 @@ const PKEXEC: &str = "/usr/bin/pkexec";
 
 /// `exe` is this program. Only for where our own packages put it.
 pub fn way(exe: &Path) -> Option<Box<dyn Way>> {
+    if appdir::mounted(exe).is_some() {
+        return AppImage::new(&appdir::file(exe)).map(|way| Box::new(way) as Box<dyn Way>);
+    }
     let home = std::env::home_dir().unwrap_or_default();
     if exe == Path::new("/usr/bin/lodestone") {
         let there = [INSTALL, PKEXEC]
@@ -89,9 +95,59 @@ fn unpack(update: &Update) -> Result<PathBuf, UpdateError> {
     Ok(to.join(name).join("install.sh"))
 }
 
+/// One file, which the user put somewhere.
+struct AppImage(PathBuf);
+
+impl AppImage {
+    /// `None` if it can't be replaced, such as in a folder of the system.
+    fn new(file: &Path) -> Option<Self> {
+        // Behind a link the file itself is replaced.
+        let file = fs::canonicalize(file).ok()?;
+        let new = Self(file);
+        new.create().ok()?;
+        fs::remove_file(new.beside()).ok()?;
+        Some(new)
+    }
+
+    fn beside(&self) -> PathBuf {
+        let mut name = self.0.as_os_str().to_owned();
+        name.push(".new");
+        name.into()
+    }
+
+    /// Never one that was there already: in a shared folder it could be
+    /// someone else's.
+    fn create(&self) -> std::io::Result<fs::File> {
+        files::remove(&self.beside())?;
+        super::create_file(&self.beside(), true)
+    }
+}
+
+impl Way for AppImage {
+    fn file(&self) -> &'static str {
+        "linux-x86_64.AppImage"
+    }
+
+    /// In one step. The open Lodestone keeps using the old file.
+    fn install(&self, update: &Update) -> Result<(), UpdateError> {
+        let new = self.beside();
+        let done = (|| {
+            let mut file = self.create()?;
+            std::io::copy(&mut fs::File::open(&update.file)?, &mut file)?;
+            file.set_permissions(fs::metadata(&self.0)?.permissions())?;
+            file.sync_all()?;
+            fs::rename(&new, &self.0)
+        })();
+        if done.is_err() {
+            let _ = fs::remove_file(&new);
+        }
+        Ok(done?)
+    }
+}
+
 /// The last thing that Lodestone does. `exe` is this program.
 pub fn reopen(exe: &Path, _: &Update) -> std::io::Result<()> {
-    let mut lodestone = Command::new(exe);
+    let mut lodestone = Command::new(appdir::file(exe));
     lodestone
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -129,6 +185,39 @@ mod tests {
         let home = std::env::home_dir().unwrap();
         let way = way(&home.join(".local/bin/lodestone")).unwrap();
         assert_eq!(way.file(), "linux-x86_64.tar.gz");
+    }
+
+    #[test]
+    fn an_appimage_is_replaced_where_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (old, link) = (dir.path().join("my.AppImage"), dir.path().join("link"));
+        fs::write(&old, "old").unwrap();
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(&old, &link).unwrap();
+        let file = dir.path().join("download");
+        fs::write(&file, "new").unwrap();
+        let way = AppImage::new(&link).unwrap();
+        let mut update = Update {
+            version: Version::this(),
+            file,
+            sha256: String::new(),
+            list: PathBuf::new(),
+        };
+        way.install(&update).unwrap();
+        assert_eq!(fs::read(&old).unwrap(), b"new");
+        assert_eq!(
+            fs::metadata(&old).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        assert!(link.is_symlink());
+
+        update.file = dir.path().join("gone");
+        assert!(way.install(&update).is_err());
+        assert_eq!(fs::read(&old).unwrap(), b"new");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+        assert!(AppImage::new(&dir.path().join("no/such.AppImage")).is_none());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Linux: logins in the desktop's password store, Jagex's own OpenPGP
 //! signature, and Lodestone's own copy of RuneLite.
 
+mod appdir;
 mod appimage;
 pub mod login;
 mod rs3;
@@ -27,12 +28,12 @@ pub const RS3_DOWNLOAD_SIZE: &str = "~8 MB";
 pub const OLD_SCHOOL: Option<Program> = None;
 
 #[cfg(test)]
-pub const INJECTION_EXAMPLES: [&str; 3] = ["LD_PRELOAD", "LD_AUDIT", "TARGET_APPIMAGE"];
+pub const INJECTION_EXAMPLES: [&str; 4] = ["LD_PRELOAD", "LD_AUDIT", "TARGET_APPIMAGE", "APPIMAGE"];
 
 /// `name` is in upper case. The first two load code into any program, the
 /// third makes an AppImage run another file than itself.
 pub fn is_injection_var(name: &str) -> bool {
-    matches!(name, "LD_PRELOAD" | "LD_AUDIT" | "TARGET_APPIMAGE")
+    matches!(name, "LD_PRELOAD" | "LD_AUDIT" | "TARGET_APPIMAGE") || appdir::VARS.contains(&name)
 }
 
 pub fn cache_dir() -> PathBuf {
@@ -45,7 +46,7 @@ pub fn startup(exe: &Path) -> Box<dyn Startup> {
     let config = settings_dir().with_file_name("autostart");
     Box::new(StartupFile {
         path: config.join("lodestone.desktop"),
-        text: autostart_entry(exe),
+        text: autostart_entry(&appdir::file(exe)),
     })
 }
 

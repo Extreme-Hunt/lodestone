@@ -1,6 +1,7 @@
 //! The login window's Linux side: WebKitGTK in tao's GTK window.
 
 use std::ffi::OsString;
+use std::path::Path;
 use std::process::Command;
 
 use tao::platform::unix::WindowExtUnix;
@@ -8,6 +9,7 @@ use tao::window::Window;
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtUnix};
 
 pub use super::super::unix::login::{tie_to_us, watch_parent};
+use super::appdir;
 
 /// Variables that load code into the login page's process or open a debugger
 /// to it.
@@ -21,6 +23,9 @@ fn is_browser_var(name: &str) -> bool {
 
 pub fn configure(helper: &mut Command) {
     remove_browser_vars(helper, std::env::vars_os().map(|(name, _)| name));
+    if let Some(root) = appdir::mounted(Path::new(helper.get_program())) {
+        appdir::configure(helper, &root);
+    }
 }
 
 fn remove_browser_vars(helper: &mut Command, names: impl Iterator<Item = OsString>) {

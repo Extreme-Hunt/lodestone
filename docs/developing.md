@@ -112,7 +112,8 @@ By hand: [smoke-test.md](smoke-test.md).
    [Releases](https://github.com/Extreme-Hunt/lodestone/releases) (`.github/workflows/release.yml`).
 4. Install a file from the draft and try it.
 5. Sign it, so that Lodestone can update itself to it: `pwsh -File packaging/signing/sign-release.ps1 <version>`.
-   Only the maker can, with the key of `packaging/signing/new-key.ps1` and its password.
+   Only the maker can, with the key of `packaging/signing/new-key.ps1` and its password. Windows keeps that after
+   the first time.
 6. Write what is new, and publish it.
 
 To try that without a draft: `gh workflow run release.yml --ref <branch>`.

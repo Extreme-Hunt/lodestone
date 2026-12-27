@@ -3,7 +3,9 @@
 #
 #   pwsh -File packaging\signing\sign-release.ps1 1.2.3
 #
-# Needs GitHub's tool (gh), the key of new-key.ps1, and its password. Run it from
+# Needs GitHub's tool (gh), the key of new-key.ps1, and its password. Windows keeps
+# the password after the first time, encrypted for this user on this computer;
+# delete password.txt next to the key to be asked again. Run it from
 # the source code of that release, as you know it: GitHub's word for what it was
 # built from isn't enough, because the signature protects against someone who
 # got into GitHub.
@@ -15,6 +17,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $repository = 'Extreme-Hunt/lodestone'
 $tag = "v$Version"
 $private = Join-Path $HOME 'lodestone-signing/update-key.pem'
+$saved = Join-Path $HOME 'lodestone-signing/password.txt'
 $public = Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'assets/keys/lodestone-update.der'
 $names = 'windows-x64.msi', 'linux-amd64.deb', 'linux-x86_64.tar.gz', 'macos-arm64.dmg' |
     ForEach-Object { "lodestone-$Version-$_" }
@@ -31,7 +34,7 @@ if ($release.targetCommitish -ne $commit) {
 $before = git -C $root describe --tags --abbrev=0 "$commit^"
 Write-Host "Changes since ${before}:"
 git -C $root --no-pager log --format='  %h %s' "$before..$commit"
-if ((Read-Host "`nAre these all yours? (yes/no)") -ne 'yes') { throw 'Not signed.' }
+if ((Read-Host "`nDo you know these changes, and do you want to release them? (yes/no)") -ne 'yes') { throw 'Not signed.' }
 New-Item -ItemType Directory $work | Out-Null
 try {
     Write-Host "Downloading the draft of $Version..."
@@ -52,10 +55,28 @@ try {
     $bytes = [Text.Encoding]::UTF8.GetBytes($list)
 
     $key = [Security.Cryptography.RSA]::Create()
+    # Unreadable for another user or on another computer: then it asks again.
+    $password = if ($IsWindows -and (Test-Path $saved)) {
+        try { Get-Content $saved -Raw | ConvertTo-SecureString } catch { }
+    }
     while ($true) {
-        $password = Read-Host "`nPassword of the signing key" -MaskInput
-        try { $key.ImportFromEncryptedPem([IO.File]::ReadAllText($private), $password.ToCharArray()); break }
-        catch [Security.Cryptography.CryptographicException] { Write-Host 'That is not the password.' }
+        $asked = -not $password
+        if ($asked) { $password = Read-Host "`nPassword of the signing key" -AsSecureString }
+        if (-not $password.Length) { $password = $null; continue }
+        try {
+            $plain = (ConvertFrom-SecureString $password -AsPlainText).ToCharArray()
+            $key.ImportFromEncryptedPem([IO.File]::ReadAllText($private), $plain)
+            break
+        }
+        catch [Security.Cryptography.CryptographicException] {
+            Write-Host "$(if ($asked) { 'That' } else { 'The saved one' }) is not the password."
+            $password = $null
+        }
+    }
+    # Only Windows encrypts it.
+    if ($asked -and $IsWindows) {
+        ConvertFrom-SecureString $password | Set-Content $saved -NoNewline
+        Write-Host 'Windows keeps the password for the next time, encrypted.'
     }
     $signature = $key.SignData($bytes, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1)
 

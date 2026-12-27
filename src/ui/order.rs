@@ -1,5 +1,6 @@
-//! Moving accounts up and down: a grip to drag, or to move with the up and
-//! down keys. The simple view and the Accounts menu both have it.
+//! Moving accounts up and down, and characters within their account: a grip to
+//! drag, or to move with the up and down keys. The full and the simple view both
+//! have it.
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::StrokeKind;
@@ -9,56 +10,52 @@ use eframe::egui::{
 
 use super::app::LodestoneApp;
 use super::{theme, widgets};
+use crate::auth::api::Character;
 use crate::settings::AccountEntry;
 
 /// How close to the edge of a list a drag makes it scroll.
 const NEAR_EDGE: f32 = 40.0;
 
-/// The accounts as they are on screen, from top to bottom.
+/// What can change places, as it is on screen from top to bottom.
 pub(super) struct Order {
-    /// Both places can be open at once.
-    place: &'static str,
-    rects: Vec<Rect>,
+    id: Id,
+    /// With what each is called in the settings.
+    rects: Vec<(String, Rect)>,
 }
 
 impl Order {
-    pub fn new(place: &'static str) -> Self {
+    /// `place` is different for everything that can be on screen at once.
+    pub fn new(place: impl std::hash::Hash + std::fmt::Debug) -> Self {
         Self {
-            place,
+            id: Id::unique(("move", place)),
             rects: vec![],
         }
     }
 
-    /// Call for each account, in order.
-    pub fn add(&mut self, rect: Rect) {
-        self.rects.push(rect);
+    /// Call for each one, in order.
+    pub fn add(&mut self, key: &str, rect: Rect) {
+        self.rects.push((key.to_owned(), rect));
     }
 
-    fn id(&self, sub: &str) -> Id {
-        Id::unique(("move account", self.place, sub))
-    }
-}
-
-/// Where the one at `from` goes when it is let go at height `y`.
-fn target(rects: &[Rect], from: usize, y: f32) -> usize {
-    let above = |(n, rect): &(usize, &Rect)| *n != from && rect.center().y < y;
-    rects.iter().enumerate().filter(above).count()
-}
-
-impl LodestoneApp {
-    /// The grip of one account.
-    pub(super) fn grip(&mut self, ui: &mut Ui, order: &Order, rect: Rect, account: &AccountEntry) {
-        let Some(at) = self.accounts.iter().position(|a| a.sub == account.sub) else {
-            return;
-        };
-        let count = self.accounts.len();
-        if count < 2 {
-            return;
+    /// The grip of the one at `at` of `count`. Returns where the keyboard moves it.
+    fn grip(
+        &self,
+        ui: &mut Ui,
+        rect: Rect,
+        (key, name): (&str, &str),
+        (at, count): (usize, usize),
+    ) -> Option<usize> {
+        let id = self.id.with(key);
+        let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
+        let mut sense = Sense::click_and_drag();
+        // In a menu these keys go from line to line. Stopping here, the next
+        // press would move something.
+        if (up || down) && !ui.memory(|memory| memory.has_focus(id)) {
+            sense -= Sense::FOCUSABLE;
         }
-        let id = order.id(&account.sub);
-        let grip = ui.interact(rect, id, Sense::click_and_drag());
-        let name = format!("Move {}, {} of {count}", account.nickname, at + 1);
-        grip.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        let grip = ui.interact(rect, id, sense);
+        let spoken = format!("Move {name}, {} of {count}", at + 1);
+        grip.widget_info(|| WidgetInfo::labeled(Role::Button, true, &spoken));
         let color = if grip.hovered() || grip.dragged() || grip.has_focus() {
             theme::TEXT
         } else {
@@ -74,21 +71,19 @@ impl LodestoneApp {
         if grip.clicked() {
             grip.request_focus();
         }
+        let mut to = at;
         if grip.has_focus() {
             let filter = EventFilter {
                 vertical_arrows: true,
                 ..Default::default()
             };
             ui.memory_mut(|memory| memory.set_focus_lock_filter(id, filter));
-            let (up, down) =
-                ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
-            let to = match (up, down) {
+            to = match (up, down) {
                 (true, false) => at.saturating_sub(1),
                 (false, true) => (at + 1).min(count - 1),
                 _ => at,
             };
             if to != at {
-                self.move_account(&account.sub, to);
                 widgets::scroll_to_focus_again(ui);
             }
         }
@@ -98,42 +93,37 @@ impl LodestoneApp {
             grip.on_hover_cursor(CursorIcon::Grab)
                 .on_hover_text("Drag to move, or use the up and down keys");
         }
+        (to != at).then_some(to)
     }
 
-    /// Call after the last account: shows where the dragged one would go, and
-    /// moves it there when it is let go.
-    pub(super) fn finish_order(&mut self, ui: &mut Ui, order: &Order) {
-        // The list can change during a drag.
-        if order.rects.len() != self.accounts.len() {
-            return;
-        }
+    /// Call after the last one: shows where the dragged one would go. Returns
+    /// it with its new place when it is let go.
+    fn finish(&self, ui: &mut Ui) -> Option<(&str, usize)> {
         let ctx = ui.ctx().clone();
+        let id = |key: &str| self.id.with(key);
         let held = |id| ctx.is_being_dragged(id) || ctx.drag_stopped_id() == Some(id);
-        let Some(from) = self.accounts.iter().position(|a| held(order.id(&a.sub))) else {
-            return;
-        };
-        let Some(pointer) = ui.input(|i| i.pointer.interact_pos()) else {
-            return;
-        };
-        let to = target(&order.rects, from, pointer.y);
-        let sub = self.accounts[from].sub.clone();
-        if ctx.drag_stopped_id() == Some(order.id(&sub)) {
+        let from = self.rects.iter().position(|(key, _)| held(id(key)))?;
+        let pointer = ui.input(|i| i.pointer.interact_pos())?;
+        let rects: Vec<_> = self.rects.iter().map(|(_, rect)| *rect).collect();
+        let to = target(&rects, from, pointer.y);
+        let key = &self.rects[from].0;
+        if ctx.drag_stopped_id() == Some(id(key)) {
             // Escape stops a drag too, and then nothing moves.
-            if ui.input(|i| i.pointer.any_released()) {
-                self.move_account(&sub, to);
-            }
-            return;
+            let is_let_go = ui.input(|i| i.pointer.any_released());
+            return is_let_go.then_some((key, to));
         }
-        let dragged = order.rects[from];
+        let dragged = rects[from];
         let edge = Stroke::new(2.0, theme::BRIGHT_GOLD);
         ui.painter()
             .rect_stroke(dragged, 0.0, edge, StrokeKind::Inside);
         if to != from {
-            let there = order.rects[to];
+            let there = rects[to];
+            // In the middle of the space between two.
+            let space = (rects[1].top() - rects[0].bottom()).max(0.0) / 2.0;
             let y = if to < from {
-                there.top() - 4.0
+                there.top() - space
             } else {
-                there.bottom() + 4.0
+                there.bottom() + space
             };
             let line = Stroke::new(4.0, theme::BRIGHT_GOLD);
             ui.painter().hline(there.x_range(), y, line);
@@ -145,30 +135,116 @@ impl LodestoneApp {
         );
         // Scrolling goes on while the mouse stays still.
         ctx.request_repaint();
+        None
+    }
+}
+
+/// Where the one at `from` goes when it is let go at height `y`.
+fn target(rects: &[Rect], from: usize, y: f32) -> usize {
+    let above = |(n, rect): &(usize, &Rect)| *n != from && rect.center().y < y;
+    rects.iter().enumerate().filter(above).count()
+}
+
+/// Returns whether that changed anything.
+fn move_to<T>(all: &mut Vec<T>, is_it: impl Fn(&T) -> bool, to: usize) -> bool {
+    let Some(from) = all.iter().position(is_it) else {
+        return false;
+    };
+    // The list can have become shorter during a drag.
+    let to = to.min(all.len() - 1);
+    let it = all.remove(from);
+    all.insert(to, it);
+    from != to
+}
+
+/// Whether there is anything to move in an account.
+pub(super) fn has_order(account: &AccountEntry) -> bool {
+    !account.needs_sign_in && account.characters.len() > 1
+}
+
+impl LodestoneApp {
+    /// The grip of one account.
+    pub(super) fn grip(&mut self, ui: &mut Ui, order: &Order, rect: Rect, account: &AccountEntry) {
+        let Some(at) = self.accounts.iter().position(|a| a.sub == account.sub) else {
+            return;
+        };
+        let count = self.accounts.len();
+        if count < 2 {
+            return;
+        }
+        let this = (account.sub.as_str(), account.nickname.as_str());
+        if let Some(to) = order.grip(ui, rect, this, (at, count)) {
+            self.move_account(&account.sub, to);
+        }
+    }
+
+    /// Call after the last account.
+    pub(super) fn finish_order(&mut self, ui: &mut Ui, order: &Order) {
+        if let Some((sub, to)) = order.finish(ui) {
+            self.move_account(sub, to);
+        }
+    }
+
+    /// The grip of the character at `at` of an account.
+    pub(super) fn character_grip(
+        &mut self,
+        ui: &mut Ui,
+        order: &Order,
+        rect: Rect,
+        account: &AccountEntry,
+        at: usize,
+    ) {
+        let character = &account.characters[at];
+        let this = (character.account_id.as_str(), character.name());
+        let count = account.characters.len();
+        if let Some(to) = order.grip(ui, rect, this, (at, count)) {
+            self.move_character(&account.sub, &character.account_id, to);
+        }
+    }
+
+    /// Call after the last character of an account.
+    pub(super) fn finish_characters(&mut self, ui: &mut Ui, order: &Order, sub: &str) {
+        if let Some((character_id, to)) = order.finish(ui) {
+            self.move_character(sub, character_id, to);
+        }
     }
 
     fn move_account(&mut self, sub: &str, to: usize) {
-        let Some(from) = self.accounts.iter().position(|a| a.sub == sub) else {
+        self.keep_choices();
+        if move_to(&mut self.accounts, |a| a.sub == sub, to) {
+            self.prefs.account_order = self.accounts.iter().map(|a| a.sub.clone()).collect();
+            self.save_preferences();
+        }
+    }
+
+    fn move_character(&mut self, sub: &str, character_id: &str, to: usize) {
+        self.keep_choices();
+        let Some(account) = self.accounts.iter_mut().find(|a| a.sub == sub) else {
             return;
         };
-        if from == to {
-            return;
+        let all = &mut account.characters;
+        if move_to(all, |c| c.account_id == character_id, to) {
+            let order = all.iter().map(|c| c.account_id.clone()).collect();
+            self.prefs.character_order.insert(sub.to_owned(), order);
+            self.save_preferences();
         }
-        let account = self.accounts.remove(from);
-        self.accounts.insert(to, account);
-        self.prefs.account_order = self.accounts.iter().map(|a| a.sub.clone()).collect();
-        self.save_preferences();
     }
 
     /// In the order the user gave them. New ones come last.
     pub(super) fn sort_accounts(&mut self) {
-        let order = &self.prefs.account_order;
-        self.accounts.sort_by_key(|a| {
-            order
-                .iter()
-                .position(|sub| *sub == a.sub)
-                .unwrap_or(usize::MAX)
-        });
+        let place = |order: &[String], key: &str| {
+            let at = order.iter().position(|one| one == key);
+            at.unwrap_or(usize::MAX)
+        };
+        let prefs = &self.prefs;
+        self.accounts
+            .sort_by_key(|a| place(&prefs.account_order, &a.sub));
+        for account in &mut self.accounts {
+            if let Some(order) = prefs.character_order.get(&account.sub) {
+                let key = |c: &Character| place(order, &c.account_id);
+                account.characters.sort_by_key(key);
+            }
+        }
     }
 }
 

@@ -616,6 +616,18 @@ fn several_games_can_be_started_in_a_row() {
 
 /// The accounts' grips on screen, from top to bottom.
 fn grips(w: &Window) -> Vec<String> {
+    let mut all = all_grips(w);
+    all.retain(|name| name.contains('#'));
+    all
+}
+
+fn character_grips(w: &Window) -> Vec<String> {
+    let mut all = all_grips(w);
+    all.retain(|name| !name.contains('#'));
+    all
+}
+
+fn all_grips(w: &Window) -> Vec<String> {
     let mut grips: Vec<_> = w
         .harness
         .query_all_by_label_contains("Move ")
@@ -688,6 +700,118 @@ fn accounts_can_be_dragged_in_both_views_and_stay_there() {
     w.tell([Event::AccountsChanged(only)]);
     assert_eq!(w.preferences().account_order, ["b"]);
     assert!(grips(&w).is_empty());
+}
+
+#[test]
+fn characters_can_be_dragged_in_both_views_and_stay_there() {
+    let mut w = simple(FakeWeb::default());
+    w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
+    // An account with a single character has nothing to move.
+    let first = ["Move Stonecutter, 1 of 2", "Move Copperling, 2 of 2"];
+    assert_eq!(character_grips(&w), first);
+    drag(&mut w, first[0], first[1], |w| w.press(Key::Escape));
+    assert_eq!(character_grips(&w), first);
+    assert!(w.preferences().character_order.is_empty());
+
+    // Far past the last one it stays in its own account.
+    drag(&mut w, first[0], "Move Old one#9012, 3 of 3", |_| {});
+    let moved = ["Move Copperling, 1 of 2", "Move Stonecutter, 2 of 2"];
+    assert_eq!(character_grips(&w), moved);
+    assert_eq!(grips(&w)[0], "Move Main#1234, 1 of 3");
+    let order = |w: &Window| w.preferences().character_order;
+    assert_eq!(order(&w)["a"], ["a-Copperling", "a-Stonecutter"]);
+    // No game started.
+    assert!(w.commands.try_recv().is_err());
+
+    // The worker's own order doesn't undo it, and a new one comes last.
+    let mut more = accounts();
+    more[0].characters.insert(
+        0,
+        Character {
+            account_id: "a-Willow Bend".into(),
+            display_name: "Willow Bend".into(),
+        },
+    );
+    w.tell([Event::AccountsChanged(more), Event::Idle]);
+    let three = [
+        "Move Copperling, 1 of 3",
+        "Move Stonecutter, 2 of 3",
+        "Move Willow Bend, 3 of 3",
+    ];
+    assert_eq!(character_grips(&w), three);
+
+    // The menu in the full view has the same order, and stays open.
+    w.click("Full view");
+    w.click("Character: Stonecutter, Main#1234");
+    assert_eq!(character_grips(&w), three);
+    drag(&mut w, three[2], three[0], |_| {});
+    assert_eq!(character_grips(&w)[0], "Move Willow Bend, 1 of 3");
+
+    let mut fewer = accounts();
+    fewer.remove(0);
+    w.tell([Event::AccountsChanged(fewer)]);
+    assert!(order(&w).is_empty());
+}
+
+#[test]
+fn moving_does_not_change_who_plays() {
+    // Nobody was chosen yet, so Play starts the first one.
+    let mut w = Window::new().with_accounts();
+    w.click("Character: Stonecutter, Main#1234");
+    w.click("Move Stonecutter, 1 of 2");
+    w.press(Key::ArrowDown);
+    assert_eq!(character_grips(&w)[1], "Move Stonecutter, 2 of 2");
+    w.press(Key::Escape);
+    w.click("Accounts");
+    w.click("Move Main#1234, 1 of 3");
+    w.press(Key::ArrowDown);
+    assert_eq!(grips(&w)[1], "Move Main#1234, 2 of 3");
+    w.press(Key::Escape);
+    assert!(w.sees("Character: Stonecutter, Main#1234"));
+    w.click("RuneScape");
+    assert!(w.sees("Character: Stonecutter, Main#1234"));
+}
+
+#[test]
+fn arrow_keys_walk_past_the_grips_and_move_nothing() {
+    for menu in ["Accounts", "Character: Stonecutter, Main#1234"] {
+        for key in [Key::ArrowDown, Key::ArrowUp] {
+            let mut w = Window::new().with_accounts();
+            w.click(menu);
+            let before = all_grips(&w);
+            assert!(!before.is_empty());
+            for _ in 0..8 {
+                w.press(key);
+                for grip in &before {
+                    assert!(!w.harness.get_by_label(grip).is_focused(), "{grip}");
+                }
+            }
+            assert_eq!(all_grips(&w), before);
+        }
+    }
+    let mut w = simple(FakeWeb::default());
+    w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
+    let before = all_grips(&w);
+    for from in ["Accounts", "Settings", "Play RuneScape as Stonecutter"] {
+        w.harness.get_by_label(from).focus();
+        w.harness.run_steps(2);
+        for key in [Key::ArrowDown, Key::ArrowUp] {
+            for _ in 0..6 {
+                w.press(key);
+                assert_eq!(all_grips(&w), before, "from {from}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_grips_stay_clear_of_the_buttons() {
+    let mut w = simple(FakeWeb::default());
+    w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
+    let button = w.harness.get_by_label("Play RuneScape as Stonecutter");
+    let grip = w.harness.get_by_label("Move Stonecutter, 1 of 2");
+    assert!(button.rect().right() <= grip.rect().left());
+    assert!(grip.rect().width() >= 24.0);
 }
 
 #[test]
@@ -1761,6 +1885,41 @@ fn pictures_of_the_update_notice() {
         w.until("didn’t allow it");
         shoot(&mut w, "self-failed");
     }
+}
+
+/// `cargo test pictures_of_moving_characters -- --ignored` with
+/// LODESTONE_PICTURES set to a folder.
+#[test]
+#[ignore = "writes pictures to look at"]
+fn pictures_of_moving_characters() {
+    let Ok(folder) = std::env::var("LODESTONE_PICTURES") else {
+        return;
+    };
+    let folder = PathBuf::from(folder);
+    let shoot = |w: &mut Window, name: &str| {
+        let picture = w.harness.render().unwrap();
+        picture.save(folder.join(format!("{name}.png"))).unwrap();
+    };
+    let mut all = accounts();
+    all[0].characters.push(Character {
+        account_id: "a-Willow Bend".into(),
+        display_name: "Willow Bend".into(),
+    });
+    let (first, last) = ("Move Stonecutter, 1 of 3", "Move Willow Bend, 3 of 3");
+    let mut w = Window::with(FakeWeb::default(), ExampleWeb, SIZE);
+    w.tell([Event::AccountsChanged(all), Event::Idle]);
+    w.settle();
+    w.click("Character: Stonecutter, Main#1234");
+    w.settle();
+    shoot(&mut w, "menu");
+    drag(&mut w, last, first, |w| shoot(w, "menu-dragging"));
+    w.press(Key::Escape);
+    w.click("Simple view");
+    w.harness.set_size(SIMPLE_SIZE);
+    w.settle();
+    shoot(&mut w, "simple");
+    let (first, last) = ("Move Willow Bend, 1 of 3", "Move Copperling, 3 of 3");
+    drag(&mut w, last, first, |w| shoot(w, "simple-dragging"));
 }
 
 /// Makes the pictures in README.md. Nothing in them was made by Jagex.

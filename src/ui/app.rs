@@ -616,10 +616,14 @@ impl LodestoneApp {
         let now = &self.accounts;
         let stays = |sub: &str| has(now, sub) || !has(before, sub);
         let prefs = &mut self.prefs;
-        let count = prefs.chosen.len() + prefs.account_order.len();
+        let count = |prefs: &Preferences| {
+            prefs.chosen.len() + prefs.account_order.len() + prefs.character_order.len()
+        };
+        let before = count(prefs);
         prefs.chosen.retain(|_, c| stays(&c.sub));
         prefs.account_order.retain(|sub| stays(sub));
-        if prefs.chosen.len() + prefs.account_order.len() < count {
+        prefs.character_order.retain(|sub, _| stays(sub));
+        if count(prefs) < before {
             self.save_preferences();
         }
     }
@@ -839,7 +843,25 @@ impl LodestoneApp {
     /// The account and character that this tab plays with. Without an earlier
     /// choice that still exists: the first that can play.
     pub(super) fn current(&self) -> Option<(&AccountEntry, Option<&Character>)> {
-        let chosen = self.prefs.chosen.get(&self.prefs.game);
+        self.current_for(self.prefs.game)
+    }
+
+    /// Without a choice Play starts the first character. That one stays when
+    /// another becomes the first.
+    pub(super) fn keep_choices(&mut self) {
+        for game in [Game::OldSchool, Game::RuneScape] {
+            if let Some((account, Some(character))) = self.current_for(game) {
+                let chosen = Chosen {
+                    sub: account.sub.clone(),
+                    character_id: character.account_id.clone(),
+                };
+                self.prefs.chosen.insert(game, chosen);
+            }
+        }
+    }
+
+    fn current_for(&self, game: Game) -> Option<(&AccountEntry, Option<&Character>)> {
+        let chosen = self.prefs.chosen.get(&game);
         let account = chosen
             .and_then(|c| self.accounts.iter().find(|a| a.sub == c.sub))
             .or_else(|| {

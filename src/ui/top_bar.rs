@@ -167,7 +167,7 @@ impl LodestoneApp {
                             vec2(ui.available_width(), widgets::ROW),
                             egui::Sense::hover(),
                         );
-                        order.add(rect);
+                        order.add(&account.sub, rect);
                         let split = rect.right() - if grips { 44.0 } else { 0.0 };
                         let (left, grip) = rect.split_left_right_at_x(split);
                         let left = egui::UiBuilder::new().max_rect(left);

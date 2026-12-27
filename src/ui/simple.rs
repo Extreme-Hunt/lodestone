@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 
 use super::app::{LodestoneApp, Start, StartState, Task};
-use super::order::Order;
+use super::order::{Order, has_order};
 use super::{theme, widgets};
 use crate::clients::Client;
 use crate::controller::Command;
@@ -20,6 +20,8 @@ const ROW: f32 = 54.0;
 /// Fits "Starting…", so nothing moves when the text changes.
 const BUTTON: egui::Vec2 = vec2(120.0, 40.0);
 const GRIP: f32 = 44.0;
+/// What the buttons leave free for the dots.
+const DOTS: f32 = 22.0;
 
 impl LodestoneApp {
     pub(super) fn simple_view(&mut self, ui: &mut Ui) {
@@ -44,7 +46,7 @@ impl LodestoneApp {
                     let mut order = Order::new("simple view");
                     for account in self.accounts.clone() {
                         let rect = plate(ui, |ui| self.account_rows(ui, &account, &order));
-                        order.add(rect);
+                        order.add(&account.sub, rect);
                     }
                     self.finish_order(ui, &order);
                     plate(ui, |ui| self.dragonwilds_row(ui));
@@ -67,11 +69,7 @@ impl LodestoneApp {
 
     fn account_rows(&mut self, ui: &mut Ui, account: &AccountEntry, order: &Order) {
         let line = heading(ui, &account.nickname);
-        // Its dots end where the buttons below it do.
-        let grip = line
-            .with_min_x(line.right() - GRIP)
-            .translate(vec2(16.0, 0.0));
-        self.grip(ui, order, grip, account);
+        self.grip(ui, order, grip(line), account);
         if account.needs_sign_in {
             let name = format!("Sign in to {} again", account.nickname);
             row(ui, "Sign-in needed", None, |ui| {
@@ -87,7 +85,8 @@ impl LodestoneApp {
         if account.characters.is_empty() {
             row(ui, "No characters yet", None, |_| {});
         }
-        for character in &account.characters {
+        let mut characters = Order::new(("simple view", &account.sub));
+        for (at, character) in account.characters.iter().enumerate() {
             let name = character.name();
             let running: Vec<_> = Client::ALL
                 .iter()
@@ -100,8 +99,11 @@ impl LodestoneApp {
                 })
                 .collect();
             let detail = (!running.is_empty()).then(|| format!("{} running", running.join(", ")));
-            row(ui, name, detail.as_deref(), |ui| {
+            let line = row(ui, name, detail.as_deref(), |ui| {
                 // From the right.
+                if self.accounts.iter().any(has_order) {
+                    ui.add_space(DOTS);
+                }
                 for game in [Game::RuneScape, Game::OldSchool] {
                     let client = self.prefs.client(game).name();
                     let start = Start {
@@ -112,7 +114,15 @@ impl LodestoneApp {
                     self.start_button(ui, start, client, name);
                 }
             });
+            // Its frame stays clear of the name.
+            characters.add(&character.account_id, line.expand2(vec2(8.0, 0.0)));
+            if has_order(account) {
+                // Clear of the button next to it.
+                let dots = grip(line).shrink2(vec2(GRIP / 2.0 - 14.0, 0.0));
+                self.character_grip(ui, &characters, dots, account, at);
+            }
         }
+        self.finish_characters(ui, &characters, &account.sub);
     }
 
     fn start_button(&mut self, ui: &mut Ui, start: Start, client: &str, character: &str) {
@@ -180,9 +190,15 @@ fn heading(ui: &mut Ui, name: &str) -> Rect {
     rect
 }
 
+/// The place of the grip in a line: into the edge of the plate.
+fn grip(line: Rect) -> Rect {
+    line.with_min_x(line.right() - GRIP)
+        .translate(vec2(16.0, 0.0))
+}
+
 /// A name, something small below it, and buttons on the right. The name gets
 /// the space that the buttons leave.
-fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut Ui)) {
+fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut Ui)) -> Rect {
     let size = vec2(ui.available_width(), ROW);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     if ui.min_rect().height() > ROW {
@@ -203,7 +219,8 @@ fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut 
     let text = rect.with_max_x(used.inner - 12.0);
     let font = theme::regular(18.0);
     let Some(detail) = detail else {
-        return widgets::line_in(ui, text, Align::Min, name, font, theme::TEXT);
+        widgets::line_in(ui, text, Align::Min, name, font, theme::TEXT);
+        return rect;
     };
     let (above, below) = text
         .shrink2(vec2(0.0, 6.0))
@@ -211,6 +228,7 @@ fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut 
     widgets::line_in(ui, above, Align::Min, name, font, theme::TEXT);
     let small = theme::regular(14.0);
     widgets::line_in(ui, below, Align::Min, detail, small, theme::WEAK_TEXT);
+    rect
 }
 
 fn paint(

@@ -66,6 +66,8 @@ pub struct Preferences {
     pub chosen: BTreeMap<Game, Chosen>,
     /// The accounts from top to bottom, once the user has moved one.
     pub account_order: Vec<String>,
+    /// The characters of an account from top to bottom, once the user has moved one.
+    pub character_order: BTreeMap<String, Vec<String>>,
     /// Only a list of characters with buttons.
     pub simple_view: bool,
     pub minimise_on_launch: bool,
@@ -95,6 +97,7 @@ impl Default for Preferences {
             game: Game::default(),
             chosen: BTreeMap::new(),
             account_order: vec![],
+            character_order: BTreeMap::new(),
             simple_view: false,
             minimise_on_launch: false,
             close_to_tray: false,
@@ -309,11 +312,13 @@ mod tests {
         let path = dir.path().join("window.json");
         let text = r#"{"background":"lava","news_count":12,"simple_view":"yes","unheard_of":1,
             "account_order":["b","a"],
+            "character_order":{"a":["a2","a1"],"b":7},
             "launch_commands":{"runelite":"a %command%","hdos":"b %command%"}}"#;
         std::fs::write(&path, text).unwrap();
         let expected = Preferences {
             news_count: 12,
             account_order: vec!["b".into(), "a".into()],
+            character_order: [("a".into(), vec!["a2".into(), "a1".into()])].into(),
             launch_commands: [(Client::RuneLite, "a %command%".into())].into(),
             ..Default::default()
         };

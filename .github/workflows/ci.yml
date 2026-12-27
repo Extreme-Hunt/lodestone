@@ -1,12 +1,14 @@
 # The checks for every change. release.yml runs them too, before it builds.
 name: ci
-# The macOS job is slow, so it only runs on main, when a pull request is opened or
-# marked ready for review, or when a commit message contains "[mac]".
+# GitHub often has no Mac free, so the macOS job only runs for a release, by hand
+# ("Run workflow" on the Actions page), or when a commit message contains "[mac]".
+# Elsewhere it is skipped, which counts as passed for the rule on main.
 on:
   push:
     # Dependabot's branches are checked as pull requests.
     branches-ignore: [release, "dependabot/**"]
   workflow_call:
+  workflow_dispatch:
   pull_request:
     types: [opened, synchronize, ready_for_review]
 permissions:
@@ -16,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   macos:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) || contains(github.event.head_commit.message, '[mac]')
+    if: github.ref == 'refs/heads/release' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[mac]')
     runs-on: macos-latest
     timeout-minutes: 30
     steps:

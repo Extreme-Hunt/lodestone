@@ -36,7 +36,8 @@ is a newer version, Lodestone tells you, and **Update** installs it. If you clos
 **Settings**, **About**.
 
 **On Linux** Lodestone passes its automatic tests, and works with real accounts on Kubuntu. Please
-[report](https://github.com/Extreme-Hunt/lodestone/issues) how it goes. It has been used on Windows and on a Mac.
+[report](https://github.com/Extreme-Hunt/lodestone/issues) how it goes. It has been used on Windows and on a
+Mac with Apple Silicon. On an Intel Mac only the automatic tests ran so far.
 
 ### Windows
 

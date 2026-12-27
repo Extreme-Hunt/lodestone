@@ -29,7 +29,7 @@ nowhere else:
 | Ubuntu 22.04, Debian 12, or newer | `lodestone-<version>-linux-amd64.deb` |
 | Fedora, Arch and other Linux, x86-64 | `lodestone-<version>-linux-x86_64.tar.gz` |
 | Any of these Linux systems, without installing | `lodestone-<version>-linux-x86_64.AppImage` |
-| Mac with Apple Silicon, macOS 15 or newer | `lodestone-<version>-macos-arm64.dmg` |
+| Mac with Apple Silicon or Intel, macOS 15 or newer | `lodestone-<version>-macos-universal.dmg` |
 
 To make sure that a file is the real one, compare its SHA-256 with the one on the release page. When there
 is a newer version, Lodestone tells you, and **Update** installs it. If you closed that notice, you find it again in

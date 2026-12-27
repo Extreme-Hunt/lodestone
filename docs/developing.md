@@ -67,7 +67,7 @@ The new identity has a different certificate, so macOS asks once per saved
 account for access to Lodestone's keychain item on the next launch (or re-add
 the accounts).
 
-Needs Apple Silicon and macOS 15 or newer.
+Needs macOS 15 or newer, on Apple Silicon or Intel.
 
 ## Testing and changing
 

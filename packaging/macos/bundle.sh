@@ -2,7 +2,8 @@
 # Build target/Lodestone.app, sign it, verify it; with --install copy it to
 # ~/Applications. LODESTONE_SIGN_IDENTITY overrides the identity ("-" = ad-hoc,
 # for local validation only: it has no stable identity, so keychain grants
-# will not survive rebuilds).
+# will not survive rebuilds). With LODESTONE_UNIVERSAL=1 it runs on Intel Macs
+# too; without it only on a Mac like this one.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -26,12 +27,22 @@ fi
 VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)"
 [[ -n "$VERSION" ]] || { echo "error: no version in Cargo.toml" >&2; exit 1; }
 
-cargo build --release --locked
+BUILT="${CARGO_TARGET_DIR:-target}"
+if [[ "${LODESTONE_UNIVERSAL:-}" == 1 ]]; then
+    PROGRAMS=()
+    for target in aarch64-apple-darwin x86_64-apple-darwin; do
+        cargo build --release --locked --target "$target"
+        PROGRAMS+=("$BUILT/$target/release/lodestone")
+    done
+else
+    cargo build --release --locked
+    PROGRAMS=("$BUILT/release/lodestone")
+fi
 
 APP="target/Lodestone.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "${CARGO_TARGET_DIR:-target}/release/lodestone" "$APP/Contents/MacOS/lodestone"
+lipo -create "${PROGRAMS[@]}" -output "$APP/Contents/MacOS/lodestone"
 sed "s/@VERSION@/$VERSION/g" assets/Info.plist > "$APP/Contents/Info.plist"
 cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # From package.sh.

@@ -39,7 +39,7 @@ struct Dmg(PathBuf);
 
 impl Way for Dmg {
     fn file(&self) -> &'static str {
-        "macos-arm64.dmg"
+        "macos-universal.dmg"
     }
 
     fn install(&self, update: &Update) -> Result<(), UpdateError> {

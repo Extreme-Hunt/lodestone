@@ -146,22 +146,52 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default stable
       - run: cargo install cargo-about --version 0.9.3 --locked --features cli
-      - run: packaging/licences/collect.ps1 -Target aarch64-apple-darwin -Out Licences.html
+      - run: packaging/licences/collect.ps1 -Target aarch64-apple-darwin, x86_64-apple-darwin -Out Licences.html
         shell: pwsh
       - run: packaging/macos/package.sh Licences.html
-      - run: cargo build --release --locked --example install_update
+      - run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target "$target" --example install_update
+          done
+          lipo -create target/*-apple-darwin/release/examples/install_update -output dist/install_update
       - run: packaging/macos/test-package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-macos
+          path: dist/install_update
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos
           path: dist/*.dmg
           if-no-files-found: error
+  macos-intel:
+    needs: macos
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{macos,test-macos}"
+          merge-multiple: true
+          path: dist
+      - run: chmod +x dist/install_update
+      - run: packaging/macos/test-package.sh
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        if: ${{ !cancelled() }}
+      - run: cargo test --locked
+        if: ${{ !cancelled() }}
   # The only job that may change anything on GitHub. It runs nothing of the build.
   draft:
     if: github.ref == 'refs/heads/release'
-    needs: [version, checks, windows, linux, linux-test, macos]
+    needs: [version, checks, windows, linux, linux-test, macos, macos-intel]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -179,6 +209,8 @@ jobs:
           path: files
           pattern: "{windows,linux,macos}"
           merge-multiple: true
+      # The name that Lodestone up to 0.3.1 updates itself from.
+      - run: cp "files/$NAME-macos-universal.dmg" "files/$NAME-macos-arm64.dmg"
       # GitHub signs that this workflow built the files from this commit. It only
       # does that for public repositories.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -188,7 +220,7 @@ jobs:
       - name: Draft the release
         run: |
           cd files
-          files=("$NAME-windows-x64.msi" "$NAME-linux-amd64.deb" "$NAME-linux-x86_64.tar.gz" "$NAME-linux-x86_64.AppImage" "$NAME-macos-arm64.dmg")
+          files=("$NAME-windows-x64.msi" "$NAME-linux-amd64.deb" "$NAME-linux-x86_64.tar.gz" "$NAME-linux-x86_64.AppImage" "$NAME-macos-universal.dmg" "$NAME-macos-arm64.dmg")
           [[ "$(ls | wc -l)" == "${#files[@]}" ]]
           sha256sum "${files[@]}" > ../sums.txt
           cat > ../notes.md <<END
@@ -200,7 +232,9 @@ jobs:
           | Ubuntu 22.04, Debian 12, or newer | \`${files[1]}\` |
           | Fedora, Arch and other Linux, x86-64 | \`${files[2]}\` |
           | Any of these Linux systems, without installing | \`${files[3]}\` |
-          | Mac with Apple Silicon, macOS 15 or newer | \`${files[4]}\` |
+          | Mac, macOS 15 or newer | \`${files[4]}\` |
+
+          \`${files[5]}\` is the same file as the one for Mac. Older versions of Lodestone need it to update themselves.
 
           [How to install it](https://github.com/$GH_REPO#install). Windows and macOS warn the first time, because the files aren't signed by a company that they know. The Linux version is tried with real accounts on Kubuntu, and by automatic tests on others: please [report](https://github.com/$GH_REPO/issues) how it goes.
 

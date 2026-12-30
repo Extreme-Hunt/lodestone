@@ -1,12 +1,13 @@
-# A Dock icon for every RuneLite (macOS)
+# 1. A Dock icon for every game client (macOS)
 
-Date: 30 December 2026. Status: waiting for approval.
+Date: 30 December 2026. Status: waiting for approval. First of three: then
+[shared RuneLite settings](2026-12-30-2-runelite-settings-design.md) and [HDOS](2026-12-30-3-hdos-design.md).
 
 ## Why
 
-When the macOS Dock restarts, it shows one icon for all clients that run from the same app. With two RuneLite
-clients open, one icon is lost, and with it the way to switch to that client from the Dock. The client looks closed
-while it still runs.
+When the macOS Dock restarts, it shows one icon for all clients that run from the same app. With two clients of the
+same game open, one icon is lost, and with it the way to switch to that client from the Dock. The client looks closed
+while it still runs. RuneLite, the official Old School client and RuneScape 3 all have this.
 
 **Goal:** clients of different characters keep their own Dock icon, also after the Dock restarts. This is simply how
 Lodestone works on macOS: there is no setting for it.
@@ -14,7 +15,7 @@ Lodestone works on macOS: there is no setting for it.
 **Not a goal**
 
 - Two clients of the *same* character. They share a copy, so they can still merge.
-- RuneScape 3, the official Old School client, Windows and Linux.
+- Windows and Linux. HDOS comes with its own design.
 - Clickable "Running now" entries, and finding out what restarts the Dock.
 
 **Must not happen:** a weaker check of what Lodestone starts, a change to the user's own `RuneLite.app`, or files
@@ -22,15 +23,18 @@ being replaced under a client that is running.
 
 ## What was tested
 
-On macOS 27, Apple Silicon, with RuneLite 2.8.1, not logged in:
+On macOS 27, Apple Silicon, with RuneLite 2.8.1, each at least twice and not logged in. The copies had the same name
+and were in different folders. RuneScape 3 only shows a window for some seconds without a login, so its Dock was
+restarted within those.
 
-| Two clients from | Icons before | After each of two Dock restarts |
-|---|---|---|
-| the same `RuneLite.app` | 2 | 1 |
-| two copies with their own names | 2 | 2 |
-| two copies both called `RuneLite.app`, in different folders | 2 | 2 (five restarts) |
+| Two clients | Icons before | From one app, after a Dock restart | From a copy each, after a Dock restart |
+|---|---|---|---|
+| RuneLite | 2 | 1 | 2 |
+| Official Old School | 2 | 1 | 2 |
+| RuneScape 3 | 2 | 1 | 2 |
 
 - The Dock goes by location, not by bundle id or name. It shows the name of the `.app` folder.
+- Copies of the two installed Jagex apps start, and pass a full check of their signature.
 - macOS refuses a copy of a RuneLite that has run before ("damaged"). RuneLite rewrites its `config.json`, which
   breaks the seal of the app, and macOS checks an app in full when it is new.
 - A copy from the official `.dmg` is accepted, and still opens after RuneLite has rewritten that file.
@@ -43,30 +47,36 @@ On macOS 27, Apple Silicon, with RuneLite 2.8.1, not logged in:
 
 ## Approaches
 
-1. **A copy per character, from the official download (chosen).** Keeps the icons, and leaves RuneLite as it was
-   signed. Costs a download of about 43 MB and some disk space.
+1. **A copy per character (chosen).** Keeps the icons, and leaves every app as it was signed. For RuneLite it costs a
+   download of about 43 MB; the Jagex apps (about 15 and 20 MB) are downloaded by Lodestone already.
 2. **Clickable "Running now" entries.** Works whatever the Dock does, but the icons still merge. Can be added later.
 3. **Making the Dock add the lost icon again.** Needs one app to change how another is registered. Not tested, and
    macOS may refuse it.
 
-Copying the installed app was ruled out by the "damaged" message. A bundle id or icon per copy was ruled out because
+Copying the installed RuneLite was ruled out by the "damaged" message. A bundle id or icon per copy was ruled out because
 it means changing signed files.
 
 ## Design
 
 ### Files
 
-In `~/Library/Application Support/Lodestone/runelite/`:
+In `~/Library/Application Support/Lodestone/`:
 
-    installed.json                  the version of the original, and when it was last looked up
-    original/RuneLite.app           from the .dmg; never started
-    characters/<id>/RuneLite.app    started for that character
-    options/RuneLite.app            started by Configure RuneLite
+    runelite/installed.json           the version of the original, and when it was last looked up
+    runelite/original/RuneLite.app    from the .dmg; never started
+    runelite/options/RuneLite.app     started by Configure RuneLite
+    RuneScape.app                     as now, but no longer started itself
+    oldschool/osclient.app            the same
+    characters/<id>/RuneLite.app      started for that character
+    characters/<id>/RuneScape.app
+    characters/<id>/osclient.app
+
+A copy is only made when that character starts that game.
 
 - `<id>` is a hash of the character id, so that nothing from Jagex becomes a path. Names play no part, so a character
   that is renamed keeps its copy.
-- The name stays `RuneLite.app`, as RuneLite made it, so its own updater keeps working. The price is that the Dock
-  calls every client "RuneLite".
+- Every app keeps its own name. For RuneLite that is what keeps its own updater working. The price is that the Dock
+  gives all clients of a game the same name.
 - Copies of characters that are gone are removed once nothing runs from them.
 - Copies are clones where the disk supports that, so they share their space until something changes.
 
@@ -83,22 +93,30 @@ the processor of the Mac, also when Lodestone itself runs under Rosetta. No sepa
 
 Lodestone doesn't remove a quarantine mark or work around a refusal of macOS.
 
-### Starting a character
+### Starting RuneLite
 
 1. Make sure that there is an `original`, and check it in full. When it is damaged, download it again.
 2. Make the character's copy if it isn't there, or if it is older than the original and not in use. It is made
    under a temporary name and then put in place in one step, so there is never half a copy.
 3. Check the copy as `RuneLite.app` is checked today: only `config.json` may differ, and its Java options must be on
-   the allow-list. A copy with **anything else
-   changed** is made again, once. That includes a `settings.json` that RuneLite's updater leaves in it when it fails. A Java option that isn't allowed stays
-   a refusal that names the option, as today; making the copy again must not hide it.
+   the allow-list. A copy with **anything else changed** is made again, once. That includes a `settings.json` that
+   RuneLite's updater leaves in it when it fails. A Java option that isn't allowed stays a refusal that names the
+   option, as today; making the copy again must not hide it.
 4. Start it with the same environment as today, including the account's RuneLite home.
 
 A copy that is in use is never replaced or removed. If it fails its check then, the start is refused with the advice
 to close that client first. "In use" is asked from macOS, by the path of the running programs, because clients keep
 running when Lodestone closes.
 
-### Updates
+### Starting Jagex's clients
+
+Lodestone installs and updates them as today. Then it checks the installed app in full, makes the character's copy if
+that is missing or differs in version, and checks the copy in full too: nothing may differ. A copy that fails is made
+again, once. The start itself doesn't change.
+
+An outdated copy that is in use is started as it is, when it passes its check.
+
+### Updates of RuneLite
 
 Lodestone looks for a new version, because RuneLite may not offer one. It replaces `original`, and each copy at the
 next start of its character. A copy that is in use stays as it is until then.
@@ -124,13 +142,14 @@ RuneLite's profiles and settings stay in each account's home folder. Nothing mov
 ### What the user sees
 
 - The first time: "Downloading RuneLite (~43 MB)…" with progress, once for all characters.
-- In the Dock: a "RuneLite" for each character.
+- In the Dock: an icon for each character, with the name of the game.
 - In Settings, "RuneLite": "Official version 2.8.1, with a Dock icon for each character", with **Choose**. With an own
   app: "Using <path>. Clients can share one Dock icon", with **Use official**.
 
 ### In the code
 
-- `src/platform/macos/`: the copies, and a launcher that uses them. `verify.rs` gets a check without the exception.
+- `src/platform/macos/`: the copies for all three clients, made in one place, and a launcher that uses them.
+  `verify.rs` gets a check without the exception.
 - `src/clients/runelite/release.rs`: also reads the `.dmg` from the release that it already looks up.
 - The daily look-up, `installed.json` and the fallback in `install.rs` are for a jar plus Java. Share what is really
   the same; don't bend them to fit.
@@ -159,11 +178,12 @@ Automatic, with a made-up web and small signed test apps:
 - a copy in use is not replaced; an outdated one that isn't in use is; a newer one is never put back
 - the copy of a character that is gone is removed, but not while it is in use
 - an own app is started directly; the look-up never returns a copy
+- a copy of a Jagex app with any change is made again or refused
 - offline: the installed version, then an installed RuneLite.app, then the message
 
 By hand, added to the smoke test. The first four weren't covered by the test above:
 
-1. Two **logged-in** clients keep their icons after `killall Dock`.
+1. Two **logged-in** clients of each game keep their icons after `killall Dock`.
 2. macOS opens a copy that Lodestone downloaded itself, without a "damaged" message.
 3. Replacing or removing a copy doesn't make macOS ask for permission to change other apps.
 4. The copies don't show up in Spotlight or the Apps view. If they do, find out how to keep them out.

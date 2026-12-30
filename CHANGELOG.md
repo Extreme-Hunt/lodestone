@@ -6,6 +6,7 @@ text of its release.
 ## Next version
 
 - **Hide the dots:** once your accounts and characters are in the right order, you can hide the dots for moving them, in Settings under **General**. Your order stays.
+- **Notices of your own games:** in Settings under **General**, you choose which games show their maintenance notices in the simple view. In the full view each game still has them on its own tab.
 - **Settings:** in a narrow window, long texts are no longer cut off.
 
 ## 0.5.0

@@ -992,6 +992,39 @@ fn a_maintenance_notice_is_on_its_own_tab_and_can_be_switched_off() {
 }
 
 #[test]
+fn the_simple_view_shows_the_notices_of_the_chosen_games() {
+    let web = FakeWeb::default();
+    *web.notice.lock().unwrap() = r#"{"psaEnabled":true,"psaMessage":"Back at noon."}"#.into();
+    let mut w = simple(web);
+    let notice = "Old School: Back at noon.";
+    assert!(w.sees(notice));
+    open_settings(&mut w, "General");
+    w.scroll_and_click("RuneScape notices");
+    w.press(Key::Escape);
+    assert!(w.sees(notice));
+    open_settings(&mut w, "General");
+    w.scroll_and_click("Old School notices");
+    w.press(Key::Escape);
+    assert!(!w.sees(notice));
+    let prefs = w.preferences();
+    assert!(!prefs.not_in_simple_view.is_empty());
+    // On its own tab it stays, also after a restart.
+    w.click("Full view");
+    assert!(w.sees(notice));
+    w.click("Simple view");
+    assert!(!w.sees(notice));
+    let w = Window::remembering(w.web.clone(), w.web.clone(), SIMPLE_SIZE, &prefs);
+    assert!(!w.sees(notice));
+
+    // Without any notices there is nothing to choose.
+    let mut w = Window::new();
+    open_settings(&mut w, "General");
+    assert!(w.sees("Old School notices"));
+    w.click("Show maintenance notices");
+    assert!(!w.sees("Old School notices"));
+}
+
+#[test]
 fn the_light_shows_whether_the_servers_work() {
     let web = FakeWeb::default();
     let open = |silent: &[&'static str]| {

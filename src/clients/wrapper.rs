@@ -3,6 +3,9 @@
 
 use std::process::Command;
 
+use super::Client;
+use crate::platform;
+
 /// Stands for the game, as in Steam.
 pub const GAME: &str = "%command%";
 
@@ -58,6 +61,22 @@ impl Wrapper {
         }
     }
 
+    /// The same for the launch command of this client. Lodestone sets Java's
+    /// options itself for HDOS, and on macOS for RuneLite.
+    pub fn parse_for(client: Client, text: &str) -> Result<Self, WrapperError> {
+        let parsed = Self::parse(text)?;
+        let is_set = match client {
+            Client::Hdos => true,
+            Client::RuneLite => platform::CHOOSES_RUNELITE,
+            _ => false,
+        };
+        let is_options = |name: &str| name.eq_ignore_ascii_case("_JAVA_OPTIONS");
+        match parsed.vars.iter().find(|(name, _)| is_options(name)) {
+            Some((name, _)) if is_set => Err(WrapperError::Reserved(name.clone())),
+            _ => Ok(parsed),
+        }
+    }
+
     /// The program that is started instead of the game, if any.
     pub fn program(&self) -> Option<&str> {
         self.before.first().map(String::as_str)
@@ -97,7 +116,6 @@ fn is_reserved(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
     let ours = [
         "JAVA_TOOL_OPTIONS",
-        "_JAVA_OPTIONS",
         "TMPDIR",
         "APPIMAGE_EXTRACT_AND_RUN",
         "HOME",
@@ -154,6 +172,20 @@ mod tests {
         let all = std::iter::once(cmd.get_program()).chain(cmd.get_args());
         let all = all.map(|a| a.to_str().unwrap().to_owned()).collect();
         (cmd, all)
+    }
+
+    #[test]
+    fn javas_options_are_only_reserved_where_lodestone_uses_them() {
+        let text = "_JAVA_OPTIONS=-Dsun.java2d.uiScale=2 %command%";
+        let is_refused = |client| {
+            let parsed = Wrapper::parse_for(client, text);
+            parsed == Err(WrapperError::Reserved("_JAVA_OPTIONS".into()))
+        };
+        assert!(is_refused(Client::Hdos));
+        // On a Mac it is what keeps other programs out of RuneLite.
+        assert_eq!(is_refused(Client::RuneLite), cfg!(target_os = "macos"));
+        assert!(!is_refused(Client::RuneScape));
+        assert!(Wrapper::parse_for(Client::Hdos, "nice %command%").is_ok());
     }
 
     #[test]

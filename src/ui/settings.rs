@@ -563,7 +563,7 @@ impl LodestoneApp {
         if field.changed() {
             // Only takes an error away while typing, never adds one.
             let error = self.drafts.remove(&client).and_then(|d| d.error);
-            let error = error.and_then(|_| wrapper::Wrapper::parse(&text).err());
+            let error = error.and_then(|_| wrapper::Wrapper::parse_for(client, &text).err());
             self.drafts.insert(client, Draft { text, error });
         }
         if field.lost_focus() {

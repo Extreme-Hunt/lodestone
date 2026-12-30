@@ -13,7 +13,7 @@ mod verify;
 pub use front::show;
 pub use tray::summon;
 
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
@@ -170,11 +170,16 @@ pub fn create_file(path: &Path, _executable: bool) -> std::io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }
 
+/// The same. The folders of the user are private already.
+pub fn create_private_file(path: &Path) -> std::io::Result<File> {
+    create_file(path, false)
+}
+
 /// Whether another program holds a lock on this file, as Java's file locks do.
 pub fn is_locked(path: &Path) -> bool {
     let file = OpenOptions::new().write(true).open(path);
     // Ours goes when the file is closed.
-    file.is_ok_and(|file| file.try_lock().is_err())
+    file.is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
 /// Without a visible console. RuneLite starts a second, console Java, which

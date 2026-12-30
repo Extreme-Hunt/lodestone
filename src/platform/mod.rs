@@ -18,9 +18,10 @@ use windows as system;
 pub use system::{
     CAN_SHOW, CHOOSES_RUNELITE, Family, HAS_TRAY, LOGIN_START_MESSAGE, OLD_SCHOOL,
     RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE, app_id, cache_dir, create_file,
-    create_private_dir, data_dir, detach, games_home, is_injection_var, is_locked,
-    is_updated_by_system, java_can_read, login, old_school_installer, open_address, open_store,
-    rs3_installer, run_helper, settings_dir, show, startup, summon, system_launcher, tray, update,
+    create_private_dir, create_private_file, data_dir, detach, games_home, is_injection_var,
+    is_locked, is_updated_by_system, java_can_read, login, old_school_installer, open_address,
+    open_store, rs3_installer, run_helper, settings_dir, show, startup, summon, system_launcher,
+    tray, update,
 };
 
 #[cfg(test)]
@@ -79,7 +80,15 @@ mod unix {
 
     /// Creates a new file. Fails if anything, including a link, is there.
     pub fn create_file(path: &Path, executable: bool) -> io::Result<File> {
-        let mode = if executable { 0o755 } else { 0o644 };
+        create_with(path, if executable { 0o755 } else { 0o644 })
+    }
+
+    /// The same, readable by this user only.
+    pub fn create_private_file(path: &Path) -> io::Result<File> {
+        create_with(path, 0o600)
+    }
+
+    fn create_with(path: &Path, mode: u32) -> io::Result<File> {
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -94,9 +103,14 @@ mod unix {
     /// do.
     pub fn is_locked(path: &Path) -> bool {
         use rustix::fs::{FlockOperation, fcntl_lock};
-        let file = OpenOptions::new().write(true).open(path);
-        // Ours goes when the file is closed.
-        file.is_ok_and(|file| fcntl_lock(&file, FlockOperation::NonBlockingLockExclusive).is_err())
+        use rustix::io::Errno;
+        let Ok(file) = OpenOptions::new().write(true).open(path) else {
+            return false;
+        };
+        // Ours goes when the file is closed. Any other error, such as on a
+        // disk without locks, says nothing.
+        let lock = fcntl_lock(&file, FlockOperation::NonBlockingLockExclusive);
+        matches!(lock, Err(Errno::ACCESS | Errno::AGAIN))
     }
 
     /// Many Linux desktops have no tray or can't hide a window, and on macOS

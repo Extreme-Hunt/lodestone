@@ -11,9 +11,9 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use url::Url;
 
@@ -83,11 +83,6 @@ impl Hdos {
         }
     }
 
-    /// Whether the launcher was downloaded.
-    pub fn is_installed(&self) -> bool {
-        self.dir.join(LAUNCHER).is_file()
-    }
-
     /// The checked launcher, downloaded where needed.
     pub fn launcher(&self, web: &dyn Web, tell: &dyn Fn(Step)) -> Result<PathBuf, HdosError> {
         let jar = self.dir.join(LAUNCHER);
@@ -119,10 +114,11 @@ impl Hdos {
     ) -> Result<Running, LaunchError> {
         let lock = home.join(LOCK);
         self.wait_for_others(&lock)?;
-        // One of an earlier Lodestone, perhaps after a crash. Nobody reads
-        // them any more: no other launcher is running.
+        // Getting Java and waiting took time.
+        if !hash_file(jar).is_ok_and(|h| h == self.sha256) {
+            return Err(HdosError::Changed.into());
+        }
         let logins = self.dir.join(LOGINS);
-        self.clear(&logins);
         let login = PrivateFile::new(&logins, &id.session_id)?;
         let cmd = command(java, jar, &login.0, home, id)?;
         if !home.join("hdos/code").is_dir() {
@@ -155,19 +151,63 @@ impl Hdos {
         }
     }
 
-    fn clear(&self, logins: &Path) {
-        // A game of this Lodestone has just read its own, or is about to.
-        let is_recent = |path: &Path| {
-            let changed = fs::metadata(path).and_then(|m| m.modified());
-            changed.is_ok_and(|at| at.elapsed().is_ok_and(|age| age < 4 * READ_WITHIN))
-        };
-        for file in fs::read_dir(logins).into_iter().flatten().flatten() {
-            if !is_recent(&file.path()) {
-                let _ = remove(&file.path());
-            }
-        }
+    /// Removes what a Lodestone left that ended while HDOS started.
+    pub fn clear_leftovers(&self, home: &Path) {
+        let (logins, lock) = (self.dir.join(LOGINS), home.join(LOCK));
+        std::thread::spawn(move || {
+            clear_leftovers(
+                &logins,
+                || platform::is_locked(&lock),
+                Duration::from_secs(1),
+            );
+        });
     }
 }
+
+/// How often in a row HDOS's launcher must be gone.
+const FREE_LOOKS: usize = 10;
+
+/// HDOS may still be busy with its first download, and only reads its file
+/// after that.
+fn clear_leftovers(logins: &Path, is_locked: impl Fn() -> bool, look: Duration) {
+    let files = fs::read_dir(logins).into_iter().flatten().flatten();
+    let is_ours = |path: &PathBuf| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        // These go by themselves.
+        name.starts_with(this_run())
+    };
+    let left: Vec<_> = files.map(|f| f.path()).filter(|p| !is_ours(p)).collect();
+    if left.is_empty() {
+        return;
+    }
+    let mut free = 0;
+    while free < FREE_LOOKS {
+        free = if is_locked() { 0 } else { free + 1 };
+        std::thread::sleep(look);
+    }
+    for path in left {
+        let _ = remove(&path);
+    }
+}
+
+/// Starts the names of this run's private files. The number of a program is
+/// used again, so the time is in it.
+fn this_run() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |d| d.as_millis());
+        format!("{}-{now}-", std::process::id())
+    })
+}
+
+/// Next to the session, for Java: no other program may ask it for the session,
+/// and it may not write it in a crash report or in the file with its numbers.
+const GUARDS: [&str; 3] = [
+    NO_ATTACH,
+    "-XX:+SuppressFatalErrorMessage",
+    "-XX:-UsePerfData",
+];
 
 /// Holds the session as an option for Java, in a folder that only the user can
 /// open. Gone when this is dropped.
@@ -184,13 +224,14 @@ impl PrivateFile {
         }
         platform::create_private_dir(dir)?;
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let path = dir.join(format!("{}-{number}", std::process::id()));
+        let path = dir.join(format!("{}{number}", this_run()));
         remove(&path)?;
-        let mut file = platform::create_file(&path, false)?;
+        let mut file = platform::create_private_file(&path)?;
         let this = Self(path);
-        // The game must not tell it to a program that asks its Java either.
         writeln!(file, "-DJX_SESSION_ID={session}")?;
-        writeln!(file, "{NO_ATTACH}")?;
+        for guard in GUARDS {
+            writeln!(file, "{guard}")?;
+        }
         Ok(this)
     }
 }
@@ -267,10 +308,9 @@ mod tests {
         web.set(LAUNCHER_URL, "another");
         let refused = s.hdos.launcher(&web, &|_| {});
         assert!(matches!(refused, Err(HdosError::Changed)));
-        assert!(!s.hdos.is_installed());
+        assert!(!s.hdos.dir.exists());
         web.set(LAUNCHER_URL, "jar");
         let jar = s.hdos.launcher(&web, &|_| {}).unwrap();
-        assert!(s.hdos.is_installed());
         web.take_calls();
         s.hdos.launcher(&web, &|_| {}).unwrap();
         assert!(web.take_calls().is_empty(), "checked, not downloaded");
@@ -303,15 +343,16 @@ mod tests {
         );
         assert_eq!(options, expected.as_str());
         let text = fs::read_to_string(&file.0).unwrap();
-        assert_eq!(
-            text,
-            "-DJX_SESSION_ID=sess-123\n-XX:+DisableAttachMechanism\n"
-        );
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("-DJX_SESSION_ID=sess-123"));
+        assert!(lines.eq(GUARDS));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let folder = fs::metadata(s.hdos.dir.join(LOGINS)).unwrap();
             assert_eq!(folder.permissions().mode() & 0o777, 0o700);
+            let file = fs::metadata(&file.0).unwrap();
+            assert_eq!(file.permissions().mode() & 0o777, 0o600);
         }
         drop(file);
         assert!(s.logins().is_empty());
@@ -331,10 +372,11 @@ mod tests {
     fn a_start_that_fails_leaves_no_login() {
         let s = Setup::new();
         let missing = s.dir.path().join("no java");
+        let jar = s.dir.path().join("a.jar");
+        fs::write(&jar, "jar").unwrap();
         let start = |home: &Path| {
             let wrapper = Wrapper::default();
-            s.hdos
-                .start(&missing, Path::new("a.jar"), home, &id(), &wrapper, &|_| {})
+            s.hdos.start(&missing, &jar, home, &id(), &wrapper, &|_| {})
         };
         assert!(matches!(start(&s.home), Err(LaunchError::Spawn(_))));
         assert!(s.logins().is_empty());
@@ -347,17 +389,44 @@ mod tests {
     }
 
     #[test]
-    fn logins_that_were_left_behind_go_at_the_next_start() {
+    fn logins_that_an_earlier_lodestone_left_go_but_never_our_own() {
         let s = Setup::new();
         let logins = s.hdos.dir.join(LOGINS);
-        fs::create_dir_all(&logins).unwrap();
-        let (old, new) = (logins.join("1-0"), logins.join("2-0"));
-        fs::write(&new, "").unwrap();
-        let file = fs::File::create(&old).unwrap();
-        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
-            .unwrap();
-        s.hdos.clear(&logins);
-        assert_eq!(s.logins(), [new]);
+        let ours = PrivateFile::new(&logins, &id().session_id).unwrap();
+        fs::write(logins.join("1-0"), "").unwrap();
+        // It asks some times whether HDOS's launcher runs, and that one does
+        // at first.
+        let answers = std::cell::RefCell::new(vec![false, false, true, false, true]);
+        let seen = std::cell::Cell::new(0);
+        clear_leftovers(
+            &logins,
+            || {
+                seen.set(seen.get() + 1);
+                assert_eq!(s.logins().len(), 2, "not while it may be read");
+                answers.borrow_mut().pop().unwrap_or(false)
+            },
+            Duration::ZERO,
+        );
+        assert_eq!(s.logins(), std::slice::from_ref(&ours.0));
+        assert!(seen.get() == 3 + FREE_LOOKS);
+        // Nothing to wait for.
+        clear_leftovers(&logins, || panic!("asked"), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_launcher_that_changed_while_waiting_is_not_started() {
+        let s = Setup::new();
+        let jar = s.dir.path().join("a.jar");
+        fs::write(&jar, "changed").unwrap();
+        let wrapper = Wrapper::default();
+        let refused = s
+            .hdos
+            .start(Path::new("java"), &jar, &s.home, &id(), &wrapper, &|_| {});
+        assert!(matches!(
+            refused,
+            Err(LaunchError::Hdos(HdosError::Changed))
+        ));
+        assert!(s.logins().is_empty());
     }
 
     /// Needs a Java with `java File.java`, so a JDK.
@@ -382,6 +451,10 @@ mod tests {
                         + "\n" + System.getenv() + "\n" + ProcessHandle.current().pid());
                     Files.move(Path.of(home, "said.new"), Path.of(home, "said"));
                     Thread.sleep(4000);
+                    if (System.getProperty("os.name").startsWith("Windows")) return;
+                    // As a graphics driver may do.
+                    new ProcessBuilder("kill", "-SEGV", "" + ProcessHandle.current().pid()).start();
+                    Thread.sleep(3000);
                 }
             }"#;
         let java = std::env::var_os("LODESTONE_TEST_JAVA").expect("set LODESTONE_TEST_JAVA");
@@ -391,6 +464,7 @@ mod tests {
         fs::write(&source, SOURCE).unwrap();
         let from = command(Path::new(&java), &source, &file.0, &s.home, &id()).unwrap();
         let mut cmd = Command::new(from.get_program());
+        cmd.current_dir(from.get_current_dir().unwrap());
         for (name, value) in from.get_envs() {
             match value {
                 Some(value) => cmd.env(name, value),
@@ -417,7 +491,11 @@ mod tests {
             assert!(!list.contains("sess-123"), "command line");
         }
         // Once it has ended.
-        std::thread::sleep(Duration::from_secs(5));
+        std::thread::sleep(Duration::from_secs(6));
         assert!(!platform::is_locked(&s.home.join(LOCK)));
+        // A crash report would hold the session.
+        let files = fs::read_dir(&s.home).unwrap().flatten();
+        let mut names = files.map(|f| f.file_name().into_string().unwrap());
+        assert!(names.all(|name| !name.starts_with("hs_err")));
     }
 }

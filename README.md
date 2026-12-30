@@ -182,7 +182,8 @@ own. The copies share their space on the disk with the original, and go away wit
 RuneScape's launcher downloads the game itself, about 35 MB, and does so for each character. The data of the game,
 several GB, stays in `Jagex` in your home folder, for all characters. You can close Lodestone while you play. But
 when you also quit "Lodestone" in the background from the Dock, macOS ends RuneScape's launcher, and then RuneScape
-closes itself.
+closes itself. With two RuneScapes open, macOS may say that the second one quit unexpectedly when you
+close it. That is a mistake in the game: it happens with Jagex's own launcher too, and you lose nothing by it.
 
 ## Where things are
 

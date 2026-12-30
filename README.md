@@ -180,7 +180,9 @@ Lodestone's settings folder. The Dock shows one icon for all windows of the same
 own. The copies share their space on the disk with the original, and go away with the character.
 
 RuneScape's launcher downloads the game itself, about 35 MB, and does so for each character. The data of the game,
-several GB, stays in `Jagex` in your home folder, for all characters.
+several GB, stays in `Jagex` in your home folder, for all characters. You can close Lodestone while you play. But
+when you also quit "Lodestone" in the background from the Dock, macOS ends RuneScape's launcher, and then RuneScape
+closes itself.
 
 ## Where things are
 

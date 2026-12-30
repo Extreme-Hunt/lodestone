@@ -76,7 +76,7 @@ In `~/Library/Application Support/Lodestone/`:
     oldschool/osclient.app            as now, but no longer started itself
     characters/<id>/RuneLite.app      started for that character
     characters/<id>/osclient.app
-    characters/<id>/RuneScape Game.app    made by Lodestone; Jagex's launcher puts the game in it
+    characters/<id>/RuneScape.app    made by Lodestone; Jagex's launcher puts the game in it
     characters/<id>/rs3-home/         the home folder for Jagex's RuneScape launcher
 
 A copy is only made when that character starts that game.
@@ -129,7 +129,7 @@ An outdated copy that is in use is started as it is, when it passes its check.
 
 A small helper, Lodestone's own program with another argument, stays as long as the game, also when Lodestone closes.
 
-1. Make `RuneScape Game.app` with only an `Info.plist`, and let `rs3-home/Jagex/launcher` point to its
+1. Make `RuneScape.app` with only an `Info.plist`, and let `rs3-home/Jagex/launcher` point to its
    `Contents/MacOS`. The first time, copy the user's `~/Jagex/launcher/preferences.cfg` there, with `cache_folder` and
    `user_folder` on `~/Jagex`. After that the launcher keeps its choices in it, and Lodestone leaves it alone.
 2. Start the installed `RuneScape.app` with `rs3-home` as `HOME`. It downloads the game (35 MB) and starts it.

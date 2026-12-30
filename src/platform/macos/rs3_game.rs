@@ -31,7 +31,7 @@ use crate::clients::launch::{LaunchIdentity, base_command};
 use crate::log;
 
 const HELPER: &str = "--rs3-game";
-const GAME_APP: &str = "RuneScape Game.app";
+const GAME_APP: &str = "RuneScape.app";
 const GAME_EXE: &str = "Contents/MacOS/rs2client";
 /// The launcher's home folder, next to the app.
 const HOME: &str = "rs3-home";
@@ -50,7 +50,7 @@ const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 	<key>CFBundleIdentifier</key>
 	<string>local.lodestone.rs3-game</string>
 	<key>CFBundleName</key>
-	<string>RuneScape Game</string>
+	<string>RuneScape</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>NSHighResolutionCapable</key>

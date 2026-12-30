@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 
 use super::app::{LodestoneApp, Start, StartState, Task};
-use super::order::{Order, has_order};
+use super::order::Order;
 use super::{theme, widgets};
 use crate::clients::Client;
 use crate::controller::Command;
@@ -115,7 +115,7 @@ impl LodestoneApp {
             });
             // Its frame stays clear of the name.
             characters.add(&character.account_id, line.expand2(vec2(8.0, 0.0)));
-            if has_order(account) {
+            if self.characters_move(account) {
                 // Clear of the button next to it.
                 let dots = grip(line).shrink2(vec2(GRIP / 2.0 - 14.0, 0.0));
                 self.character_grip(ui, &characters, dots, account, at);
@@ -126,7 +126,7 @@ impl LodestoneApp {
 
     /// All buttons end at the same line, also where there is nothing to move.
     fn room_for_dots(&self, ui: &mut Ui) {
-        if self.accounts.iter().any(has_order) {
+        if self.accounts.iter().any(|a| self.characters_move(a)) {
             ui.add_space(DOTS);
         }
     }

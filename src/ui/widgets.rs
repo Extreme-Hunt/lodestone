@@ -312,7 +312,11 @@ pub fn menu_choice(ui: &mut Ui, text: &str, is_chosen: bool) -> Response {
 }
 
 pub fn checkbox(ui: &mut Ui, on: bool, text: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    // The text goes on in a second line in a narrow window.
+    let width = ui.available_width();
+    let galley = lines(ui, text, theme::regular(16.0), theme::TEXT, width - 35.0, 3);
+    let height = (galley.size().y + 12.0).max(44.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, text));
     let square = Rect::from_center_size(rect.left_center() + vec2(12.0, 0.0), Vec2::splat(22.0));
     let edge = if response.hovered() {
@@ -327,9 +331,11 @@ pub fn checkbox(ui: &mut Ui, on: bool, text: &str) -> Response {
         ui.painter()
             .rect_stroke(square, 3.0, Stroke::new(1.5, edge), StrokeKind::Inside);
     }
-    let text_rect = rect.with_min_x(square.right() + 12.0);
-    let font = theme::regular(16.0);
-    line_in(ui, text_rect, egui::Align::Min, text, font, theme::TEXT);
+    let at = pos2(
+        square.right() + 12.0,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    ui.painter().galley(at, galley, theme::TEXT);
     focus_ring(ui, &response);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }

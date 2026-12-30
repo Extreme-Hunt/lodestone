@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 
 use super::app::{LodestoneApp, Play, Task, utc_clock};
-use super::order::{Order, has_order};
+use super::order::Order;
 use super::status::Light;
 use super::{theme, widgets};
 use crate::clients::Client;
@@ -240,7 +240,7 @@ impl LodestoneApp {
                 let now = self
                     .current()
                     .and_then(|(a, c)| Some((a.sub.clone(), c?.account_id.clone())));
-                let grips = self.accounts.iter().any(has_order);
+                let grips = self.accounts.iter().any(|a| self.characters_move(a));
                 for account in self.accounts.clone() {
                     group(ui, &account.nickname, account.needs_sign_in);
                     if account.needs_sign_in {
@@ -274,7 +274,7 @@ impl LodestoneApp {
                         let row = choice.inner;
                         let line = row.rect.with_max_x(row.rect.right() + GRIP);
                         order.add(&character.account_id, line);
-                        if has_order(&account) {
+                        if self.characters_move(&account) {
                             let grip = line.with_min_x(row.rect.right());
                             self.character_grip(ui, &order, grip, &account, at);
                         }

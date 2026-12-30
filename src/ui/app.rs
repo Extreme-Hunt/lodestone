@@ -825,13 +825,19 @@ impl LodestoneApp {
         })
     }
 
-    /// What to say about the games on screen: that of the tab, or all of them
-    /// in the simple view.
+    /// What to say about the games on screen: that of the tab, or those that
+    /// the user wants in the simple view.
     pub(super) fn notices(&self) -> Vec<(Game, String)> {
         let now = SystemTime::now();
         self.notices
             .iter()
-            .filter(|(game, _)| self.prefs.simple_view || **game == self.prefs.game)
+            .filter(|(game, _)| {
+                if self.prefs.simple_view {
+                    !self.prefs.not_in_simple_view.contains(game)
+                } else {
+                    **game == self.prefs.game
+                }
+            })
             .filter(|(game, notice)| !self.is_restarted(**game, notice))
             .filter_map(|(game, notice)| Some((*game, notice.text(now)?.to_owned())))
             .filter(|(game, text)| self.prefs.closed_notices.get(game) != Some(text))

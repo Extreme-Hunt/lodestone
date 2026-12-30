@@ -1,7 +1,7 @@
 //! What the window remembers. Only the window reads and writes this file;
 //! `settings.json` belongs to the worker.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -76,6 +76,8 @@ pub struct Preferences {
     /// Closing the window leaves Lodestone in the system tray.
     pub close_to_tray: bool,
     pub show_notices: bool,
+    /// The games whose notices are only on their own tab.
+    pub not_in_simple_view: BTreeSet<Game>,
     /// The notice that the user closed. It stays closed until it changes.
     pub closed_notices: BTreeMap<Game, String>,
     pub check_for_updates: bool,
@@ -105,6 +107,7 @@ impl Default for Preferences {
             minimise_on_launch: false,
             close_to_tray: false,
             show_notices: true,
+            not_in_simple_view: BTreeSet::new(),
             closed_notices: BTreeMap::new(),
             check_for_updates: true,
             closed_update: None,
@@ -282,6 +285,7 @@ mod tests {
             background: Background::Own,
             own_picture: Some("a.png".into()),
             show_notices: false,
+            not_in_simple_view: [Game::RuneScape].into(),
             close_to_tray: true,
             runelite_jar: Some("/a/b.jar".into()),
             official_old_school: true,

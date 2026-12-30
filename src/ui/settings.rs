@@ -15,6 +15,7 @@ use super::play_panel::choice_field;
 use super::{theme, widgets};
 use crate::clients::{Client, wrapper};
 use crate::controller::Command;
+use crate::feeds::Game;
 use crate::feeds::loader::Want;
 use crate::platform;
 use crate::preferences::{Background, NEWS_COUNTS};
@@ -235,6 +236,22 @@ impl LodestoneApp {
         let notices = "Show maintenance notices";
         if widgets::checkbox(ui, before.show_notices, notices).clicked() {
             self.prefs.show_notices ^= true;
+        }
+        if before.show_notices {
+            ui.indent("notices", |ui| {
+                ui.label("In the simple view");
+                for game in Game::ALL {
+                    let is_shown = !before.not_in_simple_view.contains(&game);
+                    let text = format!("{} notices", game.name());
+                    if widgets::checkbox(ui, is_shown, &text).clicked() {
+                        if is_shown {
+                            self.prefs.not_in_simple_view.insert(game);
+                        } else {
+                            self.prefs.not_in_simple_view.remove(&game);
+                        }
+                    }
+                }
+            });
         }
         let updates = "Tell me when there is a new version of Lodestone";
         if !self.updated_by_system

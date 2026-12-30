@@ -49,6 +49,13 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P37 | Update again, but press Cancel: in the download; on Windows in the installer; on Ubuntu in the password question | the old version stays or opens again, says what happened, and offers Download after the last two | | |
 | P38 | macOS and Windows: start RuneLite for two characters and RuneScape for one, minimise one of them, and click each in "Running now" and in the simple view | the right window comes to the front each time, also the minimised one; on Linux the list can't be clicked | | |
 | P39 | Settings: under General, switch off the dots; under Simple view, tick all buttons, drag RuneScape to the top, and switch off the Old School notices | no dots in both views and the same order of accounts; each character has the buttons in the new order and each starts its own client; the notice of P20 is only on its own tab | | |
+| P40 | Choose HDOS below Play and press Play | "Downloading HDOS…", then HDOS downloads the game in its own window and starts, logged in as the character | | |
+| P41 | While HDOS is open: look for the session in the command lines (`ps -axww`, or Task Manager's column "Command line"), in the environment, in `hdos-logins` and in all files in `hdos` | nowhere; `hdos-logins` is empty some seconds after the game opened | | |
+| P42 | Start HDOS for a second character right after the first | it waits some seconds and starts; both stay open and logged in | | |
+| P43 | Two characters with their own default profile in HDOS | each gets the right one at the login | | |
+| P44 | Close Lodestone while HDOS is open, start it again and start HDOS for another character | the first game goes on, and the second starts | | |
+| P45 | Windows: while HDOS runs, is its launcher still in Task Manager? | record it: the login file stays until that ends | | |
+| P46 | macOS: two HDOS clients; `killall Dock` | two icons, each opens its own window | | |
 
 ## macOS: setup checks
 

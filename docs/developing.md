@@ -100,7 +100,8 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | Anything that differs per system | `src/platform/<system>/` |
 | Allow a new RuneLite JVM option (macOS) | `vmarg_allowed` in `src/platform/macos/verify.rs` (read what the option does first) |
 | Jagex endpoints and client ids | `src/auth/consts.rs` |
-| RuneLite and Java downloads (Windows, Linux) | `src/clients/runelite/` |
+| RuneLite and Java downloads (Windows, Linux; Java also for HDOS on macOS) | `src/clients/runelite/` |
+| HDOS: its launcher and checksum, and how it gets the login | `src/clients/hdos.rs` |
 | RuneLite for macOS: getting it, and the copies per character | `src/platform/macos/runelite.rs`, `copies.rs`, `disk.rs` |
 | Running RS3 from an app per character (macOS) | `src/platform/macos/rs3_game.rs` |
 | Download of Jagex's own clients: RS3 and Old School (Windows, macOS) | `src/clients/rs3/` |

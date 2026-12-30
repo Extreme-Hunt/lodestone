@@ -64,6 +64,12 @@ pub enum LaunchError {
     NeedsRosetta,
     #[error("verification failed: {0}")]
     Verify(#[from] VerifyError),
+    #[error(
+        "{0} was changed while it runs, so it can’t be checked — close that client first and try again"
+    )]
+    CopyInUse(&'static str),
+    #[error("couldn’t make this character’s copy of the game — check your free disk space ({0})")]
+    Copy(std::io::Error),
     #[error("could not start the game: {0}")]
     Spawn(String),
 }

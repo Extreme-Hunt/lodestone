@@ -73,8 +73,9 @@ In `~/Library/Application Support/Lodestone/`:
 
 A copy is only made when that character starts that game.
 
-- `<id>` is a hash of the character id, so that nothing from Jagex becomes a path. Names play no part, so a character
-  that is renamed keeps its copy.
+- `<id>` is Jagex's id of the character, which is a number, so the folder is easy to match with `settings.json`. An id
+  with anything but the digits 0 to 9, or of more than 20, is hashed instead, so nothing unexpected becomes a path.
+- Names play no part, so a character that is renamed keeps its copy.
 - Every app keeps its own name. For RuneLite that is what keeps its own updater working. The price is that the Dock
   gives all clients of a game the same name.
 - Copies of characters that are gone are removed once nothing runs from them.
@@ -172,6 +173,7 @@ RuneLite's profiles and settings stay in each account's home folder. Nothing mov
 Automatic, with a made-up web and small signed test apps:
 
 - the right `.dmg` for each processor, and refusal of a wrong checksum
+- an id of digits is used as it is; `..`, `/`, an empty one and letters are hashed
 - two characters get two paths; a renamed character keeps its own; the app is always called `RuneLite.app`
 - a changed `config.json` passes for a copy and not for the original; any other change is repaired or refused
 - a Java option that isn't allowed is refused, not repaired

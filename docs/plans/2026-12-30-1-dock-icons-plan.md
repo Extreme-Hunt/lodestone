@@ -4,7 +4,7 @@
 
 **Goal:** On macOS every character's game client runs from its own copy of the app, so it keeps its Dock icon when the Dock restarts.
 
-**Architecture:** `copies.rs` makes, checks and replaces copies for all three clients. `runelite.rs` keeps an original RuneLite from the official `.dmg`. The macOS launcher joins them: get the original, make the copy ready, start the copy with the commands it uses today.
+**Architecture:** `copies.rs` makes, checks and replaces copies of RuneLite and the official Old School client. `rs3_game.rs` runs RuneScape 3 from an app per character. `runelite.rs` keeps an original RuneLite from the official `.dmg`. The macOS launcher joins them: get the original, make the copy ready, start the copy with the commands it uses today.
 
 **Tech Stack:** Rust 2024, egui, Security.framework, `rustix`, and macOS's own `cp`, `hdiutil`, `ditto`, `plutil`.
 
@@ -15,7 +15,7 @@
 - macOS only: Windows and Linux behave exactly as before. No setting for it.
 - Never replace or remove a copy that is in use, never change the user's own `RuneLite.app`, never remove a quarantine mark.
 - Every check runs before the start. No new crates.
-- Copies keep their app name: `RuneLite.app`, `RuneScape.app`, `osclient.app`.
+- Copies keep their app name: `RuneLite.app`, `osclient.app`.
 - Everything is in `platform::data_dir()`: `runelite/{installed.json,original/,options/}` and `characters/<id>/`.
 - The repo is public: no names of users, characters or employers in files or commits. No attribution lines in commits.
 - Before each commit: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`.
@@ -35,12 +35,8 @@
 Decides whether the rest is built. Done with a script that Lodestone 0.5.0 starts through its launch command, so that
 macOS sees Lodestone as the one that copies and replaces.
 
-- [ ] **Step 1:** Start two characters of one account with RuneLite and log in to both. Expected: two Dock icons, no "damaged" message.
-- [ ] **Step 2:** `killall Dock`. Expected: still two icons, and each opens its own client.
-- [ ] **Step 3:** Close one client and start that character again, which replaces its copy. Expected: no permission message, and `ok` for every step in the log.
-- [ ] **Step 4:** Repeat steps 1 and 2 with the official Old School client and RuneScape 3.
-- [ ] **Step 5:** Look for the copies in Spotlight and the Apps view. If they show, decide with the user before Task 2 where the copies go.
-- [ ] **Step 6:** Write the results in the design under "What was tested". If one of steps 1 to 4 fails, stop: the design has to change.
+Done on 30 December 2026: all of it passed for RuneLite and the official Old School client. RuneScape 3 needed another way,
+which passed too. The results are in the design.
 
 ### Task 1: Full check of an original, and one way to open a .dmg
 
@@ -85,7 +81,7 @@ pub fn keep_only(characters: &Path, keep: &[String]);
 /// `CFBundleShortVersionString` as numbers; `None` when it can't be read.
 pub fn version(app: &Path) -> Option<Vec<u64>>;
 pub fn older_version(copy: &Path, original: &Path) -> bool;   // RuneLite
-pub fn other_program(copy: &Path, original: &Path, exe: &str) -> bool; // Jagex
+pub fn other_program(copy: &Path, original: &Path, exe: &str) -> bool; // osclient
 ```
 
 - `LaunchError::CopyInUse(&'static str)`: "{0} was changed while it runs, so it can't be checked — close that client first".
@@ -107,7 +103,7 @@ fn each_character_gets_its_own_copy_with_the_apps_name()
     // two folders, both end in "RuneLite.app", contents equal the original
 fn a_changed_copy_is_made_again()             // an added settings.json; a changed resource
 fn an_outdated_copy_is_replaced_but_a_newer_one_stays()   // 2.8.0 -> 2.8.1; 2.8.10 stays over 2.8.9
-fn another_release_of_a_jagex_app_replaces_the_copy()
+fn another_release_of_the_old_school_client_replaces_the_copy()
 fn a_copy_in_use_is_left_alone()              // outdated and in use: same inode, Ok
 fn a_changed_copy_in_use_is_refused()         // Err(CopyInUse("RuneLite.app"))
 fn in_use_is_seen_through_a_link_and_with_spaces_and_accents()
@@ -186,7 +182,7 @@ Decisions:
 - `runelite`, own app: as today, without copies.
 - If `ensure` fails with `RuneLiteError::Download` and an installed RuneLite.app is found, start that one directly, with `Step::Note("Couldn't download RuneLite; using the installed RuneLite.app")`. Any other error is shown.
 - `configure_runelite` does the same with the folder `runelite/options`.
-- `rs3` and `old_school`: check the installed app in full, `copies::ready`, then the present command on the copy. The Rosetta check stays.
+- `old_school`: check the installed app in full, `copies::ready`, then the present command on the copy. The Rosetta check stays. `rs3` is Task 6.
 - The look-up of an installed RuneLite uses `URLsForApplicationsWithBundleIdentifier` and takes the first outside `dir`, compared by canonical path. `find_runelite(None)` gives `runelite/original/RuneLite.app` when it exists.
 - `runelite_version()` gives `installed_version`.
 - The controller calls `keep_copies_of` with all characters in the settings after a successful `launch` and `remove`.
@@ -234,7 +230,49 @@ Exact copy, for the entry "RuneLite" on macOS:
 - [ ] **Step 5:** Docs: the README table and "Where things are" (RuneLite is downloaded, about 43 MB); `developing.md` (the three new files, and why copies); the smoke test (the six items by hand of the design, and row 15 now changes a copy of the character); the changelog, new version: "**Dock icons:** on a Mac every character's game now keeps its own icon in the Dock, also when the Dock restarts. RuneLite no longer has to be installed: Lodestone downloads the official one, once for all characters."
 - [ ] **Step 6:** Commit: `Say how RuneLite is installed on macOS now`.
 
-### Task 6: Try the real thing
+### Task 6: RuneScape 3 from its own app
+
+**Files:**
+- Create: `src/platform/macos/rs3_game.rs` (tests inside)
+- Modify: `src/main.rs` (the helper's argument, next to the sign-in helper), `src/platform/macos/{launch,mod}.rs`, `README.md`, `docs/smoke-test.md`, `CHANGELOG.md`
+
+**Interfaces:**
+- Consumes: `copies::{folder_name, is_in_use}` (Task 2).
+- Produces:
+
+```rust
+pub const HELPER: &str = "--rs3-game";
+/// The command of the helper: this program, HELPER, the installed app, the character's folder, then Jagex's arguments.
+pub fn command(exe: &Path, app: &Path, folder: &Path, id: &LaunchIdentity) -> Command;
+/// Makes the app, the link and, the first time, the preferences.
+pub fn prepare(folder: &Path, user_home: &Path) -> std::io::Result<()>;
+/// The helper's work; returns when the game has ended.
+pub fn run(app: &Path, folder: &Path, user_home: &Path, args: &[OsString]) -> std::io::Result<()>;
+/// The arguments of a running program, only when it runs from `file`.
+fn arguments_of(pid: i32, file: &Path) -> Option<Vec<OsString>>;
+```
+
+Decisions: as in the design, "Starting RuneScape 3". Arguments come from `sysctl` `KERN_PROCARGS2`; children from `proc_listchildpids`; look every 30 ms. The order is hold, start, and on a failed start `SIGCONT`. `rs3` uses today's command when `is_in_use(folder/"RuneScape Game.app")`, or when `prepare` fails.
+
+- [ ] **Step 1: Write the failing tests** (the "launcher" is a small shell script app that copies a test program to `$HOME/Jagex/launcher/rs2client` and starts it with options)
+
+```rust
+fn the_preferences_are_copied_once_and_then_left_alone()   // confirm_quit=0 stays; both folders on <home>/Jagex
+fn without_preferences_of_the_user_the_launcher_gets_the_folders()
+fn the_game_runs_from_its_app_with_the_same_options()       // proc_pidpath in "RuneScape Game.app"; an empty option too
+fn everything_ends_with_the_game()                          // held one and launcher gone
+fn a_game_that_cannot_be_taken_over_goes_on_as_it_is()      // unreadable options; a start that fails: not held
+fn a_launcher_that_ends_without_a_game_ends_the_helper()
+fn a_second_game_of_a_character_starts_as_before()
+```
+
+- [ ] **Step 2:** `cargo test --locked rs3_game`. Expected: FAIL, module not found.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `cargo test --locked rs3_game`. Expected: 7 passed.
+- [ ] **Step 5:** Texts: the smoke-test items for RuneScape, the README table, and in the changelog entry of Task 5 that it holds for all three clients.
+- [ ] **Step 6:** Commit: `Run RuneScape 3 from an app for each character (macOS)`.
+
+### Task 7: Try the real thing
 
 - [ ] **Step 1:** Build the app as `packaging/macos/package.sh` does and run it from its own folder, after the installed Lodestone is closed.
 - [ ] **Step 2:** With the user: the smoke-test items by hand, except Intel. Expected: as in the design.

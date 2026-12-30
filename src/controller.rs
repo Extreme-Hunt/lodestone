@@ -397,7 +397,6 @@ impl Worker {
             store: self.deps.store.as_ref(),
             api: self.deps.api.as_ref(),
             jwks: self.deps.jwks.as_ref(),
-            home: &self.deps.home,
         }
     }
 
@@ -520,7 +519,7 @@ impl Worker {
         }
         let (nick, sub) = (new.nickname.clone(), new.sub.clone());
         let is_new = !settings.accounts.iter().any(|a| a.sub == sub);
-        let reused = self.accounts().add(&mut settings, new, reauth_of)?;
+        self.accounts().add(&mut settings, new, reauth_of)?;
         if let Err(unsaved) = self.save(&settings) {
             // An account that isn't in the list could never be removed.
             if is_new {
@@ -530,15 +529,6 @@ impl Worker {
         }
         self.publish(&settings);
         self.emit(Event::Info(format!("Signed in as {nick}")));
-        if let Some(folder) = reused {
-            let name = folder
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            self.emit(Event::Info(format!(
-                "Using your existing RuneLite folder “{name}” for {nick} — change it under Accounts"
-            )));
-        }
         Ok(())
     }
 
@@ -596,7 +586,7 @@ impl Worker {
         let before = launcher.runelite_version();
         let result = launcher.configure_runelite(
             settings.runelite_app.as_deref(),
-            &account.runelite_home,
+            account.runelite_home(&self.deps.home),
             &|step| self.tell(step, &opening),
         );
         if launcher.runelite_version() != before {
@@ -660,12 +650,12 @@ impl Worker {
         let note = RefCell::new(unsaved);
         let launched = match &game {
             Game::RuneLite { jar } => {
-                let home = &settings
+                let home = settings
                     .accounts
                     .iter()
                     .find(|a| a.sub == sub)
                     .ok_or(AccountError::NotFound)?
-                    .runelite_home;
+                    .runelite_home(&self.deps.home);
                 let starting = format!("Starting RuneLite as {name}…");
                 self.emit(Event::Busy(starting.clone()));
                 let before = self.deps.launcher.runelite_version();
@@ -818,7 +808,7 @@ impl Worker {
             .iter_mut()
             .find(|a| a.sub == sub)
             .ok_or(AccountError::NotFound)?;
-        entry.runelite_home = path;
+        entry.runelite_folder = Some(path);
         let msg = format!("{}’s RuneLite home folder changed", entry.nickname);
         self.save(&settings)?;
         self.publish(&settings);
@@ -858,9 +848,7 @@ mod tests {
 
     use super::*;
     use crate::auth::api::{Character, TokenSet};
-    use crate::auth::consts::{
-        CONSENT_CLIENT_ID, LAUNCHER_CLIENT_ID, LAUNCHER_REDIRECT, PROFILES_DIR,
-    };
+    use crate::auth::consts::{CONSENT_CLIENT_ID, LAUNCHER_CLIENT_ID, LAUNCHER_REDIRECT};
     use crate::auth::test_support::{FakeApi, StaticJwks, sign};
     use crate::clients::rs3::install::{Fetch, FetchInstaller, Layout, Part};
     use crate::secret::Secret;
@@ -1085,9 +1073,6 @@ mod tests {
         old_school: Option<Box<dyn Rs3Installer>>,
         helper: HelperFn,
         accounts: Vec<AccountEntry>,
-        /// RuneLite profile folders (each with a `.runelite`) to create under
-        /// the fake home's PROFILES_DIR.
-        profiles: Vec<&'static str>,
     }
 
     impl Setup {
@@ -1111,7 +1096,6 @@ mod tests {
                 old_school: None,
                 helper: Box::new(|req| captured(req, "u1")),
                 accounts: vec![],
-                profiles: vec![],
             }
         }
 
@@ -1129,7 +1113,7 @@ mod tests {
             self.accounts.push(AccountEntry {
                 sub: "u1".into(),
                 nickname: "Main".into(),
-                runelite_home: "/nonexistent/home".into(),
+                runelite_folder: None,
                 characters: vec![Character {
                     account_id: "a1".into(),
                     display_name: "Zezima".into(),
@@ -1144,13 +1128,6 @@ mod tests {
             let settings_path = dir.path().join("settings.json");
             let home = dir.path().join("home");
             std::fs::create_dir(&home).unwrap();
-            for name in &self.profiles {
-                let runelite = home
-                    .join(PROFILES_DIR.iter().collect::<PathBuf>())
-                    .join(name)
-                    .join(".runelite");
-                std::fs::create_dir_all(runelite).unwrap();
-            }
             Settings {
                 accounts: self.accounts,
                 ..Default::default()
@@ -1299,52 +1276,32 @@ mod tests {
         assert_eq!(errors(&h.run(Command::UpdateRs3)).len(), 1);
     }
 
-    /// Setup for adding a second account (`u2`) next to the existing `u1`.
-    fn second_account(profiles: Vec<&'static str>) -> Setup {
+    #[test]
+    fn all_accounts_share_runelites_folder_until_another_is_chosen() {
         let mut s = Setup::new().with_account("x");
         s.helper = Box::new(|req| captured(req, "u2"));
         s.api.launcher_id_token = Some(token("u2", LAUNCHER_CLIENT_ID, None));
-        s.profiles = profiles;
-        s
-    }
-
-    #[test]
-    fn adding_an_account_reuses_the_only_unused_runelite_folder_and_says_so() {
-        let h = second_account(vec!["alt"]).start();
+        let launched = s.launcher.launched.clone();
+        let h = s.start();
         let events = h.run(Command::AddAccount);
-        assert!(errors(&events).is_empty(), "{events:?}");
-        assert!(
-            events.contains(&Event::Info(
-                "Using your existing RuneLite folder “alt” for Main — change it under Accounts"
-                    .into()
-            )),
-            "{events:?}"
-        );
-        let accounts = h.settings().accounts;
-        assert_eq!(accounts.len(), 2);
-        assert!(
-            accounts[1]
-                .runelite_home
-                .ends_with("home/Games/Jagex-Profiles/alt")
-        );
-    }
-
-    #[test]
-    fn adding_an_account_without_a_single_unused_folder_says_nothing_extra() {
-        for profiles in [vec![], vec!["alt", "alt2"]] {
-            let h = second_account(profiles).start();
-            let events = h.run(Command::AddAccount);
-            let infos: Vec<_> = events
-                .iter()
-                .filter(|e| matches!(e, Event::Info(_)))
-                .collect();
-            assert_eq!(infos, [&Event::Info("Signed in as Main".into())]);
-            assert!(
-                h.settings().accounts[1]
-                    .runelite_home
-                    .ends_with("home/Games/Jagex-Profiles/Main")
-            );
-        }
+        let infos: Vec<_> = events
+            .iter()
+            .filter(|e| matches!(e, Event::Info(_)))
+            .collect();
+        assert_eq!(infos, [&Event::Info("Signed in as Main".into())]);
+        let configure = |sub: &str| {
+            h.run(Command::ConfigureRuneLite { sub: sub.into() });
+            launched.lock().unwrap().pop().unwrap().1
+        };
+        let home = configure("u1");
+        assert!(Path::new(&home).ends_with("home"), "{home}");
+        assert_eq!(configure("u2"), home);
+        h.run(Command::SetRuneLiteHome {
+            sub: "u2".into(),
+            path: "/other".into(),
+        });
+        assert_eq!(configure("u2"), "/other");
+        assert_eq!(configure("u1"), home);
     }
 
     #[test]
@@ -1838,12 +1795,13 @@ mod tests {
         let mut s = Setup::new().with_account("session-1");
         // Not even a session that works is needed.
         s.accounts[0].needs_sign_in = true;
+        s.accounts[0].runelite_folder = Some("/chosen".into());
         let launcher = s.launcher.clone();
         let h = s.start();
         let events = h.run(Command::ConfigureRuneLite { sub: "u1".into() });
         let opened = |e: &Event| matches!(e, Event::Info(t) if t.contains("options for Main"));
         assert!(events.iter().any(opened), "{events:?}");
-        let home = ("configure".to_owned(), "/nonexistent/home".to_owned());
+        let home = ("configure".to_owned(), "/chosen".to_owned());
         assert_eq!(*launcher.launched.lock().unwrap(), [home]);
     }
 
@@ -1917,7 +1875,7 @@ mod tests {
         s.accounts.push(AccountEntry {
             sub: "u2".into(),
             nickname: "Second".into(),
-            runelite_home: "/nonexistent/other".into(),
+            runelite_folder: None,
             characters: vec![character("b1"), character("b2")],
             // Its characters come back after a new sign-in.
             needs_sign_in: true,
@@ -1939,8 +1897,8 @@ mod tests {
             path: "/tmp/rl-home".into(),
         });
         assert_eq!(
-            h.settings().accounts[0].runelite_home,
-            PathBuf::from("/tmp/rl-home")
+            h.settings().accounts[0].runelite_folder,
+            Some(PathBuf::from("/tmp/rl-home"))
         );
         let events = h.run(Command::SetRuneLiteApp {
             path: Some("/Applications/RuneLite.app".into()),

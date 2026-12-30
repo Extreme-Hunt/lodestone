@@ -339,7 +339,7 @@ fn accounts() -> Vec<AccountEntry> {
     let account = |sub: &str, name: &str, characters: &[&str], needs_sign_in| AccountEntry {
         sub: sub.into(),
         nickname: name.into(),
-        runelite_home: PathBuf::from("/data/runelite").join(sub),
+        runelite_folder: Some(PathBuf::from("/data/runelite").join(sub)),
         characters: characters
             .iter()
             .map(|c| Character {
@@ -2390,7 +2390,9 @@ fn pictures_of_every_state() {
     let many = (0..20).map(|n| AccountEntry {
         sub: n.to_string(),
         nickname: format!("{long} {n}"),
-        runelite_home: PathBuf::from("/a/very/long/path/to/a/folder/that/goes/on").join(long),
+        runelite_folder: Some(
+            PathBuf::from("/a/very/long/path/to/a/folder/that/goes/on").join(long),
+        ),
         characters: vec![Character {
             account_id: n.to_string(),
             display_name: format!("{long} {n}"),

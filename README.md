@@ -173,7 +173,7 @@ news. The games connect to their own servers.
 
 Every file is checked again before each launch. RuneLite is updated at most once
 a day, Jagex's own clients at every launch. A RuneLite you installed yourself is
-left alone, but its settings in your home folder are shared with your first account.
+left alone, but its settings in your home folder are shared with your accounts.
 
 On a Mac, RuneLite and the official Old School client run from a copy for each character, in `characters` in
 Lodestone's settings folder. The Dock shows one icon for all windows of the same app, and this way each game keeps its
@@ -197,8 +197,12 @@ Small copies of news pictures are kept for 30 days: in `cache` in the settings f
 on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone` on
 macOS. You can delete them at any time.
 
-The first account uses your normal RuneLite folder. Later ones get their own in
-`Games/Jagex-Profiles` in your home folder.
+All accounts use your normal RuneLite folder, `.runelite` in your home folder, so they share plugins, settings and
+launch options. For other plugins per character, link a RuneLite profile to that character. You can still choose another
+folder for an account, in Settings under Old School.
+
+Up to version 0.5.0 every account after the first had its own folder, in `Games/Jagex-Profiles` in your home folder.
+Lodestone doesn't use those any more, but they are still there. To go back to one, choose it with **Change folder**.
 
 Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first. On a Mac,
 also switch off "Start Lodestone when you sign in to your computer" before you move Lodestone to the Bin.

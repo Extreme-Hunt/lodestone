@@ -1360,6 +1360,8 @@ fn about_tells_whether_there_is_a_newer_lodestone() {
             w.harness.input_mut().time = Some(time + 0.1);
             w.harness.step();
         }
+        // Or it stands still from here.
+        w.harness.input_mut().time = None;
         assert!(w.sees("Checking for a new version…"));
         assert!(!w.sees("Download opens its page") && !w.sees("newest version"));
         w.harness.run_steps(6);

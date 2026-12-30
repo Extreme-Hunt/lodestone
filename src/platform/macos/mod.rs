@@ -1,6 +1,8 @@
 //! macOS: login keychain, code signatures, and the user's own RuneLite.app.
 
 mod consts;
+#[allow(dead_code)] // until the launcher uses it
+mod copies;
 mod disk;
 mod keychain;
 mod launch;

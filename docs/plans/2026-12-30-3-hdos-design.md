@@ -1,7 +1,7 @@
 # 3. HDOS (all systems)
 
-Date: 30 December 2026. Status: waiting for approval. Comes after [the Dock icons](2026-12-30-1-dock-icons-design.md)
-and [shared RuneLite settings](2026-12-30-2-runelite-settings-design.md), and uses both.
+Date: 30 December 2026. Status: waiting for approval. Comes after [the Dock icons](2026-12-30-1-dock-icons-design.md),
+whose copies it uses, and [shared RuneLite settings](2026-12-30-2-runelite-settings-design.md).
 
 ## Why
 
@@ -14,6 +14,7 @@ it for every character, as it does RuneLite.
 
 - Handing out HDOS with Lodestone. Its licence doesn't allow that.
 - Checking what HDOS downloads after its start, or changing its files.
+- Separate HDOS folders per account or character. HDOS's own profiles do that, see below.
 
 **Must not happen:** the session id where other users or logs can see it.
 
@@ -29,7 +30,13 @@ it for every character, as it does RuneLite.
 - On a Mac, two clients from one Java share one Dock icon after a Dock restart. With a copy of Java each they keep two.
   The Dock calls them "java".
 
-A real login from Lodestone 0.5.0 worked on macOS, with the session id hidden as described below.
+- HDOS keeps plugins and settings in profiles, in `~/hdos/profiles2`, laid out as RuneLite's. Two characters of one
+  account got the same profile, and their own data next to it. By its own text a profile can be made the default of a
+  character, and HDOS then switches to it at the login. It can also import profiles of other clients. Neither was tried.
+- Besides `~/hdos` it makes `jagexcache` and five small `.dat` files in the home folder itself.
+
+Real logins from Lodestone 0.5.0 worked on macOS for two characters, one after the other, with the session id hidden as
+described below. It wasn't found in HDOS's files afterwards.
 
 ## Hiding the session id
 
@@ -77,13 +84,12 @@ rather than show it.
 
 ### Folders
 
-| | HDOS's folder |
-|---|---|
-| Normal | `~/hdos`, HDOS's own default, for all accounts |
-| Separate | `~/.lodestone/<name>-<id>/hdos` |
+HDOS always uses the user's normal home folder, so `~/hdos`, for every account and character. That is HDOS's own
+default, so settings are shared with an HDOS that the user installed. The game is only downloaded once.
 
-The switch of the second design becomes **Separate RuneLite and HDOS settings**. A separate account downloads the game
-again, about 420 MB, and the text says so.
+This is also so for an account with **Separate RuneLite settings**: that folder is only for RuneLite.
+
+Who wants other settings for a character uses HDOS's profiles. Lodestone doesn't read or change those.
 
 ### What the user sees
 
@@ -91,11 +97,13 @@ again, about 420 MB, and the text says so.
 - "Running now" says "HDOS".
 - In Settings: the version of the launcher, a launch command, and "HDOS is made by others and is closed source.
   Lodestone checks its launcher, not the game that it downloads."
+- A tip in Settings: "For other plugins per character, make a profile in HDOS and set it as that character's default."
 - The first start says that HDOS downloads the game itself, in its own window.
 
 ### In the code
 
 - `src/clients/`: `Client::Hdos` and its launcher, for all systems.
+- HDOS is started with the user's own home folder, never with the RuneLite folder of the account.
 - `src/preferences.rs`: the yes/no `official_old_school` becomes a choice of three. The old value is still read.
 - `src/clients/runelite/install.rs`, `release.rs`: Java apart from RuneLite; macOS and its processors.
 - A launch command wraps HDOS as it does RuneLite. That program gets the file's name, not the session id itself.
@@ -117,14 +125,18 @@ Automatic, with a small Java program in place of HDOS:
 - it gets the right session id, and the id is not in its command line, environment or output
 - the file is only for the user, and is gone after a start, an early end, and a crash of Lodestone
 - a session id with a space, quote or line break is refused
+- HDOS gets the normal home folder, also for an account with separate RuneLite settings
 - a wrong checksum is refused; the old preference is read
 
 By hand, on **each** system, as only macOS was tried:
 
 1. Log in as a character. Look for the session id in the command line, environment and all of HDOS's files.
 2. HDOS updating or restarting itself, when the private file is already gone.
-3. Two clients that share `~/hdos`: this wasn't tested, and HDOS locks that folder while it updates.
+3. Two clients open at once in `~/hdos`: this wasn't tested, and HDOS locks that folder while it updates. If it doesn't
+   work, separate folders have to come back into this design.
 4. With Java 17. The trial used 21.
 5. macOS: two logged-in clients keep their icons after `killall Dock`.
+
+6. Two characters with their own default profile each get the right one.
 
 Items 1 to 3 come first in the build, as a small trial.

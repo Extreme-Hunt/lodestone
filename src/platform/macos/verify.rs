@@ -218,6 +218,17 @@ pub fn verify_runelite(app: &Path) -> Result<(), VerifyError> {
     )
 }
 
+/// The same for one that was never started: nothing may differ.
+#[allow(dead_code)] // until the launcher uses it
+pub fn verify_runelite_original(app: &Path) -> Result<(), VerifyError> {
+    verify(
+        app,
+        &requirement(RUNELITE_BUNDLE_ID, RUNELITE_TEAM_ID),
+        full_check(),
+        |_, _| false,
+    )
+}
+
 pub fn verify_rs3(app: &Path) -> Result<(), VerifyError> {
     verify(
         app,
@@ -527,6 +538,29 @@ mod tests {
     #[ignore]
     fn real_runelite_verifies() {
         verify_runelite(Path::new("/Applications/RuneLite.app")).unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs an app from RuneLite's .dmg in LODESTONE_TEST_RUNELITE_APP"]
+    fn an_original_may_not_have_a_changed_config() {
+        let original = std::env::var("LODESTONE_TEST_RUNELITE_APP").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("RuneLite.app");
+        let copied = std::process::Command::new("/bin/cp")
+            .arg("-Rcp")
+            .args([Path::new(&original), &app])
+            .status();
+        assert!(copied.unwrap().success());
+        verify_runelite(&app).unwrap();
+        verify_runelite_original(&app).unwrap();
+        let config = app.join(CONFIG_REL);
+        let text = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, text + " ").unwrap();
+        verify_runelite(&app).unwrap();
+        assert!(matches!(
+            verify_runelite_original(&app),
+            Err(VerifyError::BadSignature { .. })
+        ));
     }
 
     #[test]

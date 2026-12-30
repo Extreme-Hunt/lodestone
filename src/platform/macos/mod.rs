@@ -1,6 +1,7 @@
 //! macOS: login keychain, code signatures, and the user's own RuneLite.app.
 
 mod consts;
+mod disk;
 mod keychain;
 mod launch;
 pub mod login;

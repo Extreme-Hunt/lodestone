@@ -18,6 +18,7 @@ use super::app::{Feed, LodestoneApp, Parts, Picture, Reopen, SIMPLE_SIZE, START_
 use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
+use crate::clients::launch::Front;
 use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Loader, Sources};
@@ -880,6 +881,7 @@ fn the_simple_view_shows_who_plays_and_who_must_sign_in() {
         id: 1,
         character: "Lone Pine".into(),
         client: "RuneLite",
+        front: None,
     }]);
     assert!(w.sees("Lone Pine, RuneLite running"));
     w.tell([Event::GameClosed(1)]);
@@ -940,6 +942,7 @@ fn running_games_are_listed_until_they_close() {
         id,
         character: character.into(),
         client: "RuneLite",
+        front: None,
     };
     w.tell([started(1, "Stonecutter"), started(2, "Lone Pine")]);
     assert!(w.sees("Stonecutter, RuneLite") && w.sees("Lone Pine, RuneLite"));
@@ -947,6 +950,39 @@ fn running_games_are_listed_until_they_close() {
     assert!(!w.sees("Stonecutter, RuneLite") && w.sees("Lone Pine, RuneLite"));
     w.tell([Event::GameClosed(2)]);
     assert!(!w.sees("Running now"));
+}
+
+#[test]
+fn a_click_on_a_running_game_brings_it_to_the_front() {
+    let asked = Arc::new(Mutex::new(vec![]));
+    let started = |id: u64, client: &'static str, has_window: bool| {
+        let asked = asked.clone();
+        Event::GameStarted {
+            character_id: "a-Stonecutter".into(),
+            id,
+            character: "Stonecutter".into(),
+            client,
+            front: Some(Front::new(move || {
+                asked.lock().unwrap().push(client);
+                has_window
+            })),
+        }
+    };
+    for mut w in [
+        Window::new().with_accounts(),
+        simple(FakeWeb::default()).with_accounts(),
+    ] {
+        w.tell([started(1, "RuneLite", true), started(2, "RuneScape", false)]);
+        w.click("Show RuneScape as Stonecutter");
+        assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["RuneScape"]);
+        assert!(w.sees("RuneScape has no window yet"));
+        w.click("Show RuneLite as Stonecutter");
+        assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["RuneLite"]);
+        // Clicking never starts another one.
+        assert!(w.commands.try_recv().is_err());
+        w.tell([Event::GameClosed(2)]);
+        assert!(!w.sees("Show RuneScape") && w.sees("Show RuneLite"));
+    }
 }
 
 #[test]
@@ -1322,6 +1358,7 @@ fn the_official_old_school_client_can_be_chosen() {
             id: 1,
             character: "Stonecutter".into(),
             client: "Old School",
+            front: None,
         },
         Event::Idle,
     ]);
@@ -2086,6 +2123,7 @@ fn pictures_of_every_state() {
         id: 1,
         character: "Copperling".into(),
         client: "RuneLite",
+        front: None,
     };
     let versions = Event::SettingsChanged {
         runelite_app: None,

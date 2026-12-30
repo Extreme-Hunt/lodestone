@@ -22,6 +22,7 @@ use super::updating::Updating;
 use super::{theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
+use crate::clients::launch::Front;
 use crate::clients::wrapper::{Wrapper, WrapperError};
 use crate::controller::{Command, Event, Finish};
 use crate::feeds::loader::{Got, Loader, Want};
@@ -179,9 +180,10 @@ pub(super) enum StartState {
 
 pub(super) struct RunningGame {
     pub character_id: String,
-    id: u64,
+    pub id: u64,
     pub character: String,
     pub client: &'static str,
+    pub front: Option<Front>,
 }
 
 pub struct LodestoneApp {
@@ -502,12 +504,14 @@ impl LodestoneApp {
                 id,
                 character,
                 client,
+                front,
             } => {
                 self.running.push(RunningGame {
                     character_id,
                     id,
                     character,
                     client,
+                    front,
                 });
                 // The simple view is for starting the next one.
                 if self.prefs.minimise_on_launch && !self.prefs.simple_view {
@@ -823,6 +827,12 @@ impl LodestoneApp {
         self.notices.get(&game).is_some_and(|notice| {
             notice.is_near(SystemTime::now()) && !self.is_restarted(game, notice)
         })
+    }
+
+    pub(super) fn show_game(&mut self, client: &str, front: &Front) {
+        if !front.show() {
+            self.say(format!("{client} has no window yet"));
+        }
     }
 
     /// What to say about the games on screen: that of the tab, or those that

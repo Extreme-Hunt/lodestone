@@ -22,7 +22,7 @@ use crate::auth::api::{AuthApi, Character};
 use crate::auth::idtoken::JwksSource;
 use crate::auth::login::LoginAttempt;
 use crate::clients::download::DownloadError;
-use crate::clients::launch::{LaunchError, LaunchIdentity, Running};
+use crate::clients::launch::{Front, LaunchError, LaunchIdentity, Running};
 use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
 use crate::clients::runelite::RuneLiteError;
@@ -100,6 +100,8 @@ pub enum Event {
         id: u64,
         character: String,
         client: &'static str,
+        /// Where the system lets one program show another.
+        front: Option<Front>,
     },
     /// The program behind `GameStarted` ended.
     GameClosed(u64),
@@ -384,6 +386,7 @@ impl Worker {
             id,
             character: character.name().to_owned(),
             client,
+            front: game.front.clone(),
         });
         let events = self.events.clone();
         std::thread::spawn(move || {
@@ -1458,6 +1461,7 @@ mod tests {
             character_id: "a1".into(),
             character: "Zezima".into(),
             client: "RuneLite",
+            front: None,
         };
         assert!(h.run(launch_rl()).contains(&started(0)));
         assert!(h.run(launch_rl()).contains(&started(1)));

@@ -50,6 +50,15 @@ struct Record {
     /// When only the newest Java was last looked up.
     #[serde(default)]
     java_checked: i64,
+    /// Replaced ones that a running game may still use.
+    #[serde(default)]
+    old_javas: Vec<OldJava>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+struct OldJava {
+    name: String,
+    replaced: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
@@ -110,12 +119,9 @@ impl Record {
 
     /// Whether the last look for updates is less than a day ago.
     fn is_recent(&self, what: What, now: i64) -> bool {
-        let checked = match what {
-            What::RuneLite => self.checked,
-            What::Java => self.checked.max(self.java_checked),
-        };
         // A clock that was set back must not postpone updates.
-        (0..DAY).contains(&(now - checked))
+        let is_recent = |checked: i64| (0..DAY).contains(&(now - checked));
+        is_recent(self.checked) || (what == What::Java && is_recent(self.java_checked))
     }
 }
 
@@ -200,6 +206,7 @@ fn look(
         checked: record.as_ref().map_or(0, |r| r.checked),
         jar: good_jar,
         java: good_java,
+        old_javas: record.as_ref().map_or(&[], |r| &r.old_javas),
     };
     match update(web, dir, what, java_url, now, known, tell) {
         Ok(new) => {
@@ -236,6 +243,7 @@ struct Known<'a> {
     checked: i64,
     jar: Option<&'a Jar>,
     java: Option<&'a Java>,
+    old_javas: &'a [OldJava],
 }
 
 fn update(
@@ -319,11 +327,20 @@ fn update(
         What::RuneLite => (now, 0),
         What::Java => (known.checked, now),
     };
+    let mut old_javas = known.old_javas.to_vec();
+    old_javas.retain(|old| now - old.replaced < DAY);
+    if let Some(old) = known.java.filter(|old| old.name != java.name) {
+        old_javas.push(OldJava {
+            name: old.name.clone(),
+            replaced: now,
+        });
+    }
     let record = Record {
         checked,
         runelite,
         java,
         java_checked,
+        old_javas,
     };
     if !record.java(dir).is_file() {
         return Err(RuneLiteError::Archive("no java program in it".into()));
@@ -342,8 +359,11 @@ fn new_file(path: &Path) -> std::io::Result<fs::File> {
 fn remove_others(dir: &Path, keep: &[Option<&Record>]) {
     let kept = |name: &str| {
         let mut records = keep.iter().flatten();
-        records
-            .any(|r| r.runelite.as_ref().is_some_and(|jar| jar.name == name) || r.java.name == name)
+        records.any(|r| {
+            r.runelite.as_ref().is_some_and(|jar| jar.name == name)
+                || r.java.name == name
+                || r.old_javas.iter().any(|old| old.name == name)
+        })
     };
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
@@ -553,6 +573,37 @@ pub mod tests {
         let new = s.ensure(NOW + DAY + 1).unwrap();
         assert_eq!(fs::read(&new.jar).unwrap(), b"jar 2");
         assert_eq!(new.java, java);
+    }
+
+    #[test]
+    fn a_java_that_a_running_game_may_use_stays_for_a_day() {
+        let s = Setup::new();
+        s.ensure(NOW).unwrap();
+        let running = s.ensure(NOW + DAY - 60).unwrap();
+        publish(&s.web, "1.0", b"jar 1", b"java 2");
+        s.java(NOW + DAY + 60).unwrap();
+        // RuneLite's own look, and more after it.
+        for (at, java) in [(120, "java 2"), (DAY - 60, "java 3")] {
+            publish(&s.web, "1.0", b"jar 1", java.as_bytes());
+            s.ensure(NOW + DAY + at).unwrap();
+            s.java(NOW + DAY + at).unwrap();
+            assert!(running.java.exists(), "{at}");
+        }
+        for days in [3, 5, 7] {
+            s.ensure(NOW + days * DAY).unwrap();
+        }
+        assert!(!running.java.exists());
+        assert_eq!(s.names().len(), 3, "{:?}", s.names());
+    }
+
+    #[test]
+    fn a_clock_that_was_set_back_costs_one_look_for_java() {
+        let s = Setup::new();
+        s.ensure(NOW + 9 * DAY).unwrap();
+        s.java(NOW).unwrap();
+        assert!(!s.web.take_calls().is_empty());
+        s.java(NOW + 1).unwrap();
+        assert!(s.web.take_calls().is_empty());
     }
 
     #[test]

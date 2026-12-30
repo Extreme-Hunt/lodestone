@@ -455,6 +455,7 @@ impl Worker {
     }
 
     fn startup(&self) {
+        self.deps.launcher.clear_leftovers(&self.deps.home);
         match self.load() {
             Ok(s) => self.publish(&s),
             Err(Shown(msg)) => self.emit(Event::Error(msg)),

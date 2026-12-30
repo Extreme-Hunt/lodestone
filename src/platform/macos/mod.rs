@@ -19,7 +19,8 @@ pub use front::show;
 pub use rs3_game::run_helper;
 
 pub use super::unix::{
-    Family, HAS_TRAY, create_file, create_private_dir, detach, is_locked, summon, tray,
+    Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_locked,
+    summon, tray,
 };
 use crate::auth::consts::STORE_SERVICE;
 use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};

@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
 pub use super::unix::{
-    Family, HAS_TRAY, create_file, create_private_dir, detach, is_locked, summon, tray,
+    Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_locked,
+    summon, tray,
 };
 use crate::clients::launch::LaunchError;
 use crate::clients::managed::ManagedLauncher;

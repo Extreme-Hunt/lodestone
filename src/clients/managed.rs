@@ -114,6 +114,10 @@ impl Launcher for ManagedLauncher {
         self.hdos.start(&java, &jar, home, id, wrapper, tell)
     }
 
+    fn clear_leftovers(&self, home: &Path) {
+        self.hdos.clear_leftovers(home);
+    }
+
     fn rs3(
         &self,
         app: &Path,

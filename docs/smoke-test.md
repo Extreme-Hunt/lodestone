@@ -54,6 +54,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P42 | Start HDOS for a second character right after the first | it waits some seconds and starts; both stay open and logged in | | |
 | P43 | Two characters with their own default profile in HDOS | each gets the right one at the login | | |
 | P44 | Close Lodestone while HDOS is open, start it again and start HDOS for another character | the first game goes on, and the second starts | | |
+| P44a | Close Lodestone while HDOS still downloads the game for the first time, and open Lodestone again | HDOS starts logged in, and `hdos-logins` is empty some seconds later | | |
+| P44b | HDOS updates or restarts itself | it stays logged in, or starts again from Lodestone; record it | | |
 | P45 | Windows: while HDOS runs, is its launcher still in Task Manager? | record it: the login file stays until that ends | | |
 | P46 | macOS: two HDOS clients; `killall Dock` | two icons, each opens its own window | | |
 

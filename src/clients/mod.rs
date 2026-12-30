@@ -121,6 +121,9 @@ pub trait Launcher: Send {
         wrapper: &Wrapper,
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError>;
+    /// Removes logins for HDOS that an earlier Lodestone left, in the
+    /// background.
+    fn clear_leftovers(&self, _home: &Path) {}
     fn rs3(
         &self,
         app: &Path,

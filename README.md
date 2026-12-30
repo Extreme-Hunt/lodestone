@@ -94,8 +94,7 @@ needs the ALSA library (`libasound2` or `alsa-lib`).
    install an update yourself, not when Lodestone does it.
 
 After an update, macOS also asks once per account whether Lodestone may use its saved login: choose "Always Allow".
-Install [RuneLite](https://runelite.net) yourself; Lodestone finds it in Applications. Jagex only makes the official
-Old School client for Intel Macs. On Apple Silicon it needs Rosetta: `softwareupdate --install-rosetta` in Terminal.
+Jagex only makes the official Old School client for Intel Macs. On Apple Silicon it needs Rosetta: `softwareupdate --install-rosetta` in Terminal.
 
 To build it yourself instead, see [Developing Lodestone](docs/developing.md#building).
 
@@ -170,12 +169,15 @@ news. The games connect to their own servers.
 |---|---|---|---|
 | Windows | RuneLite's official jar (GitHub) and a Java 17 (Adoptium), checked against their published checksums, about 48 MB | Jagex's own download, must be signed by Jagex Limited, about 6 MB | The same, about 20 MB. It comes with a library that must be signed by Discord Inc. |
 | Linux | The same | Jagex's AppImage, must be signed with Jagex's key, about 8 MB | Jagex doesn't make it for Linux |
-| macOS | Your own RuneLite.app; choose it in Settings if it isn't found | Jagex's own download, must be signed by Jagex, about 15 MB | The same, about 20 MB |
+| macOS | RuneLite's official `.dmg` (GitHub), checked against its published checksum and signature, about 43 MB | Jagex's own download, must be signed by Jagex, about 15 MB | The same, about 20 MB |
 
 Every file is checked again before each launch. RuneLite is updated at most once
-a day, Jagex's own clients at every launch. A RuneLite you installed yourself on Windows or
-Linux is left alone, but its settings in your home folder are shared with your
-first account.
+a day, Jagex's own clients at every launch. A RuneLite you installed yourself is
+left alone, but its settings in your home folder are shared with your first account.
+
+On a Mac, RuneLite and the official Old School client run from a copy for each character, in `characters` in
+Lodestone's settings folder. The Dock shows one icon for all windows of the same app, and this way each game keeps its
+own. The copies share their space on the disk with the original, and go away with the character.
 
 ## Where things are
 

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use super::consts::{
     JAGEX_TEAM_ID, OLD_SCHOOL_BUNDLE_ID, RS3_BUNDLE_ID, RUNELITE_BUNDLE_ID, RUNELITE_TEAM_ID,
 };
-use crate::clients::runelite::options::{REQUIRED_VMARG, display_arg, vmarg_allowed};
+use crate::clients::runelite::options::{display_arg, vmarg_allowed};
 use crate::verify::VerifyError;
 use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFRelease, CFType, CFTypeRef, TCFType};
@@ -22,7 +22,7 @@ fn requirement(bundle_id: &str, team_id: &str) -> String {
         r#"identifier "{bundle_id}" and anchor apple generic and certificate leaf[subject.OU] = "{team_id}""#
     )
 }
-const CONFIG_REL: &str = "Contents/Resources/config.json";
+pub const CONFIG_REL: &str = "Contents/Resources/config.json";
 
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
@@ -218,6 +218,16 @@ pub fn verify_runelite(app: &Path) -> Result<(), VerifyError> {
     )
 }
 
+/// The same for one that was never started: nothing may differ.
+pub fn verify_runelite_original(app: &Path) -> Result<(), VerifyError> {
+    verify(
+        app,
+        &requirement(RUNELITE_BUNDLE_ID, RUNELITE_TEAM_ID),
+        full_check(),
+        |_, _| false,
+    )
+}
+
 pub fn verify_rs3(app: &Path) -> Result<(), VerifyError> {
     verify(
         app,
@@ -249,9 +259,6 @@ pub fn check_runelite_vmargs(app: &Path) -> Result<(), VerifyError> {
     let path = app.join(CONFIG_REL);
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(VerifyError::MissingRequiredVmArg(REQUIRED_VMARG));
-        }
         Err(e) => return Err(VerifyError::ConfigUnreadable(e.kind().to_string())),
     };
     if !text.trim_start().starts_with('{') {
@@ -269,11 +276,7 @@ pub fn check_runelite_vmargs(app: &Path) -> Result<(), VerifyError> {
             "config.json is not valid".into()
         })
     })?;
-    let Some(args) = cfg.vm_args else {
-        return Err(VerifyError::MissingRequiredVmArg(REQUIRED_VMARG));
-    };
-    let mut has_required = false;
-    for a in args {
+    for a in cfg.vm_args.unwrap_or_default() {
         let Some(s) = a.as_str() else {
             return Err(VerifyError::ConfigUnreadable(
                 "vmArgs contains a non-string entry".into(),
@@ -284,13 +287,8 @@ pub fn check_runelite_vmargs(app: &Path) -> Result<(), VerifyError> {
                 arg: display_arg(s),
             });
         }
-        has_required |= s == REQUIRED_VMARG;
     }
-    if has_required {
-        Ok(())
-    } else {
-        Err(VerifyError::MissingRequiredVmArg(REQUIRED_VMARG))
-    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -340,22 +338,17 @@ mod tests {
     }
 
     #[test]
-    fn missing_required_arg_is_refused() {
-        for cfg in [
-            Some(r#"{"vmArgs":["-Xmx768m"]}"#),
-            Some(r#"{"vmArgs":[]}"#),
-            Some("{}"),
-            None,
+    fn a_runelite_that_was_never_started_is_accepted() {
+        for config in [
+            r#"{"vmArgs":["-Xmx768m","-Xss2m","-XX:CompileThreshold=1500"]}"#,
+            r#"{"vmArgs":[]}"#,
+            "{}",
         ] {
-            let d = bundle_with(cfg);
-            assert!(
-                matches!(
-                    check_runelite_vmargs(d.path()),
-                    Err(VerifyError::MissingRequiredVmArg(_))
-                ),
-                "{cfg:?}"
-            );
+            let d = bundle_with(Some(config));
+            assert!(check_runelite_vmargs(d.path()).is_ok(), "{config}");
         }
+        let without = check_runelite_vmargs(bundle_with(None).path());
+        assert!(matches!(without, Err(VerifyError::ConfigUnreadable(_))));
     }
 
     #[test]
@@ -527,6 +520,29 @@ mod tests {
     #[ignore]
     fn real_runelite_verifies() {
         verify_runelite(Path::new("/Applications/RuneLite.app")).unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs an app from RuneLite's .dmg in LODESTONE_TEST_RUNELITE_APP"]
+    fn an_original_may_not_have_a_changed_config() {
+        let original = std::env::var("LODESTONE_TEST_RUNELITE_APP").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("RuneLite.app");
+        let copied = std::process::Command::new("/bin/cp")
+            .arg("-Rcp")
+            .args([Path::new(&original), &app])
+            .status();
+        assert!(copied.unwrap().success());
+        verify_runelite(&app).unwrap();
+        verify_runelite_original(&app).unwrap();
+        let config = app.join(CONFIG_REL);
+        let text = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, text + " ").unwrap();
+        verify_runelite(&app).unwrap();
+        assert!(matches!(
+            verify_runelite_original(&app),
+            Err(VerifyError::BadSignature { .. })
+        ));
     }
 
     #[test]

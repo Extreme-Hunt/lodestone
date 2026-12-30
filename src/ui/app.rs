@@ -22,6 +22,7 @@ use super::updating::Updating;
 use super::{theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
+use crate::clients::launch::Front;
 use crate::clients::wrapper::{Wrapper, WrapperError};
 use crate::controller::{Command, Event, Finish};
 use crate::feeds::loader::{Got, Loader, Want};
@@ -163,7 +164,7 @@ pub(super) enum Play {
 /// A game to start with a character.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Start {
-    pub game: Game,
+    pub client: Client,
     pub sub: String,
     pub character_id: String,
 }
@@ -179,9 +180,10 @@ pub(super) enum StartState {
 
 pub(super) struct RunningGame {
     pub character_id: String,
-    id: u64,
+    pub id: u64,
     pub character: String,
     pub client: &'static str,
+    pub front: Option<Front>,
 }
 
 pub struct LodestoneApp {
@@ -502,12 +504,14 @@ impl LodestoneApp {
                 id,
                 character,
                 client,
+                front,
             } => {
                 self.running.push(RunningGame {
                     character_id,
                     id,
                     character,
                     client,
+                    front,
                 });
                 // The simple view is for starting the next one.
                 if self.prefs.minimise_on_launch && !self.prefs.simple_view {
@@ -825,13 +829,25 @@ impl LodestoneApp {
         })
     }
 
-    /// What to say about the games on screen: that of the tab, or all of them
-    /// in the simple view.
+    pub(super) fn show_game(&mut self, client: &str, front: &Front) {
+        if !front.show() {
+            self.say(format!("{client} has no window yet"));
+        }
+    }
+
+    /// What to say about the games on screen: that of the tab, or those that
+    /// the user wants in the simple view.
     pub(super) fn notices(&self) -> Vec<(Game, String)> {
         let now = SystemTime::now();
         self.notices
             .iter()
-            .filter(|(game, _)| self.prefs.simple_view || **game == self.prefs.game)
+            .filter(|(game, _)| {
+                if self.prefs.simple_view {
+                    !self.prefs.not_in_simple_view.contains(game)
+                } else {
+                    **game == self.prefs.game
+                }
+            })
             .filter(|(game, notice)| !self.is_restarted(**game, notice))
             .filter_map(|(game, notice)| Some((*game, notice.text(now)?.to_owned())))
             .filter(|(game, text)| self.prefs.closed_notices.get(game) != Some(text))
@@ -907,7 +923,7 @@ impl LodestoneApp {
             Play::SignInAgain(sub) => self.send(Task::Other, Command::ReSignIn { sub }),
             Play::NoCharacter => {}
             Play::Start { sub, character_id } => self.start(Start {
-                game,
+                client: self.prefs.client(game),
                 sub,
                 character_id,
             }),
@@ -931,7 +947,7 @@ impl LodestoneApp {
     pub(super) fn start_state(&self, start: &Start) -> StartState {
         match self.starts.iter().position(|s| s == start) {
             None => StartState::Ready,
-            Some(0) if self.task == Some(Task::Launch(start.game)) => {
+            Some(0) if self.task == Some(Task::Launch(start.client.game())) => {
                 StartState::Starting(self.progress)
             }
             Some(_) => StartState::Waiting,
@@ -955,8 +971,7 @@ impl LodestoneApp {
             return;
         };
         let (sub, character_id) = (start.sub.clone(), start.character_id.clone());
-        let game = start.game;
-        let client = self.prefs.client(game);
+        let client = start.client;
         // Only checked ones are saved, but the file can be changed by hand.
         let wrapper = match Wrapper::parse(self.launch_command(client)) {
             Ok(wrapper) => wrapper,
@@ -966,7 +981,7 @@ impl LodestoneApp {
                 return self.start_next();
             }
         };
-        self.task = Some(Task::Launch(game));
+        self.task = Some(Task::Launch(client.game()));
         let command = match client {
             Client::RuneLite => Command::LaunchRuneLite {
                 sub,

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::accesskit::{Action, ActionRequest, Role, Toggled};
-use eframe::egui::{Key, Modifiers, Vec2, ViewportCommand, ViewportEvent, ViewportId, vec2};
+use eframe::egui::{Key, Modifiers, Shape, Vec2, ViewportCommand, ViewportEvent, ViewportId, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use tempfile::TempDir;
@@ -18,6 +18,7 @@ use super::app::{Feed, LodestoneApp, Parts, Picture, Reopen, SIMPLE_SIZE, START_
 use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
+use crate::clients::launch::Front;
 use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Loader, Sources};
@@ -880,6 +881,7 @@ fn the_simple_view_shows_who_plays_and_who_must_sign_in() {
         id: 1,
         character: "Lone Pine".into(),
         client: "RuneLite",
+        front: None,
     }]);
     assert!(w.sees("Lone Pine, RuneLite running"));
     w.tell([Event::GameClosed(1)]);
@@ -940,6 +942,7 @@ fn running_games_are_listed_until_they_close() {
         id,
         character: character.into(),
         client: "RuneLite",
+        front: None,
     };
     w.tell([started(1, "Stonecutter"), started(2, "Lone Pine")]);
     assert!(w.sees("Stonecutter, RuneLite") && w.sees("Lone Pine, RuneLite"));
@@ -947,6 +950,39 @@ fn running_games_are_listed_until_they_close() {
     assert!(!w.sees("Stonecutter, RuneLite") && w.sees("Lone Pine, RuneLite"));
     w.tell([Event::GameClosed(2)]);
     assert!(!w.sees("Running now"));
+}
+
+#[test]
+fn a_click_on_a_running_game_brings_it_to_the_front() {
+    let asked = Arc::new(Mutex::new(vec![]));
+    let started = |id: u64, client: &'static str, has_window: bool| {
+        let asked = asked.clone();
+        Event::GameStarted {
+            character_id: "a-Stonecutter".into(),
+            id,
+            character: "Stonecutter".into(),
+            client,
+            front: Some(Front::new(move || {
+                asked.lock().unwrap().push(client);
+                has_window
+            })),
+        }
+    };
+    for mut w in [
+        Window::new().with_accounts(),
+        simple(FakeWeb::default()).with_accounts(),
+    ] {
+        w.tell([started(1, "RuneLite", true), started(2, "RuneScape", false)]);
+        w.click("Show RuneScape as Stonecutter");
+        assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["RuneScape"]);
+        assert!(w.sees("RuneScape has no window yet"));
+        w.click("Show RuneLite as Stonecutter");
+        assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["RuneLite"]);
+        // Clicking never starts another one.
+        assert!(w.commands.try_recv().is_err());
+        w.tell([Event::GameClosed(2)]);
+        assert!(!w.sees("Show RuneScape") && w.sees("Show RuneLite"));
+    }
 }
 
 #[test]
@@ -989,6 +1025,126 @@ fn a_maintenance_notice_is_on_its_own_tab_and_can_be_switched_off() {
     w.click("Show maintenance notices");
     assert!(!w.sees("Back at noon."));
     assert!(!w.preferences().show_notices);
+}
+
+#[test]
+fn the_simple_view_shows_the_notices_of_the_chosen_games() {
+    let web = FakeWeb::default();
+    *web.notice.lock().unwrap() = r#"{"psaEnabled":true,"psaMessage":"Back at noon."}"#.into();
+    let mut w = simple(web);
+    let notice = "Old School: Back at noon.";
+    assert!(w.sees(notice));
+    open_settings(&mut w, "Simple view");
+    w.scroll_and_click("RuneScape notices");
+    w.press(Key::Escape);
+    assert!(w.sees(notice));
+    open_settings(&mut w, "Simple view");
+    w.scroll_and_click("Old School notices");
+    w.press(Key::Escape);
+    assert!(!w.sees(notice));
+    let prefs = w.preferences();
+    assert!(!prefs.not_in_simple_view.is_empty());
+    // On its own tab it stays, also after a restart.
+    w.click("Full view");
+    assert!(w.sees(notice));
+    w.click("Simple view");
+    assert!(!w.sees(notice));
+    let w = Window::remembering(w.web.clone(), w.web.clone(), SIMPLE_SIZE, &prefs);
+    assert!(!w.sees(notice));
+
+    // Without any notices there is nothing to choose.
+    let mut w = Window::new();
+    open_settings(&mut w, "Simple view");
+    assert!(w.sees("Old School notices"));
+    w.press(Key::Escape);
+    open_settings(&mut w, "General");
+    w.click("Show maintenance notices");
+    w.press(Key::Escape);
+    open_settings(&mut w, "Simple view");
+    assert!(!w.sees("Old School notices") && w.sees("Switched off under General"));
+}
+
+/// The buttons of a character in the simple view, from left to right.
+fn buttons(w: &Window) -> Vec<String> {
+    let mut all: Vec<_> = w
+        .harness
+        .query_all_by_label_contains(" as Stonecutter")
+        .map(|n| (n.rect().left(), n.accesskit_node().label().unwrap()))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let name = |text: String| {
+        let text = text.strip_prefix("Play ").unwrap_or(&text);
+        text.trim_end_matches(" as Stonecutter").to_owned()
+    };
+    all.into_iter().map(|(_, text)| name(text)).collect()
+}
+
+const OFFICIAL: &str = "Old School official client";
+
+#[test]
+fn the_buttons_of_the_simple_view_can_be_chosen_and_moved() {
+    let mut w = simple(FakeWeb::default());
+    assert_eq!(buttons(&w), ["RuneLite", "RuneScape"]);
+    assert!(w.sees("Old School servers") && w.sees("RuneScape servers"));
+    let has_official = crate::platform::OLD_SCHOOL.is_some();
+    open_settings(&mut w, "Simple view");
+    assert_eq!(w.sees(OFFICIAL), has_official);
+    assert!(w.sees("Example: RuneLite, RuneScape"));
+
+    // Only one game: nothing about the other one either.
+    w.click("RuneLite");
+    assert!(w.sees("Example: RuneScape"));
+    w.press(Key::Escape);
+    assert_eq!(buttons(&w), ["RuneScape"]);
+    assert!(!w.sees("Old School servers") && w.sees("RuneScape servers"));
+
+    open_settings(&mut w, "Simple view");
+    w.click("RuneLite");
+    if has_official {
+        w.click(OFFICIAL);
+        w.press(Key::Escape);
+        assert_eq!(buttons(&w), ["RuneLite", "Old School", "RuneScape"]);
+        // Each starts its own client.
+        w.click("Play Old School as Stonecutter");
+        assert!(matches!(
+            w.commands.try_recv(),
+            Ok(Command::LaunchOldSchool { .. })
+        ));
+        w.click("Play RuneLite as Stonecutter");
+        w.tell([Event::Idle]);
+        assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
+        w.tell([Event::Idle]);
+        open_settings(&mut w, "Simple view");
+    }
+    let count = if has_official { 3 } else { 2 };
+    let last = format!("Move RuneScape, {count} of {count}");
+    let first = format!("Move RuneLite, 1 of {count}");
+    drag(&mut w, &last, &first, |_| {});
+    w.press(Key::Escape);
+    assert_eq!(buttons(&w)[..2], ["RuneScape", "RuneLite"]);
+
+    // It is the same after a restart, and the full view has its own choice.
+    let prefs = w.preferences();
+    let mut w = Window::remembering(w.web.clone(), w.web.clone(), SIMPLE_SIZE, &prefs);
+    w = w.with_accounts();
+    assert_eq!(buttons(&w)[..2], ["RuneScape", "RuneLite"]);
+    w.click("Full view");
+    w.click("Play");
+    assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
+}
+
+#[test]
+fn dragonwilds_can_be_left_out_of_the_simple_view() {
+    let mut w = simple(FakeWeb::default());
+    assert!(w.sees("Play Dragonwilds on Steam"));
+    open_settings(&mut w, "Simple view");
+    w.scroll_and_click("Show Dragonwilds");
+    w.press(Key::Escape);
+    assert!(!w.sees("Play Dragonwilds on Steam"));
+    assert!(!w.preferences().show_dragonwilds);
+    w.click("Full view");
+    w.click("Dragonwilds");
+    assert!(w.sees("Play on Steam"));
 }
 
 #[test]
@@ -1058,6 +1214,110 @@ fn open_settings(w: &mut Window, page: &str) {
     w.click("Settings");
     w.harness.get_all_by_label(page).last().unwrap().click();
     w.harness.run_steps(4);
+}
+
+/// The texts that end in dots because they didn't fit.
+fn cut_off(w: &Window) -> Vec<String> {
+    fn look(shape: &Shape, cut: &mut Vec<String>) {
+        match shape {
+            Shape::Vec(all) => all.iter().for_each(|shape| look(shape, cut)),
+            Shape::Text(text) if text.galley.elided => cut.push(text.galley.text().into()),
+            _ => {}
+        }
+    }
+    let mut cut = vec![];
+    for shape in &w.harness.output().shapes {
+        look(&shape.shape, &mut cut);
+    }
+    cut
+}
+
+#[test]
+fn nothing_in_the_settings_is_cut_off() {
+    for mut w in [
+        Window::new().with_accounts(),
+        simple(FakeWeb::default()).with_accounts(),
+    ] {
+        *w.startup.0.lock().unwrap() = true;
+        let before = cut_off(&w);
+        for page in [
+            "General",
+            "Simple view",
+            "Startup and closing",
+            "Background",
+            "Old School",
+            "RuneScape",
+            "Dragonwilds",
+            "About",
+        ] {
+            open_settings(&mut w, page);
+            let mut cut = cut_off(&w);
+            cut.retain(|text| !before.contains(text));
+            assert!(cut.is_empty(), "{page}: {cut:?}");
+            w.press(Key::Escape);
+        }
+    }
+}
+
+#[test]
+fn the_dots_can_be_hidden_and_the_order_stays() {
+    let web = FakeWeb::default();
+    let prefs = Preferences {
+        account_order: vec!["a".into(), "c".into(), "b".into()],
+        ..Default::default()
+    };
+    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs).with_accounts();
+    let menus = ["Accounts", "Character: Stonecutter, Main#1234"];
+    let check = |w: &mut Window, shown: bool| {
+        for menu in menus {
+            w.click(menu);
+            assert_eq!(!all_grips(w).is_empty(), shown, "{menu}");
+            w.press(Key::Escape);
+        }
+        w.click("Simple view");
+        assert_eq!(!all_grips(w).is_empty(), shown);
+        w.click("Full view");
+    };
+    check(&mut w, true);
+    for shown in [false, true] {
+        open_settings(&mut w, "General");
+        w.click("Show the dots for changing the order of accounts and characters");
+        w.press(Key::Escape);
+        assert_eq!(w.preferences().show_dots, shown);
+        check(&mut w, shown);
+        assert_eq!(w.preferences().account_order, ["a", "c", "b"]);
+    }
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn runelite_on_a_mac_is_the_official_one_or_an_own_choice() {
+    let settings =
+        |app: Option<&str>, found: Option<&str>, version: Option<&str>| Event::SettingsChanged {
+            runelite_app: app.map(Into::into),
+            runelite_found: found.map(Into::into),
+            runelite_version: version.map(Into::into),
+            rs3_version: None,
+            old_school_version: None,
+        };
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Old School");
+    assert!(w.sees("Not installed yet. The first start downloads it."));
+    assert!(w.sees("Choose RuneLite.app") && !w.sees("Use the official RuneLite"));
+    let original = "/x/runelite/original/RuneLite.app";
+    w.tell([settings(None, Some(original), Some("2.8.1"))]);
+    assert!(w.sees("Official version 2.8.1, with a Dock icon for each character"));
+    assert!(!w.sees(original) && !w.sees("Use the official RuneLite"));
+
+    let own = "/Applications/Mine.app";
+    w.tell([settings(Some(own), Some(own), Some("2.8.1"))]);
+    assert!(w.sees("Using /Applications/Mine.app. Clients can share one Dock icon"));
+    w.tell([settings(Some(own), None, None)]);
+    assert!(w.sees("The RuneLite.app you chose isn’t there."));
+    assert!(w.sees("Choose RuneLite.app"));
+    w.click("Use the official RuneLite");
+    let official = Command::SetRuneLiteApp { path: None };
+    assert_eq!(w.commands.try_recv(), Ok(official));
 }
 
 fn write(w: &mut Window, field: &str, text: &str) {
@@ -1217,6 +1477,7 @@ fn the_official_old_school_client_can_be_chosen() {
             id: 1,
             character: "Stonecutter".into(),
             client: "Old School",
+            front: None,
         },
         Event::Idle,
     ]);
@@ -1360,6 +1621,8 @@ fn about_tells_whether_there_is_a_newer_lodestone() {
             w.harness.input_mut().time = Some(time + 0.1);
             w.harness.step();
         }
+        // Or it stands still from here.
+        w.harness.input_mut().time = None;
         assert!(w.sees("Checking for a new version…"));
         assert!(!w.sees("Download opens its page") && !w.sees("newest version"));
         w.harness.run_steps(6);
@@ -1979,6 +2242,7 @@ fn pictures_of_every_state() {
         id: 1,
         character: "Copperling".into(),
         client: "RuneLite",
+        front: None,
     };
     let versions = Event::SettingsChanged {
         runelite_app: None,

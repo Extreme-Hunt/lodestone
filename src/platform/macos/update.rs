@@ -2,10 +2,11 @@
 //! macOS keeps a program that is open going without its files.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 
+use super::disk::{self, Disk};
 use crate::files;
 use crate::update::{Update, UpdateError, Way};
 
@@ -43,29 +44,11 @@ impl Way for Dmg {
     }
 
     fn install(&self, update: &Update) -> Result<(), UpdateError> {
-        let disk = Disk::open(&update.file)?;
-        replace_app(&disk.0.join("Lodestone.app"), &self.0)
-    }
-}
-
-/// The .dmg as a folder, until this is dropped.
-struct Disk(PathBuf);
-
-impl Disk {
-    fn open(dmg: &Path) -> Result<Self, UpdateError> {
-        let at = dmg.with_extension("disk");
-        std::fs::create_dir_all(&at)?;
-        let mut attach = Command::new("/usr/bin/hdiutil");
-        attach.args(["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint"]);
-        run(attach.arg(&at).arg(dmg), "the download couldn’t be opened")?;
-        Ok(Self(at))
-    }
-}
-
-impl Drop for Disk {
-    fn drop(&mut self) {
-        let mut detach = Command::new("/usr/bin/hdiutil");
-        let _ = run(detach.args(["detach", "-quiet", "-force"]).arg(&self.0), "");
+        let disk = Disk::open(&update.file).map_err(|e| {
+            crate::log::note("opening the update", &e);
+            UpdateError::Install("the download couldn’t be opened".into())
+        })?;
+        replace_app(&disk.path().join("Lodestone.app"), &self.0)
     }
 }
 
@@ -95,16 +78,7 @@ fn not_allowed(e: std::io::Error) -> UpdateError {
 }
 
 fn run(command: &mut Command, failure: &str) -> Result<(), UpdateError> {
-    let status = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(UpdateError::Install(failure.into()))
-    }
+    disk::run(command).map_err(|_| UpdateError::Install(failure.into()))
 }
 
 /// The last thing that Lodestone does. A new one, because macOS may still
@@ -121,12 +95,12 @@ pub fn finish(_: &[std::ffi::OsString]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::feeds::update::Version;
 
     /// An app that says `text`, signed like ours.
-    fn app(at: &Path, text: &str) {
+    pub fn app(at: &Path, text: &str) {
         let program = at.join("Contents/MacOS");
         std::fs::create_dir_all(&program).unwrap();
         let info = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -138,6 +112,17 @@ mod tests {
         std::fs::copy("/bin/echo", program.join("lodestone")).unwrap();
         let mut sign = Command::new("/usr/bin/codesign");
         run(sign.args(["--force", "--sign", "-"]).arg(at), "signing").unwrap();
+    }
+
+    /// A .dmg with what is in `source`.
+    pub fn dmg(source: &Path, file: &Path) {
+        // It sometimes says that the disk is busy.
+        let made = (0..3).any(|_| {
+            let mut make = Command::new("/usr/bin/hdiutil");
+            make.args(["create", "-quiet", "-ov", "-fs", "HFS+", "-srcfolder"]);
+            run(make.arg(source).arg(file), "making").is_ok()
+        });
+        assert!(made);
     }
 
     fn says(app: &Path) -> String {
@@ -152,13 +137,7 @@ mod tests {
         let installed = programs.join("Lodestone.app");
         app(&installed, "old");
         let file = dir.path().join("new.dmg");
-        // It sometimes says that the disk is busy.
-        let made = (0..3).any(|_| {
-            let mut make = Command::new("/usr/bin/hdiutil");
-            make.args(["create", "-quiet", "-ov", "-fs", "HFS+", "-srcfolder"]);
-            run(make.arg(&source).arg(&file), "making").is_ok()
-        });
-        assert!(made);
+        dmg(&source, &file);
         let update = Update {
             version: Version::this(),
             file,

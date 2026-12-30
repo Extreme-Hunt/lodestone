@@ -158,7 +158,7 @@ impl LodestoneApp {
                 .max_height(room)
                 .show(ui, |ui| {
                     let mut order = Order::new("menu");
-                    let grips = self.accounts.len() > 1;
+                    let grips = self.accounts_move();
                     for account in self.accounts.clone() {
                         let right = if account.needs_sign_in {
                             ("Sign-in needed", theme::WARN)

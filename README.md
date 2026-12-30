@@ -94,8 +94,7 @@ needs the ALSA library (`libasound2` or `alsa-lib`).
    install an update yourself, not when Lodestone does it.
 
 After an update, macOS also asks once per account whether Lodestone may use its saved login: choose "Always Allow".
-Install [RuneLite](https://runelite.net) yourself; Lodestone finds it in Applications. Jagex only makes the official
-Old School client for Intel Macs. On Apple Silicon it needs Rosetta: `softwareupdate --install-rosetta` in Terminal.
+Jagex only makes the official Old School client for Intel Macs. On Apple Silicon it needs Rosetta: `softwareupdate --install-rosetta` in Terminal.
 
 To build it yourself instead, see [Developing Lodestone](docs/developing.md#building).
 
@@ -109,9 +108,16 @@ away: it starts after the one before it.
 
 <img src="docs/simple-view.png" width="480" alt="The simple view: three accounts, each character with a button for RuneLite and one for RuneScape">
 
-To change the order of your accounts, drag them by their dots, in the **Accounts** menu or in the simple view.
+To change the order of your accounts, drag them by their dots, in the **Accounts** menu or in the simple view. You can
+hide the dots in Settings; the order stays.
 Characters move the same way within their account, in the character menu or in the simple view.
 The up and down keys work too, after a click on the dots.
+
+In **Settings**, **Simple view**, you choose which buttons it has and in which order, for example only RuneScape, or
+RuneLite next to the official Old School client.
+
+On macOS and Windows, a click on a running game brings its window to the front: under **Running now**, or below the
+character in the simple view.
 
 In **Settings**, **Startup and closing**, you can let Lodestone open by itself when you sign in to your computer. On
 Windows it can also stay in the system tray when you close it: its icon is then always next to the clock. Click it to
@@ -163,12 +169,21 @@ news. The games connect to their own servers.
 |---|---|---|---|
 | Windows | RuneLite's official jar (GitHub) and a Java 17 (Adoptium), checked against their published checksums, about 48 MB | Jagex's own download, must be signed by Jagex Limited, about 6 MB | The same, about 20 MB. It comes with a library that must be signed by Discord Inc. |
 | Linux | The same | Jagex's AppImage, must be signed with Jagex's key, about 8 MB | Jagex doesn't make it for Linux |
-| macOS | Your own RuneLite.app; choose it in Settings if it isn't found | Jagex's own download, must be signed by Jagex, about 15 MB | The same, about 20 MB |
+| macOS | RuneLite's official `.dmg` (GitHub), checked against its published checksum and signature, about 43 MB | Jagex's own download, must be signed by Jagex, about 15 MB | The same, about 20 MB |
 
 Every file is checked again before each launch. RuneLite is updated at most once
-a day, Jagex's own clients at every launch. A RuneLite you installed yourself on Windows or
-Linux is left alone, but its settings in your home folder are shared with your
-first account.
+a day, Jagex's own clients at every launch. A RuneLite you installed yourself is
+left alone, but its settings in your home folder are shared with your first account.
+
+On a Mac, RuneLite and the official Old School client run from a copy for each character, in `characters` in
+Lodestone's settings folder. The Dock shows one icon for all windows of the same app, and this way each game keeps its
+own. The copies share their space on the disk with the original, and go away with the character.
+
+RuneScape's launcher downloads the game itself, about 35 MB, and does so for each character. The data of the game,
+several GB, stays in `Jagex` in your home folder, for all characters. You can close Lodestone while you play. But
+when you also quit "Lodestone" in the background from the Dock, macOS ends RuneScape's launcher, and then RuneScape
+closes itself. With two RuneScapes open, macOS may say that the second one quit unexpectedly when you
+close it. That is a mistake in the game: it happens with Jagex's own launcher too, and you lose nothing by it.
 
 ## Where things are
 

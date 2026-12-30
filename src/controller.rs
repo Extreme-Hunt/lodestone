@@ -22,7 +22,7 @@ use crate::auth::api::{AuthApi, Character};
 use crate::auth::idtoken::JwksSource;
 use crate::auth::login::LoginAttempt;
 use crate::clients::download::DownloadError;
-use crate::clients::launch::{LaunchError, LaunchIdentity, Running};
+use crate::clients::launch::{Front, LaunchError, LaunchIdentity, Running};
 use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
 use crate::clients::runelite::RuneLiteError;
@@ -100,6 +100,8 @@ pub enum Event {
         id: u64,
         character: String,
         client: &'static str,
+        /// Where the system lets one program show another.
+        front: Option<Front>,
     },
     /// The program behind `GameStarted` ended.
     GameClosed(u64),
@@ -258,11 +260,8 @@ impl From<StoreError> for Shown {
 fn launch_message(e: &LaunchError) -> String {
     match e {
         LaunchError::Verify(inner) => format!("Refusing to launch: {inner}"),
-        LaunchError::RuneLiteNotFound => {
-            "RuneLite wasn't found — install it in Applications or choose it in Settings".into()
-        }
         LaunchError::InvalidRuneLiteOverride => {
-            "The RuneLite you chose in Settings isn't valid — choose it again or use Find automatically"
+            "The RuneLite you chose in Settings isn't valid — choose it again or click Use official"
                 .into()
         }
         LaunchError::RuneLite(e) => runelite_message(e),
@@ -384,6 +383,7 @@ impl Worker {
             id,
             character: character.name().to_owned(),
             client,
+            front: game.front.clone(),
         });
         let events = self.events.clone();
         std::thread::spawn(move || {
@@ -550,17 +550,30 @@ impl Worker {
         self.save(&settings)?;
         self.publish(&settings);
         self.emit(Event::Info(format!("Removed {nick}")));
+        self.keep_copies(&settings);
         Ok(())
+    }
+
+    fn keep_copies(&self, settings: &Settings) {
+        let characters = settings.accounts.iter().flat_map(|a| &a.characters);
+        let ids: Vec<_> = characters.map(|c| c.account_id.clone()).collect();
+        self.deps.launcher.keep_copies_of(&ids);
     }
 
     /// Shows how it goes while RuneLite is made ready. `busy` is what to say
     /// again after a note.
     fn tell(&self, step: Step, busy: &str) {
         match step {
-            Step::Downloading { bytes } => self.emit(Event::Busy(format!(
-                "Downloading RuneLite and Java (~{} MB)…",
-                bytes.div_ceil(1_000_000)
-            ))),
+            Step::Downloading { bytes } => {
+                // RuneLite for macOS comes with its own Java.
+                let what = if platform::CHOOSES_RUNELITE {
+                    "RuneLite"
+                } else {
+                    "RuneLite and Java"
+                };
+                let size = bytes.div_ceil(1_000_000);
+                self.emit(Event::Busy(format!("Downloading {what} (~{size} MB)…")));
+            }
             Step::Progress(p) => self.emit(Event::Progress(p)),
             Step::Note(text) => {
                 self.emit(Event::Info(text));
@@ -705,6 +718,7 @@ impl Worker {
             .into_inner()
             .map_or(String::new(), |n| format!(". {n}"));
         self.emit(Event::Info(format!("Launched {name}{note}")));
+        self.keep_copies(&settings);
         Ok(())
     }
 
@@ -923,6 +937,7 @@ mod tests {
         cannot_start: bool,
         /// Dropping one ends that game.
         running: Arc<Mutex<Vec<Sender<()>>>>,
+        kept: Arc<Mutex<Vec<String>>>,
         steps: Vec<Step>,
         refuse: bool,
         panic: bool,
@@ -998,6 +1013,9 @@ mod tests {
             let program = wrapper.program().map(str::to_owned);
             self.extras.lock().unwrap().push((program, None));
             self.record("old school", id)
+        }
+        fn keep_copies_of(&self, character_ids: &[String]) {
+            *self.kept.lock().unwrap() = character_ids.to_vec();
         }
         /// Pretends an explicit choice is valid and nothing is auto-detected.
         fn find_runelite(&self, app: Option<&Path>) -> Option<PathBuf> {
@@ -1458,6 +1476,7 @@ mod tests {
             character_id: "a1".into(),
             character: "Zezima".into(),
             client: "RuneLite",
+            front: None,
         };
         assert!(h.run(launch_rl()).contains(&started(0)));
         assert!(h.run(launch_rl()).contains(&started(1)));
@@ -1610,8 +1629,8 @@ mod tests {
             "Unlock it first"
         );
         assert!(
-            launch_message(&LaunchError::RuneLiteNotFound)
-                .contains("install it in Applications or choose it in Settings")
+            launch_message(&LaunchError::InvalidRuneLiteOverride)
+                .contains("choose it again or click Use official")
         );
         let io = |kind: ErrorKind| install_message("RS3", &Rs3Error::Io(kind.into()));
         assert!(io(ErrorKind::StorageFull).contains("disk is full"));
@@ -1646,7 +1665,12 @@ mod tests {
             Step::Note("Couldn't update".into()),
         ];
         let events = s.start().run(launch_rl());
-        assert!(busy(&events).contains(&"Downloading RuneLite and Java (~48 MB)…"));
+        let what = if platform::CHOOSES_RUNELITE {
+            "Downloading RuneLite (~48 MB)…"
+        } else {
+            "Downloading RuneLite and Java (~48 MB)…"
+        };
+        assert!(busy(&events).contains(&what));
         assert!(events.contains(&Event::Progress(0.5)));
         let last = &events[events.len() - 2];
         assert_eq!(
@@ -1881,6 +1905,30 @@ mod tests {
         });
         assert_eq!(errors(&events).len(), 1);
         assert!(launcher.launched.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn copies_are_kept_for_the_characters_that_are_there() {
+        let mut s = Setup::new().with_account("session-1");
+        let character = |id: &str| Character {
+            account_id: id.into(),
+            display_name: id.into(),
+        };
+        s.accounts.push(AccountEntry {
+            sub: "u2".into(),
+            nickname: "Second".into(),
+            runelite_home: "/nonexistent/other".into(),
+            characters: vec![character("b1"), character("b2")],
+            // Its characters come back after a new sign-in.
+            needs_sign_in: true,
+        });
+        let kept = s.launcher.kept.clone();
+        let h = s.start();
+        h.run(launch_rl());
+        // The start found one more.
+        assert_eq!(*kept.lock().unwrap(), ["a1", "a2", "b1", "b2"]);
+        h.run(Command::Remove { sub: "u1".into() });
+        assert_eq!(*kept.lock().unwrap(), ["b1", "b2"]);
     }
 
     #[test]

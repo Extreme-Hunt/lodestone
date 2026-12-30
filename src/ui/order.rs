@@ -157,19 +157,24 @@ fn move_to<T>(all: &mut Vec<T>, is_it: impl Fn(&T) -> bool, to: usize) -> bool {
     from != to
 }
 
-/// Whether there is anything to move in an account.
-pub(super) fn has_order(account: &AccountEntry) -> bool {
-    !account.needs_sign_in && account.characters.len() > 1
-}
-
 impl LodestoneApp {
+    /// Whether the accounts have a grip.
+    pub(super) fn accounts_move(&self) -> bool {
+        self.prefs.show_dots && self.accounts.len() > 1
+    }
+
+    /// Whether the characters of this account have a grip.
+    pub(super) fn characters_move(&self, account: &AccountEntry) -> bool {
+        self.prefs.show_dots && !account.needs_sign_in && account.characters.len() > 1
+    }
+
     /// The grip of one account.
     pub(super) fn grip(&mut self, ui: &mut Ui, order: &Order, rect: Rect, account: &AccountEntry) {
         let Some(at) = self.accounts.iter().position(|a| a.sub == account.sub) else {
             return;
         };
         let count = self.accounts.len();
-        if count < 2 {
+        if !self.accounts_move() {
             return;
         }
         let this = (account.sub.as_str(), account.nickname.as_str());
@@ -206,6 +211,30 @@ impl LodestoneApp {
     pub(super) fn finish_characters(&mut self, ui: &mut Ui, order: &Order, sub: &str) {
         if let Some((character_id, to)) = order.finish(ui) {
             self.move_character(sub, character_id, to);
+        }
+    }
+
+    /// The grip of a client in the settings of the simple view.
+    pub(super) fn client_grip(&mut self, ui: &mut Ui, order: &Order, rect: Rect, at: usize) {
+        let all = self.prefs.clients_in_order();
+        let name = all[at].name();
+        if let Some(to) = order.grip(ui, rect, (name, name), (at, all.len())) {
+            self.move_client(name, to);
+        }
+    }
+
+    /// Call after the last client.
+    pub(super) fn finish_clients(&mut self, ui: &mut Ui, order: &Order) {
+        if let Some((name, to)) = order.finish(ui) {
+            self.move_client(name, to);
+        }
+    }
+
+    fn move_client(&mut self, name: &str, to: usize) {
+        let mut all = self.prefs.clients_in_order();
+        if move_to(&mut all, |c| c.name() == name, to) {
+            self.prefs.button_order = all;
+            self.save_preferences();
         }
     }
 

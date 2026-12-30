@@ -1,7 +1,7 @@
 //! What the window remembers. Only the window reads and writes this file;
 //! `settings.json` belongs to the worker.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -68,12 +68,22 @@ pub struct Preferences {
     pub account_order: Vec<String>,
     /// The characters of an account from top to bottom, once the user has moved one.
     pub character_order: BTreeMap<String, Vec<String>>,
+    /// For moving accounts and characters. Without them the order stays.
+    pub show_dots: bool,
     /// Only a list of characters with buttons.
     pub simple_view: bool,
     pub minimise_on_launch: bool,
     /// Closing the window leaves Lodestone in the system tray.
     pub close_to_tray: bool,
     pub show_notices: bool,
+    /// The clients with a button in the simple view. `None` before the first
+    /// choice: then those of the full view.
+    pub buttons: Option<BTreeSet<Client>>,
+    /// The clients from left to right, once the user has moved one.
+    pub button_order: Vec<Client>,
+    pub show_dragonwilds: bool,
+    /// The games whose notices are only on their own tab.
+    pub not_in_simple_view: BTreeSet<Game>,
     /// The notice that the user closed. It stays closed until it changes.
     pub closed_notices: BTreeMap<Game, String>,
     pub check_for_updates: bool,
@@ -98,10 +108,15 @@ impl Default for Preferences {
             chosen: BTreeMap::new(),
             account_order: vec![],
             character_order: BTreeMap::new(),
+            show_dots: true,
             simple_view: false,
             minimise_on_launch: false,
             close_to_tray: false,
             show_notices: true,
+            buttons: None,
+            button_order: vec![],
+            show_dragonwilds: true,
+            not_in_simple_view: BTreeSet::new(),
             closed_notices: BTreeMap::new(),
             check_for_updates: true,
             closed_update: None,
@@ -125,6 +140,36 @@ impl Preferences {
             Game::OldSchool => Client::RuneLite,
             _ => Client::RuneScape,
         }
+    }
+
+    /// All clients of this system, from left to right in the simple view.
+    pub fn clients_in_order(&self) -> Vec<Client> {
+        let place = |client: &Client| {
+            let at = self.button_order.iter().position(|c| c == client);
+            at.unwrap_or(usize::MAX)
+        };
+        let mut all: Vec<_> = Client::ALL.into_iter().filter(|c| c.exists()).collect();
+        // New ones come last.
+        all.sort_by_key(place);
+        all
+    }
+
+    /// Those with a button in the simple view.
+    pub fn simple_clients(&self) -> Vec<Client> {
+        let mut all = self.clients_in_order();
+        all.retain(|client| match &self.buttons {
+            Some(chosen) => chosen.contains(client),
+            None => *client == self.client(client.game()),
+        });
+        all
+    }
+
+    pub fn toggle_button(&mut self, client: Client) {
+        let mut chosen = BTreeSet::from_iter(self.simple_clients());
+        if !chosen.remove(&client) {
+            chosen.insert(client);
+        }
+        self.buttons = Some(chosen);
     }
 
     /// Nothing here is worth an error at start: a file that can't be read
@@ -279,6 +324,10 @@ mod tests {
             background: Background::Own,
             own_picture: Some("a.png".into()),
             show_notices: false,
+            not_in_simple_view: [Game::RuneScape].into(),
+            buttons: Some([Client::OldSchool].into()),
+            button_order: vec![Client::RuneScape, Client::RuneLite],
+            show_dragonwilds: false,
             close_to_tray: true,
             runelite_jar: Some("/a/b.jar".into()),
             official_old_school: true,

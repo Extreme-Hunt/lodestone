@@ -5,6 +5,7 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 #[cfg(test)]
 use std::sync::mpsc::Sender;
 use std::sync::mpsc::{Receiver, channel};
@@ -48,8 +49,6 @@ impl fmt::Debug for LaunchIdentity {
 
 #[derive(Debug, thiserror::Error)]
 pub enum LaunchError {
-    #[error("RuneLite was not found")]
-    RuneLiteNotFound,
     #[error("The chosen RuneLite.app is not valid")]
     InvalidRuneLiteOverride,
     #[error(transparent)]
@@ -64,6 +63,12 @@ pub enum LaunchError {
     NeedsRosetta,
     #[error("verification failed: {0}")]
     Verify(#[from] VerifyError),
+    #[error(
+        "{0} was changed while it runs, so it can’t be checked — close that client first and try again"
+    )]
+    CopyInUse(&'static str),
+    #[error("couldn’t make this character’s copy of the game — check your free disk space ({0})")]
+    Copy(std::io::Error),
     #[error("could not start the game: {0}")]
     Spawn(String),
 }
@@ -116,20 +121,55 @@ const FAMILY_CHECK: Duration = Duration::from_secs(1);
 /// Long enough for a launcher that first downloads the game.
 const LAUNCHER_AT_MOST: Duration = Duration::from_secs(5 * 60);
 
+/// Brings the window of a started game to the front.
+#[derive(Clone)]
+pub struct Front(Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl Front {
+    pub fn new(show: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(show))
+    }
+
+    /// Whether there was a window.
+    pub fn show(&self) -> bool {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for Front {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Front")
+    }
+}
+
+/// The game it belongs to already has a number.
+impl PartialEq for Front {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// A started game.
-pub struct Running(Receiver<()>);
+pub struct Running {
+    end: Receiver<()>,
+    pub front: Option<Front>,
+}
 
 impl Running {
     /// Waits until the program that was started, and all that it started, ended.
     pub fn wait(self) {
         // Nothing is ever sent: the other end is dropped with the process.
-        let _ = self.0.recv();
+        let _ = self.end.recv();
     }
 
     #[cfg(test)]
     pub fn fake() -> (Sender<()>, Self) {
         let (end, running) = channel();
-        (end, Self(running))
+        let running = Self {
+            end: running,
+            front: None,
+        };
+        (end, running)
     }
 }
 
@@ -144,7 +184,11 @@ pub fn spawn_detached(mut cmd: Command) -> Result<Running, LaunchError> {
         .spawn()
         .map_err(|e| LaunchError::Spawn(e.kind().to_string()))?;
     let (end, running) = channel();
-    let family = platform::Family::of(&child);
+    let family = Arc::new(platform::Family::of(&child));
+    let front = platform::CAN_SHOW.then(|| {
+        let family = family.clone();
+        Front::new(move || platform::show(&family))
+    });
     let started = Instant::now();
     std::thread::spawn(move || {
         // Reap it when it exits so it does not linger as a zombie.
@@ -158,7 +202,10 @@ pub fn spawn_detached(mut cmd: Command) -> Result<Running, LaunchError> {
         }
         drop(end);
     });
-    Ok(Running(running))
+    Ok(Running {
+        end: running,
+        front,
+    })
 }
 
 #[cfg(test)]

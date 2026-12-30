@@ -11,10 +11,12 @@ use eframe::egui::{
 };
 
 use super::app::{Check, Dialog, Draft, LodestoneApp, Pick, Picture, Task};
+use super::order::Order;
 use super::play_panel::choice_field;
 use super::{theme, widgets};
 use crate::clients::{Client, wrapper};
 use crate::controller::Command;
+use crate::feeds::Game;
 use crate::feeds::loader::Want;
 use crate::platform;
 use crate::preferences::{Background, NEWS_COUNTS};
@@ -25,6 +27,7 @@ const CHECK_SECONDS: f64 = 1.0;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Page {
     General,
+    SimpleView,
     StartAndClose,
     Background,
     OldSchool,
@@ -33,8 +36,9 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, &str); 7] = [
+const PAGES: [(Page, &str); 8] = [
     (Page::General, "General"),
+    (Page::SimpleView, "Simple view"),
     (Page::StartAndClose, "Startup and closing"),
     (Page::Background, "Background"),
     (Page::OldSchool, "Old School"),
@@ -162,6 +166,7 @@ impl LodestoneApp {
                 ui.add_space(8.0);
                 match page {
                     Page::General => self.general(ui),
+                    Page::SimpleView => self.simple_view_page(ui),
                     Page::StartAndClose => self.start_and_close(ui),
                     Page::Background => self.backgrounds(ui),
                     Page::OldSchool => self.old_school(ui),
@@ -230,6 +235,62 @@ impl LodestoneApp {
         }
     }
 
+    fn simple_view_page(&mut self, ui: &mut Ui) {
+        const GRIP: f32 = 44.0;
+        let before = self.prefs.clone();
+        let small = |text: &str| RichText::new(text).size(14.0).color(theme::WEAK_TEXT);
+        ui.label("Buttons for every character");
+        ui.label(small(
+            "Tick the ones you use, and drag them by their dots into the order you want.",
+        ));
+        let shown = before.simple_clients();
+        let mut order = Order::new("buttons");
+        for (at, client) in before.clients_in_order().into_iter().enumerate() {
+            let text = match client {
+                Client::OldSchool => "Old School official client",
+                _ => client.name(),
+            };
+            let row = ui.scope(|ui| {
+                ui.set_max_width(ui.available_width() - GRIP);
+                widgets::checkbox(ui, shown.contains(&client), text)
+            });
+            if row.inner.clicked() {
+                self.prefs.toggle_button(client);
+            }
+            let line = row.inner.rect;
+            let line = line.with_max_x(line.right() + GRIP);
+            order.add(client.name(), line);
+            self.client_grip(ui, &order, line.with_min_x(line.right() - GRIP), at);
+        }
+        self.finish_clients(ui, &order);
+        ui.add_space(4.0);
+        example(ui, &self.prefs.simple_clients());
+        ui.add_space(8.0);
+        if widgets::checkbox(ui, before.show_dragonwilds, "Show Dragonwilds").clicked() {
+            self.prefs.show_dragonwilds ^= true;
+        }
+        ui.add_space(8.0);
+        ui.label("Maintenance notices");
+        if before.show_notices {
+            for game in Game::ALL {
+                let is_shown = !before.not_in_simple_view.contains(&game);
+                let text = format!("{} notices", game.name());
+                if widgets::checkbox(ui, is_shown, &text).clicked() {
+                    if is_shown {
+                        self.prefs.not_in_simple_view.insert(game);
+                    } else {
+                        self.prefs.not_in_simple_view.remove(&game);
+                    }
+                }
+            }
+        } else {
+            ui.label(small("Switched off under General"));
+        }
+        if self.prefs != before {
+            self.save_preferences();
+        }
+    }
+
     fn general(&mut self, ui: &mut Ui) {
         let before = self.prefs.clone();
         let notices = "Show maintenance notices";
@@ -243,6 +304,10 @@ impl LodestoneApp {
             self.prefs.check_for_updates ^= true;
             // Whoever switches it on wants to see it.
             self.prefs.closed_update = None;
+        }
+        let dots = "Show the dots for changing the order of accounts and characters";
+        if widgets::checkbox(ui, before.show_dots, dots).clicked() {
+            self.prefs.show_dots ^= true;
         }
         ui.add_space(8.0);
         let detail = "Scroll the news to see them all";
@@ -538,14 +603,24 @@ impl LodestoneApp {
 
     /// macOS: which RuneLite.app is used.
     fn runelite_choice(&mut self, ui: &mut Ui) {
-        let detail = match (&self.runelite_found, &self.runelite_app) {
-            (Some(p), Some(_)) => format!("Using {}", p.display()),
-            (Some(p), None) => format!("Found automatically: {}", p.display()),
-            (None, _) => "Not found. Install RuneLite in Applications or choose it here.".into(),
+        let detail = match (&self.runelite_app, &self.runelite_found) {
+            (Some(_), Some(p)) => {
+                format!("Using {}. Clients can share one Dock icon", p.display())
+            }
+            (Some(_), None) => {
+                "The RuneLite.app you chose isn’t there. Choose it again or use the official one."
+                    .into()
+            }
+            (None, _) => match &self.runelite_version {
+                Some(v) => {
+                    format!("Official version {v}, with a Dock icon for each character")
+                }
+                None => "Not installed yet. The first start downloads it.".into(),
+            },
         };
         let can_choose = self.can_act() && !self.is_picking();
         let is_own_choice = self.runelite_app.is_some();
-        entry(ui, "RuneLite.app", &detail, |ui| {
+        entry(ui, "RuneLite", &detail, |ui| {
             ui.add_enabled_ui(can_choose, |ui| {
                 if widgets::button(ui, "Choose", "Choose RuneLite.app").clicked() {
                     self.pick = Some(Pick::RuneLiteApp);
@@ -554,8 +629,7 @@ impl LodestoneApp {
         });
         if is_own_choice {
             ui.add_enabled_ui(can_choose, |ui| {
-                let text = "Find automatically";
-                if widgets::button(ui, text, "Find RuneLite.app automatically").clicked() {
+                if widgets::button(ui, "Use official", "Use the official RuneLite").clicked() {
                     self.send(Task::Other, Command::SetRuneLiteApp { path: None });
                 }
             });
@@ -729,6 +803,33 @@ fn section(ui: &mut Ui, name: &str, is_open: bool) -> bool {
             .rect_stroke(ring, 3.0, stroke, StrokeKind::Middle);
     }
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// How a character looks in the simple view with these buttons.
+fn example(ui: &mut Ui, clients: &[Client]) {
+    let size = vec2(ui.available_width(), 54.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let names: Vec<_> = clients.iter().map(|client| client.name()).collect();
+    let spoken = format!("Example: {}", names.join(", "));
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        0.0,
+        theme::PLATE,
+        Stroke::new(2.0, theme::FRAME),
+        StrokeKind::Inside,
+    );
+    let mut inside = rect.shrink2(vec2(12.0, 10.0));
+    for name in names.iter().rev() {
+        let button = inside.with_min_x(inside.right() - 94.0);
+        painter.rect_filled(button, 3.0, theme::GOLD);
+        let font = theme::semibold(15.0);
+        widgets::line_in(ui, button, Align::Center, name, font, theme::DARK_TEXT);
+        inside.max.x = button.left() - 8.0;
+    }
+    let font = theme::regular(16.0);
+    widgets::line_in(ui, inside, Align::Min, "Character", font, theme::TEXT);
 }
 
 fn segment(ui: &mut Ui, count: usize, is_chosen: bool) -> bool {

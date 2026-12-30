@@ -123,6 +123,18 @@ pub fn open_store() -> Box<dyn SecretStore> {
     Box::new(store::PasswordStore)
 }
 
+/// Only macOS has a helper for a game.
+pub fn run_helper(_: &[std::ffi::OsString]) -> bool {
+    false
+}
+
+/// Wayland lets no program bring another one to the front.
+pub const CAN_SHOW: bool = false;
+
+pub fn show(_: &Family) -> bool {
+    false
+}
+
 pub fn system_launcher() -> Box<dyn Launcher> {
     Box::new(ManagedLauncher::new(
         data_dir().join("runelite"),

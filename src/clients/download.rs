@@ -182,6 +182,22 @@ pub mod tests {
         }
     }
 
+    /// For what keeps its web in a box.
+    impl Web for std::sync::Arc<FakeWeb> {
+        fn get(
+            &self,
+            url: &Url,
+            limit: u64,
+            received: &dyn Fn(u64),
+        ) -> Result<Reply, DownloadError> {
+            (**self).get(url, limit, received)
+        }
+
+        fn head(&self, url: &Url) -> Result<Reply, DownloadError> {
+            (**self).head(url)
+        }
+    }
+
     impl Web for FakeWeb {
         fn get(
             &self,

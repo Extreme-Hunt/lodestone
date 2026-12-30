@@ -17,6 +17,9 @@ use rs3::Rs3Error;
 use rs3::install::InstallOutcome;
 use wrapper::Wrapper;
 
+use crate::feeds::Game;
+use crate::platform;
+
 /// What the user sees while a client is made ready.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -48,6 +51,18 @@ impl Client {
             Client::OldSchool => "Old School",
             Client::RuneScape => "RuneScape",
         }
+    }
+
+    pub fn game(self) -> Game {
+        match self {
+            Client::RuneLite | Client::OldSchool => Game::OldSchool,
+            Client::RuneScape => Game::RuneScape,
+        }
+    }
+
+    /// Jagex has no Old School client for Linux.
+    pub fn exists(self) -> bool {
+        self != Client::OldSchool || platform::OLD_SCHOOL.is_some()
     }
 }
 
@@ -103,6 +118,8 @@ pub trait Launcher: Send {
     ) -> Result<Running, LaunchError>;
     /// Where `runelite` would launch from, for display in Settings.
     fn find_runelite(&self, app_override: Option<&Path>) -> Option<PathBuf>;
+    /// Removes what was made for characters that aren't there any more.
+    fn keep_copies_of(&self, _character_ids: &[String]) {}
     /// The version of Lodestone's own copy, if there is one.
     fn runelite_version(&self) -> Option<String> {
         None

@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 
 use super::app::{LodestoneApp, Play, Task, utc_clock};
-use super::order::{Order, has_order};
+use super::order::Order;
 use super::status::Light;
 use super::{theme, widgets};
 use crate::clients::Client;
@@ -240,7 +240,7 @@ impl LodestoneApp {
                 let now = self
                     .current()
                     .and_then(|(a, c)| Some((a.sub.clone(), c?.account_id.clone())));
-                let grips = self.accounts.iter().any(has_order);
+                let grips = self.accounts.iter().any(|a| self.characters_move(a));
                 for account in self.accounts.clone() {
                     group(ui, &account.nickname, account.needs_sign_in);
                     if account.needs_sign_in {
@@ -274,7 +274,7 @@ impl LodestoneApp {
                         let row = choice.inner;
                         let line = row.rect.with_max_x(row.rect.right() + GRIP);
                         order.add(&character.account_id, line);
-                        if has_order(&account) {
+                        if self.characters_move(&account) {
                             let grip = line.with_min_x(row.rect.right());
                             self.character_grip(ui, &order, grip, &account, at);
                         }
@@ -311,7 +311,7 @@ impl LodestoneApp {
     }
 
     /// At the bottom when there is room, else after the rest.
-    fn running_now(&self, ui: &mut Ui, bottom: f32) {
+    fn running_now(&mut self, ui: &mut Ui, bottom: f32) {
         if self.running.is_empty() {
             return;
         }
@@ -322,11 +322,30 @@ impl LodestoneApp {
             .color(theme::GOLD);
         ui.label(title);
         ui.add_space(4.0);
+        let mut clicked = None;
         for game in &self.running {
             let size = vec2(ui.available_width(), 30.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-            let spoken = format!("{}, {}", game.character, game.client);
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            if let Some(front) = &game.front {
+                let name = show_name(game.client, &game.character);
+                let row = widgets::area(ui, rect, ("running", game.id), &name);
+                if row.hovered() {
+                    ui.painter().rect_filled(rect, 0.0, theme::FIXED_STROKE);
+                }
+                widgets::focus_ring(ui, &row);
+                if row.clicked() {
+                    clicked = Some((game.client, front.clone()));
+                }
+                row.on_hover_text("Bring it to the front");
+            } else {
+                let spoken = format!("{}, {}", game.character, game.client);
+                let row = ui.interact(
+                    rect,
+                    ui.scope_id().with(("running", game.id)),
+                    Sense::hover(),
+                );
+                row.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
+            }
             let line = Stroke::new(1.0, theme::HAIRLINE);
             ui.painter().hline(rect.x_range(), rect.top(), line);
             let (left, right) = rect.split_left_right_at_fraction(0.65);
@@ -334,7 +353,15 @@ impl LodestoneApp {
             widgets::line_in(ui, left, Align::Min, &game.character, big, theme::TEXT);
             widgets::line_in(ui, right, Align::Max, game.client, small, theme::WEAK_TEXT);
         }
+        if let Some((client, front)) = clicked {
+            self.show_game(client, &front);
+        }
     }
+}
+
+/// What a screen reader says for bringing a game to the front.
+pub(super) fn show_name(client: &str, character: &str) -> String {
+    format!("Show {client} as {character}")
 }
 
 /// Without `shown` it only takes its space.

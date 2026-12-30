@@ -1,15 +1,23 @@
 //! macOS: login keychain, code signatures, and the user's own RuneLite.app.
 
 mod consts;
+mod copies;
+mod disk;
+mod front;
 mod keychain;
 mod launch;
 pub mod login;
+mod rs3_game;
+mod runelite;
 pub mod update;
 mod verify;
 
 use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
+pub use front::show;
+pub use rs3_game::run_helper;
+
 pub use super::unix::{Family, HAS_TRAY, create_file, create_private_dir, detach, summon, tray};
 use crate::auth::consts::STORE_SERVICE;
 use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
@@ -19,7 +27,7 @@ use crate::store::SecretStore;
 
 pub const STORE_MESSAGE: &str = "Lodestone couldn't read its saved logins — allow access when macOS asks, or re-add the account";
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again";
-/// The user installs RuneLite.app and may choose which one to use.
+/// The user may choose a RuneLite.app instead of the official one.
 pub const CHOOSES_RUNELITE: bool = true;
 pub const RS3_ENTRY: &str = "RuneScape.app";
 pub const RS3_DOWNLOAD_SIZE: &str = "~15 MB";
@@ -137,7 +145,7 @@ pub fn open_address(address: &str) -> std::io::Result<()> {
     open_with("/usr/bin/open", address)
 }
 
-/// RS3 is installed next to settings.json.
+/// The game clients are next to settings.json.
 pub fn data_dir() -> PathBuf {
     settings_dir()
 }
@@ -146,8 +154,10 @@ pub fn open_store() -> Box<dyn SecretStore> {
     Box::new(keychain::KeychainStore::new(STORE_SERVICE))
 }
 
+pub const CAN_SHOW: bool = true;
+
 pub fn system_launcher() -> Box<dyn Launcher> {
-    Box::new(launch::SystemLauncher)
+    Box::new(launch::SystemLauncher::new(data_dir()))
 }
 
 pub fn rs3_installer() -> Box<dyn Rs3Installer> {
@@ -196,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "downloads ~35 MB from Jagex's CDN"]
+    #[ignore = "downloads ~35 MB from Jagex's CDN and ~130 MB from RuneLite"]
     fn live_installs_verify() {
         use crate::clients::rs3::install::tests::live;
         live(rs3_installer().as_ref(), &[RS3_ENTRY]);
@@ -204,5 +214,25 @@ mod tests {
             old_school_installer().unwrap().as_ref(),
             &[OLD_SCHOOL_ENTRY],
         );
+        let dir = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            for is_arm in [true, false] {
+                let dir = dir.path().join(is_arm.to_string());
+                scope.spawn(move || {
+                    let getting = runelite::Getting {
+                        web: &crate::clients::download::HttpWeb::new(),
+                        dir: &dir,
+                        check: verify::verify_runelite_original,
+                        is_arm,
+                    };
+                    let original = getting.ensure(0, &|_| {}).unwrap();
+                    let copy = copies::ready(&launch::RUNELITE, &original, &dir.join("1"));
+                    let copy = copy.unwrap();
+                    verify::verify_runelite_original(&copy).unwrap();
+                    // What the very first start checks too.
+                    verify::check_runelite_vmargs(&copy).unwrap();
+                });
+            }
+        });
     }
 }

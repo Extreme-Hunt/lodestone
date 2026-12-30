@@ -1,6 +1,7 @@
 //! Windows: DPAPI-encrypted logins, Authenticode signatures, and Lodestone's
 //! own copy of RuneLite.
 
+mod front;
 mod launch;
 pub mod login;
 mod startup;
@@ -9,6 +10,7 @@ mod tray;
 pub mod update;
 mod verify;
 
+pub use front::show;
 pub use tray::summon;
 
 use std::fs::{File, OpenOptions};
@@ -38,6 +40,7 @@ use crate::tray::Tray;
 pub const STORE_MESSAGE: &str =
     "Windows couldn't read or save this login — restart Lodestone and try again";
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again. If it keeps failing, install Microsoft's WebView2 Runtime";
+pub const CAN_SHOW: bool = true;
 pub const CHOOSES_RUNELITE: bool = false;
 pub const RS3_ENTRY: &str = "RuneScape.exe";
 pub const RS3_DOWNLOAD_SIZE: &str = "~6 MB";
@@ -242,6 +245,11 @@ pub fn java_can_read(text: &str) -> bool {
 
 pub fn open_store() -> Box<dyn SecretStore> {
     Box::new(store::DpapiStore::new(base_dir().join("accounts")))
+}
+
+/// Only macOS has a helper for a game.
+pub fn run_helper(_: &[std::ffi::OsString]) -> bool {
+    false
 }
 
 pub fn system_launcher() -> Box<dyn Launcher> {

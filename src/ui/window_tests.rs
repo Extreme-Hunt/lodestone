@@ -1034,11 +1034,11 @@ fn the_simple_view_shows_the_notices_of_the_chosen_games() {
     let mut w = simple(web);
     let notice = "Old School: Back at noon.";
     assert!(w.sees(notice));
-    open_settings(&mut w, "General");
+    open_settings(&mut w, "Simple view");
     w.scroll_and_click("RuneScape notices");
     w.press(Key::Escape);
     assert!(w.sees(notice));
-    open_settings(&mut w, "General");
+    open_settings(&mut w, "Simple view");
     w.scroll_and_click("Old School notices");
     w.press(Key::Escape);
     assert!(!w.sees(notice));
@@ -1054,10 +1054,97 @@ fn the_simple_view_shows_the_notices_of_the_chosen_games() {
 
     // Without any notices there is nothing to choose.
     let mut w = Window::new();
-    open_settings(&mut w, "General");
+    open_settings(&mut w, "Simple view");
     assert!(w.sees("Old School notices"));
+    w.press(Key::Escape);
+    open_settings(&mut w, "General");
     w.click("Show maintenance notices");
-    assert!(!w.sees("Old School notices"));
+    w.press(Key::Escape);
+    open_settings(&mut w, "Simple view");
+    assert!(!w.sees("Old School notices") && w.sees("Switched off under General"));
+}
+
+/// The buttons of a character in the simple view, from left to right.
+fn buttons(w: &Window) -> Vec<String> {
+    let mut all: Vec<_> = w
+        .harness
+        .query_all_by_label_contains(" as Stonecutter")
+        .map(|n| (n.rect().left(), n.accesskit_node().label().unwrap()))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let name = |text: String| {
+        let text = text.strip_prefix("Play ").unwrap_or(&text);
+        text.trim_end_matches(" as Stonecutter").to_owned()
+    };
+    all.into_iter().map(|(_, text)| name(text)).collect()
+}
+
+const OFFICIAL: &str = "Old School official client";
+
+#[test]
+fn the_buttons_of_the_simple_view_can_be_chosen_and_moved() {
+    let mut w = simple(FakeWeb::default());
+    assert_eq!(buttons(&w), ["RuneLite", "RuneScape"]);
+    assert!(w.sees("Old School servers") && w.sees("RuneScape servers"));
+    let has_official = crate::platform::OLD_SCHOOL.is_some();
+    open_settings(&mut w, "Simple view");
+    assert_eq!(w.sees(OFFICIAL), has_official);
+    assert!(w.sees("Example: RuneLite, RuneScape"));
+
+    // Only one game: nothing about the other one either.
+    w.click("RuneLite");
+    assert!(w.sees("Example: RuneScape"));
+    w.press(Key::Escape);
+    assert_eq!(buttons(&w), ["RuneScape"]);
+    assert!(!w.sees("Old School servers") && w.sees("RuneScape servers"));
+
+    open_settings(&mut w, "Simple view");
+    w.click("RuneLite");
+    if has_official {
+        w.click(OFFICIAL);
+        w.press(Key::Escape);
+        assert_eq!(buttons(&w), ["RuneLite", "Old School", "RuneScape"]);
+        // Each starts its own client.
+        w.click("Play Old School as Stonecutter");
+        assert!(matches!(
+            w.commands.try_recv(),
+            Ok(Command::LaunchOldSchool { .. })
+        ));
+        w.click("Play RuneLite as Stonecutter");
+        w.tell([Event::Idle]);
+        assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
+        w.tell([Event::Idle]);
+        open_settings(&mut w, "Simple view");
+    }
+    let count = if has_official { 3 } else { 2 };
+    let last = format!("Move RuneScape, {count} of {count}");
+    let first = format!("Move RuneLite, 1 of {count}");
+    drag(&mut w, &last, &first, |_| {});
+    w.press(Key::Escape);
+    assert_eq!(buttons(&w)[..2], ["RuneScape", "RuneLite"]);
+
+    // It is the same after a restart, and the full view has its own choice.
+    let prefs = w.preferences();
+    let mut w = Window::remembering(w.web.clone(), w.web.clone(), SIMPLE_SIZE, &prefs);
+    w = w.with_accounts();
+    assert_eq!(buttons(&w)[..2], ["RuneScape", "RuneLite"]);
+    w.click("Full view");
+    w.click("Play");
+    assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
+}
+
+#[test]
+fn dragonwilds_can_be_left_out_of_the_simple_view() {
+    let mut w = simple(FakeWeb::default());
+    assert!(w.sees("Play Dragonwilds on Steam"));
+    open_settings(&mut w, "Simple view");
+    w.scroll_and_click("Show Dragonwilds");
+    w.press(Key::Escape);
+    assert!(!w.sees("Play Dragonwilds on Steam"));
+    assert!(!w.preferences().show_dragonwilds);
+    w.click("Full view");
+    w.click("Dragonwilds");
+    assert!(w.sees("Play on Steam"));
 }
 
 #[test]
@@ -1155,6 +1242,7 @@ fn nothing_in_the_settings_is_cut_off() {
         let before = cut_off(&w);
         for page in [
             "General",
+            "Simple view",
             "Startup and closing",
             "Background",
             "Old School",

@@ -164,7 +164,7 @@ pub(super) enum Play {
 /// A game to start with a character.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Start {
-    pub game: Game,
+    pub client: Client,
     pub sub: String,
     pub character_id: String,
 }
@@ -923,7 +923,7 @@ impl LodestoneApp {
             Play::SignInAgain(sub) => self.send(Task::Other, Command::ReSignIn { sub }),
             Play::NoCharacter => {}
             Play::Start { sub, character_id } => self.start(Start {
-                game,
+                client: self.prefs.client(game),
                 sub,
                 character_id,
             }),
@@ -947,7 +947,7 @@ impl LodestoneApp {
     pub(super) fn start_state(&self, start: &Start) -> StartState {
         match self.starts.iter().position(|s| s == start) {
             None => StartState::Ready,
-            Some(0) if self.task == Some(Task::Launch(start.game)) => {
+            Some(0) if self.task == Some(Task::Launch(start.client.game())) => {
                 StartState::Starting(self.progress)
             }
             Some(_) => StartState::Waiting,
@@ -971,8 +971,7 @@ impl LodestoneApp {
             return;
         };
         let (sub, character_id) = (start.sub.clone(), start.character_id.clone());
-        let game = start.game;
-        let client = self.prefs.client(game);
+        let client = start.client;
         // Only checked ones are saved, but the file can be changed by hand.
         let wrapper = match Wrapper::parse(self.launch_command(client)) {
             Ok(wrapper) => wrapper,
@@ -982,7 +981,7 @@ impl LodestoneApp {
                 return self.start_next();
             }
         };
-        self.task = Some(Task::Launch(game));
+        self.task = Some(Task::Launch(client.game()));
         let command = match client {
             Client::RuneLite => Command::LaunchRuneLite {
                 sub,

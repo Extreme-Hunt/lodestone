@@ -35,12 +35,18 @@ impl LodestoneApp {
                 let column = all.shrink2(vec2(side, 0.0));
                 ui.scope_builder(UiBuilder::new().max_rect(column), |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    plate(ui, |ui| {
-                        let size = vec2(ui.available_width(), 30.0);
-                        let (line, _) = ui.allocate_exact_size(size, Sense::hover());
-                        self.status(ui, Game::OldSchool, line, Align::Min, true);
-                        self.status(ui, Game::RuneScape, line, Align::Max, true);
-                    });
+                    let clients = self.prefs.simple_clients();
+                    let mut games = vec![Game::OldSchool, Game::RuneScape];
+                    games.retain(|game| clients.iter().any(|client| client.game() == *game));
+                    if !games.is_empty() {
+                        plate(ui, |ui| {
+                            let size = vec2(ui.available_width(), 30.0);
+                            let (line, _) = ui.allocate_exact_size(size, Sense::hover());
+                            for (game, align) in games.into_iter().zip([Align::Min, Align::Max]) {
+                                self.status(ui, game, line, align, true);
+                            }
+                        });
+                    }
                     if self.accounts.is_empty() {
                         self.no_accounts(ui);
                     }
@@ -50,7 +56,9 @@ impl LodestoneApp {
                         order.add(&account.sub, rect);
                     }
                     self.finish_order(ui, &order);
-                    plate(ui, |ui| self.dragonwilds_row(ui));
+                    if self.prefs.show_dragonwilds {
+                        plate(ui, |ui| self.dragonwilds_row(ui));
+                    }
                 });
             });
     }
@@ -106,14 +114,13 @@ impl LodestoneApp {
             let (line, below) = row_with_detail(ui, name, detail.as_deref(), |ui| {
                 // From the right.
                 self.room_for_dots(ui);
-                for game in [Game::RuneScape, Game::OldSchool] {
-                    let client = self.prefs.client(game).name();
+                for client in self.prefs.simple_clients().into_iter().rev() {
                     let start = Start {
-                        game,
+                        client,
                         sub: account.sub.clone(),
                         character_id: character.account_id.clone(),
                     };
-                    self.start_button(ui, start, client, name);
+                    self.start_button(ui, start, client.name(), name);
                 }
             });
             let mut left = below.left();

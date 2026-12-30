@@ -10,5 +10,5 @@
 4. **Asked for in between**, 30 December 2026
    - [x] Click a running game to bring it to the front: [plan](plans/2026-12-30-4-running-games-to-the-front.md)
    - [x] Hide the dots for moving; the order stays
-   - [x] Choose whose maintenance notices the simple view shows
+   - [x] A settings page for the simple view: which buttons in which order, Dragonwilds, and whose maintenance notices
    - [x] No cut-off text in the settings

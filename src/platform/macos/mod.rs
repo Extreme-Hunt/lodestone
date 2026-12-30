@@ -1,14 +1,12 @@
 //! macOS: login keychain, code signatures, and the user's own RuneLite.app.
 
 mod consts;
-#[allow(dead_code)] // until the launcher uses it
 mod copies;
 mod disk;
 mod front;
 mod keychain;
 mod launch;
 pub mod login;
-#[allow(dead_code)] // until the launcher uses it
 mod runelite;
 pub mod update;
 mod verify;
@@ -145,7 +143,7 @@ pub fn open_address(address: &str) -> std::io::Result<()> {
     open_with("/usr/bin/open", address)
 }
 
-/// RS3 is installed next to settings.json.
+/// The game clients are next to settings.json.
 pub fn data_dir() -> PathBuf {
     settings_dir()
 }
@@ -157,7 +155,7 @@ pub fn open_store() -> Box<dyn SecretStore> {
 pub const CAN_SHOW: bool = true;
 
 pub fn system_launcher() -> Box<dyn Launcher> {
-    Box::new(launch::SystemLauncher)
+    Box::new(launch::SystemLauncher::new(data_dir()))
 }
 
 pub fn rs3_installer() -> Box<dyn Rs3Installer> {
@@ -206,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "downloads ~35 MB from Jagex's CDN"]
+    #[ignore = "downloads ~35 MB from Jagex's CDN and ~130 MB from RuneLite"]
     fn live_installs_verify() {
         use crate::clients::rs3::install::tests::live;
         live(rs3_installer().as_ref(), &[RS3_ENTRY]);
@@ -214,5 +212,22 @@ mod tests {
             old_school_installer().unwrap().as_ref(),
             &[OLD_SCHOOL_ENTRY],
         );
+        let dir = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            for is_arm in [true, false] {
+                let dir = dir.path().join(is_arm.to_string());
+                scope.spawn(move || {
+                    let getting = runelite::Getting {
+                        web: &crate::clients::download::HttpWeb::new(),
+                        dir: &dir,
+                        check: verify::verify_runelite_original,
+                        is_arm,
+                    };
+                    let original = getting.ensure(0, &|_| {}).unwrap();
+                    let copy = copies::ready(&launch::RUNELITE, &original, &dir.join("1"));
+                    verify::verify_runelite_original(&copy.unwrap()).unwrap();
+                });
+            }
+        });
     }
 }

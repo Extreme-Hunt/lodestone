@@ -118,6 +118,8 @@ pub trait Launcher: Send {
     ) -> Result<Running, LaunchError>;
     /// Where `runelite` would launch from, for display in Settings.
     fn find_runelite(&self, app_override: Option<&Path>) -> Option<PathBuf>;
+    /// Removes what was made for characters that aren't there any more.
+    fn keep_copies_of(&self, _character_ids: &[String]) {}
     /// The version of Lodestone's own copy, if there is one.
     fn runelite_version(&self) -> Option<String> {
         None

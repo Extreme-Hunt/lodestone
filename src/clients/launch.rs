@@ -49,8 +49,6 @@ impl fmt::Debug for LaunchIdentity {
 
 #[derive(Debug, thiserror::Error)]
 pub enum LaunchError {
-    #[error("RuneLite was not found")]
-    RuneLiteNotFound,
     #[error("The chosen RuneLite.app is not valid")]
     InvalidRuneLiteOverride,
     #[error(transparent)]

@@ -214,6 +214,30 @@ impl LodestoneApp {
         }
     }
 
+    /// The grip of a client in the settings of the simple view.
+    pub(super) fn client_grip(&mut self, ui: &mut Ui, order: &Order, rect: Rect, at: usize) {
+        let all = self.prefs.clients_in_order();
+        let name = all[at].name();
+        if let Some(to) = order.grip(ui, rect, (name, name), (at, all.len())) {
+            self.move_client(name, to);
+        }
+    }
+
+    /// Call after the last client.
+    pub(super) fn finish_clients(&mut self, ui: &mut Ui, order: &Order) {
+        if let Some((name, to)) = order.finish(ui) {
+            self.move_client(name, to);
+        }
+    }
+
+    fn move_client(&mut self, name: &str, to: usize) {
+        let mut all = self.prefs.clients_in_order();
+        if move_to(&mut all, |c| c.name() == name, to) {
+            self.prefs.button_order = all;
+            self.save_preferences();
+        }
+    }
+
     fn move_account(&mut self, sub: &str, to: usize) {
         self.keep_choices();
         if move_to(&mut self.accounts, |a| a.sub == sub, to) {

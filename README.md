@@ -114,6 +114,9 @@ hide the dots in Settings; the order stays.
 Characters move the same way within their account, in the character menu or in the simple view.
 The up and down keys work too, after a click on the dots.
 
+In **Settings**, **Simple view**, you choose which buttons it has and in which order, for example only RuneScape, or
+RuneLite next to the official Old School client.
+
 On macOS and Windows, a click on a running game brings its window to the front: under **Running now**, or below the
 character in the simple view.
 

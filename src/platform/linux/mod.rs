@@ -14,7 +14,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
-pub use super::unix::{Family, HAS_TRAY, create_file, create_private_dir, detach, summon, tray};
+pub use super::unix::{
+    Family, HAS_TRAY, create_file, create_private_dir, detach, is_locked, summon, tray,
+};
 use crate::clients::launch::LaunchError;
 use crate::clients::managed::ManagedLauncher;
 use crate::clients::{Launcher, Program, Rs3Installer};

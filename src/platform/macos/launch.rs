@@ -4,20 +4,22 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::consts::{OLD_SCHOOL_EXE, RS3_EXE, RUNELITE_BUNDLE_ID, RUNELITE_EXE};
 use super::copies::{self, App};
 use super::rs3_game;
 use super::runelite::{self, Getting};
 use super::verify::{
-    check_runelite_vmargs, verify_old_school, verify_rs3, verify_runelite, verify_runelite_original,
+    check_runelite_vmargs, verify_java, verify_old_school, verify_rs3, verify_runelite,
+    verify_runelite_original,
 };
 use crate::clients::download::{HttpWeb, Web};
+use crate::clients::hdos::{Hdos, HdosError};
 use crate::clients::launch::{
     LaunchError, LaunchIdentity, Running, base_command, clean_command, spawn_detached,
 };
-use crate::clients::runelite::{RuneLiteError, options};
+use crate::clients::managed::now;
+use crate::clients::runelite::{RuneLiteError, install, options, release};
 use crate::clients::wrapper::Wrapper;
 use crate::clients::{Launcher, RuneLite, Step};
 use crate::verify::VerifyError;
@@ -41,10 +43,20 @@ const OLD_SCHOOL: App = App {
     is_outdated: |copy, original| copies::other_program(copy, original, OLD_SCHOOL_EXE),
 };
 
+/// HDOS has no app of its own: the Dock goes by the place of its Java.
+pub const HDOS_JAVA: App = App {
+    name: "hdos-java",
+    check: verify_java,
+    is_outdated: |copy, original| {
+        copies::other_program(copy, original, "Contents/_CodeSignature/CodeResources")
+    },
+};
+
 /// The real launcher.
 pub struct SystemLauncher {
     /// Lodestone's own folder.
     dir: PathBuf,
+    hdos: Hdos,
     web: Box<dyn Web>,
     /// Of a RuneLite.app that was never started.
     check: fn(&Path) -> Result<(), VerifyError>,
@@ -56,6 +68,7 @@ pub struct SystemLauncher {
 impl SystemLauncher {
     pub fn new(dir: PathBuf) -> Self {
         Self {
+            hdos: Hdos::new(dir.join("hdos")),
             dir,
             web: Box::new(HttpWeb::new()),
             check: verify_runelite_original,
@@ -98,10 +111,7 @@ impl SystemLauncher {
             check: self.check,
             is_arm: runelite::is_arm(),
         };
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        match getting.ensure(now, tell) {
+        match getting.ensure(now(), tell) {
             Ok(original) => copies::ready(&self.app, &original, folder),
             // Not when what was downloaded is wrong.
             Err(
@@ -151,6 +161,27 @@ impl Launcher for SystemLauncher {
         let mut cmd = at_home(clean_command(app.join(RUNELITE_EXE)), home);
         cmd.arg("--configure");
         steps.spawn(cmd).map(drop)
+    }
+
+    fn hdos(
+        &self,
+        home: &Path,
+        id: &LaunchIdentity,
+        wrapper: &Wrapper,
+        tell: &dyn Fn(Step),
+    ) -> Result<Running, LaunchError> {
+        let web = self.web.as_ref();
+        let jar = self.hdos.launcher(web, tell)?;
+        let dir = self.dir.join("hdos");
+        let java = install::ensure_java(web, &dir, &java_url(runelite::is_arm()), now(), tell)
+            .map_err(HdosError::from)?;
+        // The program is some folders below its bundle.
+        let inside = Path::new(install::JAVA_PROGRAM).components().count();
+        let original = java.ancestors().nth(inside).unwrap_or(&java);
+        let folder = self.character(&id.character_id);
+        let copy = copies::ready(&HDOS_JAVA, original, &folder)?;
+        let java = copy.join(install::JAVA_PROGRAM);
+        self.hdos.start(&java, &jar, home, id, wrapper, tell)
     }
 
     fn rs3(
@@ -220,6 +251,11 @@ fn old_school_command(app: &Path, id: &LaunchIdentity) -> Command {
     let mut cmd = base_command(app.join(OLD_SCHOOL_EXE), id);
     cmd.env_remove(HOME_OVERRIDE);
     cmd
+}
+
+/// Adoptium's name for a Mac with this processor.
+pub fn java_url(is_arm: bool) -> String {
+    release::java_release_url("mac", if is_arm { "aarch64" } else { "x64" })
 }
 
 /// Asks Launch Services where RuneLite is installed.
@@ -466,6 +502,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let web = Arc::new(FakeWeb::default());
             let launcher = SystemLauncher {
+                hdos: Hdos::new(dir.path().join("Lodestone/hdos")),
                 dir: dir.path().join("Lodestone"),
                 web: Box::new(web.clone()),
                 check: signature,

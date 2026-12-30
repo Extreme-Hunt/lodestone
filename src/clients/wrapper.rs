@@ -91,12 +91,13 @@ impl Wrapper {
     }
 }
 
-/// What Lodestone sets for a game: who logs in, RuneLite's folder, and where
+/// What Lodestone sets for a game: who logs in, Java's options, and where
 /// RuneScape unpacks itself on Linux.
 fn is_reserved(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
     let ours = [
         "JAVA_TOOL_OPTIONS",
+        "_JAVA_OPTIONS",
         "TMPDIR",
         "APPIMAGE_EXTRACT_AND_RUN",
         "HOME",

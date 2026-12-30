@@ -1116,7 +1116,7 @@ fn the_buttons_of_the_simple_view_can_be_chosen_and_moved() {
         w.tell([Event::Idle]);
         open_settings(&mut w, "Simple view");
     }
-    let count = if has_official { 3 } else { 2 };
+    let count = if has_official { 4 } else { 3 };
     let last = format!("Move RuneScape, {count} of {count}");
     let first = format!("Move RuneLite, 1 of {count}");
     drag(&mut w, &last, &first, |_| {});
@@ -1441,12 +1441,34 @@ fn a_damaged_launch_command_starts_nothing() {
 }
 
 #[test]
+fn hdos_can_be_chosen() {
+    let mut w = Window::new().with_accounts();
+    w.click("Game client: RuneLite");
+    w.click("HDOS");
+    assert_eq!(w.preferences().old_school_client, Client::Hdos);
+    open_settings(&mut w, "Old School");
+    assert!(w.sees("Game client: HDOS"));
+    write(&mut w, "HDOS launch command", "run %command%");
+    w.press(Key::Escape);
+    w.click("Play");
+    let command = Command::LaunchHdos {
+        sub: "a".into(),
+        character_id: "a-Stonecutter".into(),
+        wrapper: Wrapper::parse("run %command%").unwrap(),
+    };
+    assert_eq!(w.commands.try_recv(), Ok(command));
+    w.tell([Event::Idle]);
+    w.click("Simple view");
+    assert!(w.sees("Play HDOS as Stonecutter"));
+}
+
+#[test]
 #[cfg(not(target_os = "linux"))]
 fn the_official_old_school_client_can_be_chosen() {
     let mut w = Window::new().with_accounts();
     w.click("Game client: RuneLite");
     w.click("Official client");
-    assert!(w.preferences().official_old_school);
+    assert_eq!(w.preferences().old_school_client, Client::OldSchool);
     assert!(!w.sees("Your own RuneLite"), "the menu closed");
     w.click("Game client: Official client");
     w.press(Key::Escape);
@@ -1489,7 +1511,7 @@ fn the_official_old_school_client_can_be_chosen() {
         .get_by_role_and_label(Role::MenuItemRadio, "RuneLite");
     choice.click();
     w.harness.run_steps(4);
-    assert!(!w.preferences().official_old_school);
+    assert_eq!(w.preferences().old_school_client, Client::RuneLite);
     w.press(Key::Escape);
     assert!(w.sees("Play RuneLite as Stonecutter"));
     // What was started keeps its name.
@@ -2336,7 +2358,7 @@ fn pictures_of_every_state() {
     w.click("Simple view");
     w.harness.set_size(SIMPLE_SIZE);
     shoot(&mut w, "simple");
-    w.harness.state_mut().prefs.official_old_school = true;
+    w.harness.state_mut().prefs.old_school_client = Client::OldSchool;
     shoot(&mut w, "simple-official");
     open_settings(&mut w, "Old School");
     if crate::platform::OLD_SCHOOL.is_some() {
@@ -2345,7 +2367,7 @@ fn pictures_of_every_state() {
         w.press(Key::Escape);
     }
     w.press(Key::Escape);
-    w.harness.state_mut().prefs.official_old_school = false;
+    w.harness.state_mut().prefs.old_school_client = Client::RuneLite;
     let grip = w
         .harness
         .get_by_label("Move Main#1234, 1 of 3")

@@ -1,6 +1,6 @@
 # 1. A Dock icon for every game client (macOS)
 
-Date: 30 December 2026. Status: waiting for approval. First of three: then
+Date: 30 December 2026. Status: approved. First of three: then
 [shared RuneLite settings](2026-12-30-2-runelite-settings-design.md) and [HDOS](2026-12-30-3-hdos-design.md).
 
 ## Why

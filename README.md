@@ -14,7 +14,7 @@ a window that Lodestone opens, and Jagex sees it as a sign-in by its own launche
 - Starts **RuneLite**, the **official Old School client** (Windows and Mac) and **RuneScape 3**, and opens
   **Dragonwilds** in Steam. It downloads them from their makers, keeps them up to date and checks them before every
   start.
-- Gives each account its own RuneLite settings.
+- Gives all your accounts the same RuneLite plugins and settings.
 - Shows whether the servers work, how many people are playing, the news, and maintenance notices.
 - Has a simple view, with only your characters and their buttons.
 

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::verify::VerifyError;
 
-pub const REQUIRED_VMARG: &str = "-XX:+DisableAttachMechanism";
+pub const NO_ATTACH: &str = "-XX:+DisableAttachMechanism";
 
 fn is_size(s: &str) -> bool {
     let digits = s.strip_suffix(['k', 'K', 'm', 'M', 'g', 'G']).unwrap_or(s);
@@ -31,7 +31,7 @@ fn is_module_grant(s: &str) -> bool {
 
 /// Allow-list: only these exact argument shapes may reach the JVM.
 pub fn vmarg_allowed(arg: &str) -> bool {
-    if arg == REQUIRED_VMARG
+    if arg == NO_ATTACH
         || arg == "-Drunelite.launcher.nojvm=true"
         || arg == "-Drunelite.launcher.nojvm=false"
     {

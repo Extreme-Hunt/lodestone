@@ -227,7 +227,10 @@ mod tests {
                     };
                     let original = getting.ensure(0, &|_| {}).unwrap();
                     let copy = copies::ready(&launch::RUNELITE, &original, &dir.join("1"));
-                    verify::verify_runelite_original(&copy.unwrap()).unwrap();
+                    let copy = copy.unwrap();
+                    verify::verify_runelite_original(&copy).unwrap();
+                    // What the very first start checks too.
+                    verify::check_runelite_vmargs(&copy).unwrap();
                 });
             }
         });

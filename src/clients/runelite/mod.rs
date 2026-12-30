@@ -29,7 +29,7 @@ pub enum RuneLiteError {
     UnsafePath(String),
     #[error("the Java download can't be unpacked: {0}")]
     Archive(String),
-    #[error("the RuneLite home folder {0} — choose another one under Accounts")]
+    #[error("the RuneLite home folder {0} — choose another one in Settings, under Old School")]
     Home(&'static str),
     #[error(
         "the RuneLite home folder {0} can't be used — check that its drive is connected and that you may write to it"

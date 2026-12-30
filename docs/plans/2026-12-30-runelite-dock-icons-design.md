@@ -62,7 +62,10 @@ In `~/Library/Application Support/Lodestone/runelite/`:
 - `<id>` is a hash of the character id, so that equal names don't clash and nothing from Jagex becomes a path.
 - `<name>` is the display name with everything but letters, digits, spaces, `-` and `_` left out. When nothing is left
   it is "character". The app is never called just `RuneLite.app`, because then it would update itself.
-- A character with a new name gets a new copy, and the old one goes when it isn't in use.
+- A character with a new name gets a new copy from `original` at its next start, when Lodestone asks Jagex for the
+  names anyway. The old copy is never renamed: it has run, so macOS could call it "damaged" at its new place.
+- Copies that belong to no current character and name go once nothing runs from them. That also covers a character
+  id that changes, and removed accounts.
 - Copies are clones where the disk supports that, so they share their space until something changes.
 
 ### Getting RuneLite
@@ -148,6 +151,7 @@ Automatic, with a made-up web and small signed test apps:
 - a changed `config.json` passes for a copy and not for the original; any other change is repaired or refused
 - a Java option that isn't allowed is refused, not repaired
 - a copy or version in use stays; an unused old version goes
+- a new character name gives a new copy; the old one goes, but not while it is in use
 - an own app is started directly; the look-up never returns a copy
 - offline: the installed version, then an installed RuneLite.app, then the message
 

@@ -167,7 +167,7 @@ impl Getting<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::cell::RefCell;
     use std::sync::OnceLock;
 
@@ -180,7 +180,7 @@ mod tests {
     use crate::platform::macos::update::tests::{app, dmg};
 
     const NOW: i64 = 1_000_000;
-    const DMG_URL: &str =
+    pub const DMG_URL: &str =
         "https://github.com/runelite/launcher/releases/download/2.8.1/RuneLite-aarch64.dmg";
 
     /// A .dmg with a RuneLite.app that says `text`.
@@ -192,7 +192,19 @@ mod tests {
         std::fs::read(file).unwrap()
     }
 
-    fn first() -> &'static [u8] {
+    /// The same file for both processors.
+    pub fn publish(web: &FakeWeb, version: &str, image: &[u8]) {
+        let mut answer = runelite_json(&"0".repeat(64), 1, version);
+        for name in ["RuneLite-aarch64.dmg", "RuneLite-x64.dmg"] {
+            let asset = json!({"name": name, "size": image.len(),
+                "digest": format!("sha256:{}", sha256_hex(image)), "browser_download_url": DMG_URL});
+            answer["assets"].as_array_mut().unwrap().push(asset);
+        }
+        web.set(RUNELITE_RELEASE_URL, answer.to_string());
+        web.set(DMG_URL, image);
+    }
+
+    pub fn first() -> &'static [u8] {
         static IMAGE: OnceLock<Vec<u8>> = OnceLock::new();
         IMAGE.get_or_init(|| image("first"))
     }
@@ -217,12 +229,7 @@ mod tests {
         }
 
         fn publish(&self, version: &str, image: &[u8]) {
-            let mut answer = runelite_json(&"0".repeat(64), 1, version);
-            let asset = json!({"name": "RuneLite-aarch64.dmg", "size": image.len(),
-                "digest": format!("sha256:{}", sha256_hex(image)), "browser_download_url": DMG_URL});
-            answer["assets"].as_array_mut().unwrap().push(asset);
-            self.web.set(RUNELITE_RELEASE_URL, answer.to_string());
-            self.web.set(DMG_URL, image);
+            publish(&self.web, version, image);
         }
 
         fn home(&self) -> PathBuf {

@@ -1,17 +1,23 @@
-//! Launching RuneLite.app and RuneScape.app: every check runs before the
-//! game is started.
+//! Launching the game clients: every check runs before the game is started.
+//! RuneLite and the official Old School client run from a copy for each
+//! character, so that each keeps its own icon in the Dock.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::consts::{OLD_SCHOOL_EXE, RS3_EXE, RUNELITE_BUNDLE_ID, RUNELITE_EXE};
-use super::verify::{check_runelite_vmargs, verify_old_school, verify_rs3, verify_runelite};
+use super::copies::{self, App};
+use super::runelite::{self, Getting};
+use super::verify::{
+    check_runelite_vmargs, verify_old_school, verify_rs3, verify_runelite, verify_runelite_original,
+};
 use crate::auth::consts::RS3_CONFIG_URI;
+use crate::clients::download::{HttpWeb, Web};
 use crate::clients::launch::{
     LaunchError, LaunchIdentity, Running, base_command, clean_command, spawn_detached,
 };
-use crate::clients::runelite::options;
+use crate::clients::runelite::{RuneLiteError, options};
 use crate::clients::wrapper::Wrapper;
 use crate::clients::{Launcher, RuneLite, Step};
 use crate::verify::VerifyError;
@@ -23,26 +29,115 @@ pub const HOME_OVERRIDE: &str = "CFFIXED_USER_HOME";
 /// Present once Rosetta is installed.
 const ROSETTA: &str = "/Library/Apple/usr/libexec/oah/libRosettaRuntime";
 
+pub const RUNELITE: App = App {
+    name: runelite::APP,
+    check: verify_runelite,
+    is_outdated: copies::older_version,
+};
+
+const OLD_SCHOOL: App = App {
+    name: "osclient.app",
+    check: verify_old_school,
+    is_outdated: |copy, original| copies::other_program(copy, original, OLD_SCHOOL_EXE),
+};
+
 /// The real launcher.
-pub struct SystemLauncher;
+pub struct SystemLauncher {
+    /// Lodestone's own folder.
+    dir: PathBuf,
+    web: Box<dyn Web>,
+    /// Of a RuneLite.app that was never started.
+    check: fn(&Path) -> Result<(), VerifyError>,
+    app: App,
+    /// The RuneLite.apps that macOS knows, the preferred one first.
+    installed: Box<dyn Fn() -> Vec<PathBuf> + Send>,
+}
+
+impl SystemLauncher {
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            web: Box::new(HttpWeb::new()),
+            check: verify_runelite_original,
+            app: RUNELITE,
+            installed: Box::new(launch_services_lookup),
+        }
+    }
+
+    fn characters(&self) -> PathBuf {
+        self.dir.join("characters")
+    }
+
+    fn character(&self, id: &str) -> PathBuf {
+        self.characters().join(copies::folder_name(id))
+    }
+
+    fn runelite_dir(&self) -> PathBuf {
+        self.dir.join("runelite")
+    }
+
+    /// The user's own RuneLite.app itself, or a copy of the official one in
+    /// `folder`.
+    fn runelite_app(
+        &self,
+        own: Option<&Path>,
+        folder: &Path,
+        tell: &dyn Fn(Step),
+    ) -> Result<PathBuf, LaunchError> {
+        if let Some(own) = own {
+            // A deliberate choice that does not work is an error, not a hint.
+            return if has_runelite_exe(own) {
+                Ok(own.to_path_buf())
+            } else {
+                Err(LaunchError::InvalidRuneLiteOverride)
+            };
+        }
+        let getting = Getting {
+            web: self.web.as_ref(),
+            dir: &self.runelite_dir(),
+            check: self.check,
+            is_arm: runelite::is_arm(),
+        };
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        match getting.ensure(now, tell) {
+            Ok(original) => copies::ready(&self.app, &original, folder),
+            Err(e @ RuneLiteError::Download(_)) => {
+                let Some(app) = outside(&self.dir, (self.installed)()) else {
+                    return Err(e.into());
+                };
+                crate::log::note("getting RuneLite", &e);
+                tell(Step::Note(
+                    "Couldn't download RuneLite; using the installed RuneLite.app".into(),
+                ));
+                Ok(app)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+}
 
 impl Launcher for SystemLauncher {
     fn runelite(
         &self,
         which: RuneLite,
         id: &LaunchIdentity,
-        _tell: &dyn Fn(Step),
+        tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
-        launch_runelite(which, id)
+        let folder = self.character(&id.character_id);
+        let app = self.runelite_app(which.app, &folder, tell)?;
+        launch_runelite_with(&RealSteps(which.wrapper), &app, which.home, id)
     }
 
     fn configure_runelite(
         &self,
         app_override: Option<&Path>,
         home: &Path,
-        _tell: &dyn Fn(Step),
+        tell: &dyn Fn(Step),
     ) -> Result<(), LaunchError> {
-        let app = find_runelite(app_override)?;
+        let folder = self.runelite_dir().join("options");
+        let app = self.runelite_app(app_override, &folder, tell)?;
         let steps = RealSteps(&Wrapper::default());
         steps.verify_runelite(&app)?;
         steps.check_vmargs(&app)?;
@@ -75,11 +170,24 @@ impl Launcher for SystemLauncher {
         if cfg!(target_arch = "aarch64") && !Path::new(ROSETTA).exists() {
             return Err(LaunchError::NeedsRosetta);
         }
-        spawn_detached(wrapper.around(old_school_command(app, id)))
+        let copy = copies::ready(&OLD_SCHOOL, app, &self.character(&id.character_id))?;
+        spawn_detached(wrapper.around(old_school_command(&copy, id)))
     }
 
     fn find_runelite(&self, app_override: Option<&Path>) -> Option<PathBuf> {
-        find_runelite(app_override).ok()
+        let app = app_override.map_or_else(
+            || runelite::original(&self.runelite_dir()),
+            Path::to_path_buf,
+        );
+        has_runelite_exe(&app).then_some(app)
+    }
+
+    fn runelite_version(&self) -> Option<String> {
+        runelite::installed_version(&self.runelite_dir())
+    }
+
+    fn keep_copies_of(&self, character_ids: &[String]) {
+        copies::keep_only(&self.characters(), character_ids);
     }
 }
 
@@ -112,40 +220,29 @@ fn old_school_command(app: &Path, id: &LaunchIdentity) -> Command {
     cmd
 }
 
-/// Ask Launch Services where RuneLite is installed.
-fn launch_services_lookup() -> Option<PathBuf> {
+/// Asks Launch Services where RuneLite is installed.
+fn launch_services_lookup() -> Vec<PathBuf> {
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::NSString;
 
     let ws = NSWorkspace::sharedWorkspace();
-    let url = ws.URLForApplicationWithBundleIdentifier(&NSString::from_str(RUNELITE_BUNDLE_ID))?;
-    let path = url.path()?;
-    Some(PathBuf::from(OsString::from(path.to_string())))
+    let urls = ws.URLsForApplicationsWithBundleIdentifier(&NSString::from_str(RUNELITE_BUNDLE_ID));
+    let paths = urls.iter().filter_map(|url| url.path());
+    paths.map(|path| path.to_string().into()).collect()
+}
+
+/// The first one that isn't one of our own copies, which macOS finds too.
+fn outside(dir: &Path, apps: Vec<PathBuf>) -> Option<PathBuf> {
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let dir = real(dir);
+    apps.into_iter().find(|app| {
+        let is_ours = |app: PathBuf| dir.as_ref().is_some_and(|dir| app.starts_with(dir));
+        has_runelite_exe(app) && !real(app).is_none_or(is_ours)
+    })
 }
 
 fn has_runelite_exe(app: &Path) -> bool {
     app.join(RUNELITE_EXE).is_file()
-}
-
-pub fn find_runelite_with(
-    override_path: Option<&Path>,
-    lookup: impl Fn() -> Option<PathBuf>,
-) -> Result<PathBuf, LaunchError> {
-    if let Some(p) = override_path {
-        // A deliberate choice that does not work is an error, not a hint.
-        return if has_runelite_exe(p) {
-            Ok(p.to_path_buf())
-        } else {
-            Err(LaunchError::InvalidRuneLiteOverride)
-        };
-    }
-    lookup()
-        .filter(|p| has_runelite_exe(p))
-        .ok_or(LaunchError::RuneLiteNotFound)
-}
-
-pub fn find_runelite(override_path: Option<&Path>) -> Result<PathBuf, LaunchError> {
-    find_runelite_with(override_path, launch_services_lookup)
 }
 
 /// The side-effecting steps of a launch. Production uses [`RealSteps`]; tests
@@ -180,11 +277,6 @@ impl LaunchSteps for RealSteps<'_> {
     fn spawn(&self, cmd: Command) -> Result<Running, LaunchError> {
         spawn_detached(self.0.around(cmd))
     }
-}
-
-fn launch_runelite(which: RuneLite, id: &LaunchIdentity) -> Result<Running, LaunchError> {
-    let app = find_runelite(which.app)?;
-    launch_runelite_with(&RealSteps(which.wrapper), &app, which.home, id)
 }
 
 fn launch_runelite_with(
@@ -222,8 +314,14 @@ fn launch_rs3_with(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::clients::download::tests::FakeWeb;
     use crate::clients::launch::tests::{env_of, id};
+    use crate::platform::macos::copies::tests::signature;
+    use crate::platform::macos::runelite::tests::{DMG_URL, first, publish};
+    use crate::platform::macos::verify::CONFIG_REL;
 
     #[test]
     fn runelite_command_env_and_home() {
@@ -254,7 +352,10 @@ mod tests {
         assert_eq!(cmd.get_args().count(), 0);
         assert_eq!(env_of(&cmd, "JX_SESSION_ID"), Some(Some("sess-123".into())));
         assert_eq!(env_of(&cmd, HOME_OVERRIDE), Some(None));
-        let missing = SystemLauncher.old_school(Path::new("/none"), &id(), &Wrapper::default());
+        let missing =
+            Setup::new(vec![])
+                .launcher
+                .old_school(Path::new("/none"), &id(), &Wrapper::default());
         assert!(matches!(missing, Err(LaunchError::OldSchoolNotInstalled)));
     }
 
@@ -363,40 +464,145 @@ mod tests {
         assert_eq!(*bad.log.borrow(), ["verify_rs3"]);
     }
 
-    #[test]
-    fn invalid_override_is_an_error_not_a_fallback() {
-        let d = tempfile::tempdir().unwrap();
-        let good = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(good.path().join("Contents/MacOS")).unwrap();
-        std::fs::write(good.path().join(RUNELITE_EXE), b"").unwrap();
-        let err = find_runelite_with(Some(d.path()), || Some(good.path().to_path_buf()));
-        assert!(matches!(err, Err(LaunchError::InvalidRuneLiteOverride)));
-        assert_eq!(
-            LaunchError::InvalidRuneLiteOverride.to_string(),
-            "The chosen RuneLite.app is not valid"
-        );
+    /// A folder that looks like RuneLite.app to the look-up.
+    fn runelite_at(app: PathBuf) -> PathBuf {
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join(RUNELITE_EXE), b"").unwrap();
+        app
+    }
+
+    struct Setup {
+        dir: tempfile::TempDir,
+        web: Arc<FakeWeb>,
+        launcher: SystemLauncher,
+        notes: RefCell<Vec<String>>,
+    }
+
+    impl Setup {
+        /// With this RuneLite in Applications.
+        fn new(installed: Vec<PathBuf>) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let web = Arc::new(FakeWeb::default());
+            let launcher = SystemLauncher {
+                dir: dir.path().join("Lodestone"),
+                web: Box::new(web.clone()),
+                check: signature,
+                app: App {
+                    check: signature,
+                    ..RUNELITE
+                },
+                installed: Box::new(move || installed.clone()),
+            };
+            Self {
+                dir,
+                web,
+                launcher,
+                notes: RefCell::default(),
+            }
+        }
+
+        fn app(&self, own: Option<&Path>) -> Result<PathBuf, LaunchError> {
+            let folder = self.launcher.character("12");
+            self.launcher.runelite_app(own, &folder, &|step| {
+                if let Step::Note(text) = step {
+                    self.notes.borrow_mut().push(text);
+                }
+            })
+        }
     }
 
     #[test]
-    fn no_override_and_no_lookup_is_not_found() {
+    fn a_character_starts_its_own_copy() {
+        let s = Setup::new(vec![]);
+        publish(&s.web, "2.8.1", first());
+        let copy = s.app(None).unwrap();
+        assert_eq!(copy, s.launcher.dir.join("characters/12/RuneLite.app"));
+        let original = s.launcher.dir.join("runelite/original/RuneLite.app");
+        // The one in the test has no program.
+        assert_eq!(s.launcher.find_runelite(None), None);
+        let original = runelite_at(original);
+        assert_eq!(s.launcher.find_runelite(None), Some(original));
+        assert_eq!(s.launcher.runelite_version().as_deref(), Some("2.8.1"));
+        s.launcher.keep_copies_of(&["12".into()]);
+        assert!(copy.exists());
+        s.launcher.keep_copies_of(&["13".into()]);
+        assert!(!copy.exists());
+    }
+
+    #[test]
+    fn the_lookup_skips_our_own_copies() {
+        let d = tempfile::tempdir().unwrap();
+        let ours = d.path().join("Lodestone");
+        let copy = runelite_at(ours.join("characters/1/RuneLite.app"));
+        let other = runelite_at(d.path().join("Applications/RuneLite.app"));
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(&ours, &link).unwrap();
+        let through_link = link.join("characters/1/RuneLite.app");
+        let gone = d.path().join("gone/RuneLite.app");
+        let all = vec![copy.clone(), through_link, gone, other.clone()];
+        for dir in [&ours, &link] {
+            assert_eq!(outside(dir, all.clone()), Some(other.clone()));
+        }
+        assert_eq!(outside(&ours, vec![copy]), None);
+    }
+
+    #[test]
+    fn an_own_app_is_started_itself() {
+        let s = Setup::new(vec![]);
+        let own = runelite_at(s.dir.path().join("Mine.app"));
+        assert_eq!(s.app(Some(&own)).unwrap(), own);
+        assert!(s.web.take_calls().is_empty());
+        assert!(!s.launcher.dir.exists());
+        // One that doesn't work is an error: nothing else starts instead.
+        let bad = s.app(Some(s.dir.path()));
+        assert!(matches!(bad, Err(LaunchError::InvalidRuneLiteOverride)));
+        assert!(s.web.take_calls().is_empty());
+    }
+
+    #[test]
+    fn without_a_download_the_installed_app_is_used_with_a_note() {
+        let apps = tempfile::tempdir().unwrap();
+        let found = runelite_at(apps.path().join("RuneLite.app"));
+        let s = Setup::new(vec![found.clone()]);
+        assert_eq!(s.app(None).unwrap(), found);
+        let note = "Couldn't download RuneLite; using the installed RuneLite.app";
+        assert_eq!(*s.notes.borrow(), [note]);
+
+        let none = Setup::new(vec![]).app(None);
         assert!(matches!(
-            find_runelite_with(None, || None),
-            Err(LaunchError::RuneLiteNotFound)
+            none,
+            Err(LaunchError::RuneLite(RuneLiteError::Download(_)))
         ));
     }
 
     #[test]
-    fn find_runelite_override_wins_and_lookup_is_fallback() {
-        let a = tempfile::tempdir().unwrap();
-        let b = tempfile::tempdir().unwrap();
-        for d in [&a, &b] {
-            std::fs::create_dir_all(d.path().join("Contents/MacOS")).unwrap();
-            std::fs::write(d.path().join(RUNELITE_EXE), b"").unwrap();
+    fn a_wrong_checksum_does_not_fall_back() {
+        let s = Setup::new(vec!["/Applications/RuneLite.app".into()]);
+        publish(&s.web, "2.8.1", first());
+        s.web.set(DMG_URL, "something else");
+        let refused = s.app(None);
+        assert!(matches!(
+            refused,
+            Err(LaunchError::RuneLite(RuneLiteError::WrongChecksum(_)))
+        ));
+        assert!(s.notes.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_forbidden_java_option_in_a_copy_is_refused_and_stays() {
+        let mut s = Setup::new(vec![]);
+        // RuneLite may change this file, so its signature check allows that.
+        s.launcher.app.check = |_| Ok(());
+        publish(&s.web, "2.8.1", first());
+        let config = s.app(None).unwrap().join(CONFIG_REL);
+        let text = r#"{"vmArgs":["-javaagent:/tmp/x.jar"]}"#;
+        std::fs::write(&config, text).unwrap();
+        for _ in 0..2 {
+            let copy = s.app(None).unwrap();
+            let refused = check_runelite_vmargs(&copy);
+            assert!(matches!(refused, Err(VerifyError::ForbiddenVmArg { .. })));
         }
-        let got = find_runelite_with(Some(a.path()), || Some(b.path().to_path_buf())).unwrap();
-        assert_eq!(got, a.path());
-        let got = find_runelite_with(None, || Some(b.path().to_path_buf())).unwrap();
-        assert_eq!(got, b.path());
+        assert_eq!(std::fs::read_to_string(config).unwrap(), text);
     }
 
     #[test]

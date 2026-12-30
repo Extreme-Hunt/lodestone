@@ -22,7 +22,7 @@ fn requirement(bundle_id: &str, team_id: &str) -> String {
         r#"identifier "{bundle_id}" and anchor apple generic and certificate leaf[subject.OU] = "{team_id}""#
     )
 }
-const CONFIG_REL: &str = "Contents/Resources/config.json";
+pub const CONFIG_REL: &str = "Contents/Resources/config.json";
 
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
@@ -219,7 +219,6 @@ pub fn verify_runelite(app: &Path) -> Result<(), VerifyError> {
 }
 
 /// The same for one that was never started: nothing may differ.
-#[allow(dead_code)] // until the launcher uses it
 pub fn verify_runelite_original(app: &Path) -> Result<(), VerifyError> {
     verify(
         app,

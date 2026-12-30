@@ -15,7 +15,9 @@
 2. **One RuneLite folder**: [design](plans/2026-12-30-2-runelite-settings-design.md)
    - [x] Built
    - [ ] Tried by hand: smoke test 8 to 8c
-3. **HDOS**: [design](plans/2026-12-30-3-hdos-design.md), approved
+3. **HDOS**: [design](plans/2026-12-30-3-hdos-design.md), [plan](plans/2026-12-31-1-hdos-plan.md)
+   - [ ] Tasks 1 to 6
+   - [ ] Ask the HDOS team before a release
 4. **Asked for in between**, 30 December 2026
    - [x] Click a running game to bring it to the front: [plan](plans/2026-12-30-4-running-games-to-the-front.md)
    - [x] Hide the dots for moving; the order stays

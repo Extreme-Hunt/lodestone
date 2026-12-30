@@ -17,7 +17,7 @@ use std::io::Result;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use rustix::fs::{FlockOperation, flock};
 use rustix::process::{Pid, Signal, kill_process};
@@ -33,6 +33,8 @@ use crate::log;
 const HELPER: &str = "--rs3-game";
 const GAME_APP: &str = "RuneScape.app";
 const GAME_EXE: &str = "Contents/MacOS/rs2client";
+/// Of the launcher, and at the same place in the game's app.
+const ICON: &str = "Contents/Resources/RuneScape.icns";
 /// The launcher's home folder, next to the app.
 const HOME: &str = "rs3-home";
 const LOOK: Duration = Duration::from_millis(30);
@@ -47,6 +49,8 @@ const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <dict>
 	<key>CFBundleExecutable</key>
 	<string>rs2client</string>
+	<key>CFBundleIconFile</key>
+	<string>RuneScape.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.lodestone.rs3-game</string>
 	<key>CFBundleName</key>
@@ -88,7 +92,7 @@ pub fn run_helper(args: &[OsString]) -> bool {
 fn run(app: &Path, folder: &Path, user_home: &Path, args: &[OsString]) -> Result<()> {
     let start = |home: &Path| start(&app.join(RS3_EXE), args, home);
     // Held until the end, so that a second game doesn't replace the first one.
-    let _only = match prepare(folder, user_home).and_then(|()| only_one(folder)) {
+    let _only = match prepare(app, folder, user_home).and_then(|()| only_one(folder)) {
         Ok(Some(lock)) => lock,
         Ok(None) => return start(user_home)?.wait().map(drop),
         Err(e) => {
@@ -133,15 +137,22 @@ fn start(exe: &Path, args: &[OsString], home: &Path) -> Result<Child> {
 
 /// Makes the app without its program, the way to it from the launcher's home
 /// folder and, the first time, the launcher's preferences.
-fn prepare(folder: &Path, user_home: &Path) -> Result<()> {
+fn prepare(launcher: &Path, folder: &Path, user_home: &Path) -> Result<()> {
     let program = folder.join(GAME_APP).join("Contents/MacOS");
     let jagex = folder.join(HOME).join("Jagex");
     super::create_private_dir(folder)?;
     std::fs::create_dir_all(&program)?;
     std::fs::create_dir_all(&jagex)?;
-    let info = folder.join(GAME_APP).join("Contents/Info.plist");
-    if std::fs::read(&info).ok().as_deref() != Some(INFO.as_bytes()) {
-        crate::files::replace(&info, INFO.as_bytes())?;
+    let app = folder.join(GAME_APP);
+    let mut is_changed = replace_if_other(&app.join("Contents/Info.plist"), INFO.as_bytes())?;
+    // The game shows an icon itself, but a Dock that restarts asks the app.
+    if let Ok(icon) = std::fs::read(launcher.join(ICON)) {
+        std::fs::create_dir_all(app.join("Contents/Resources"))?;
+        is_changed |= replace_if_other(&app.join(ICON), &icon)?;
+    }
+    if is_changed {
+        // Else macOS may go on with what it remembers of the app.
+        File::open(&app)?.set_modified(SystemTime::now())?;
     }
     let link = jagex.join("launcher");
     let to = Path::new("../..").join(GAME_APP).join("Contents/MacOS");
@@ -155,6 +166,15 @@ fn prepare(folder: &Path, user_home: &Path) -> Result<()> {
         crate::files::replace(&preferences, text.as_bytes())?;
     }
     Ok(())
+}
+
+/// Whether it was replaced.
+fn replace_if_other(path: &Path, content: &[u8]) -> Result<bool> {
+    let is_other = std::fs::read(path).ok().as_deref() != Some(content);
+    if is_other {
+        crate::files::replace(path, content)?;
+    }
+    Ok(is_other)
 }
 
 /// The choices that the user made in the launcher, with the data of the game
@@ -480,7 +500,7 @@ mod tests {
             "Language=3\ncache_folder=/old\nconfirm_quit=0\nuser_folder=/old\n",
         )
         .unwrap();
-        prepare(&s.folder, &s.home).unwrap();
+        prepare(&s.app, &s.folder, &s.home).unwrap();
         let file = s.folder.join(GAME_APP).join(PREFERENCES);
         let text = std::fs::read_to_string(&file).unwrap();
         let data = s.home.join("Jagex").display().to_string();
@@ -493,14 +513,30 @@ mod tests {
         assert_eq!(text.lines().collect::<Vec<_>>(), lines);
         // From now on the launcher writes it.
         std::fs::write(&file, "confirm_quit=1\n").unwrap();
-        prepare(&s.folder, &s.home).unwrap();
+        prepare(&s.app, &s.folder, &s.home).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "confirm_quit=1\n");
+    }
+
+    #[test]
+    fn the_game_has_the_icon_of_its_launcher() {
+        let s = Setup::new("");
+        prepare(&s.app, &s.folder, &s.home).unwrap();
+        let icon = s.folder.join(GAME_APP).join(ICON);
+        assert!(!icon.exists(), "a launcher without one is fine");
+        std::fs::create_dir_all(s.app.join("Contents/Resources")).unwrap();
+        for text in ["one", "new"] {
+            std::fs::write(s.app.join(ICON), text).unwrap();
+            prepare(&s.app, &s.folder, &s.home).unwrap();
+            assert_eq!(std::fs::read_to_string(&icon).unwrap(), text);
+        }
+        let named = format!("<string>{}</string>", ICON.rsplit('/').next().unwrap());
+        assert!(INFO.contains(&named));
     }
 
     #[test]
     fn without_preferences_of_the_user_the_launcher_gets_the_folders() {
         let s = Setup::new("");
-        prepare(&s.folder, &s.home).unwrap();
+        prepare(&s.app, &s.folder, &s.home).unwrap();
         let file = s.folder.join(GAME_APP).join(PREFERENCES);
         let text = std::fs::read_to_string(file).unwrap();
         let data = s.home.join("Jagex").display().to_string();
@@ -624,7 +660,7 @@ mod tests {
     #[test]
     fn a_held_game_that_was_left_behind_is_cleared() {
         let s = Setup::new("");
-        prepare(&s.folder, &s.home).unwrap();
+        prepare(&s.app, &s.folder, &s.home).unwrap();
         let file = s.folder.join(GAME_APP).join(GAME_EXE);
         std::fs::copy(s.dir.path().join("downloaded"), &file).unwrap();
         let mut left = Command::new(&file)
@@ -653,7 +689,7 @@ mod tests {
     #[test]
     fn a_start_right_after_closing_waits_for_the_first_one_to_end() {
         let s = Setup::new("");
-        prepare(&s.folder, &s.home).unwrap();
+        prepare(&s.app, &s.folder, &s.home).unwrap();
         let first = only_one(&s.folder).unwrap();
         assert!(first.is_some());
         let folder = s.folder.clone();

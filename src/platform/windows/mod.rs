@@ -170,6 +170,13 @@ pub fn create_file(path: &Path, _executable: bool) -> std::io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }
 
+/// Whether another program holds a lock on this file, as Java's file locks do.
+pub fn is_locked(path: &Path) -> bool {
+    let file = OpenOptions::new().write(true).open(path);
+    // Ours goes when the file is closed.
+    file.is_ok_and(|file| file.try_lock().is_err())
+}
+
 /// Without a visible console. RuneLite starts a second, console Java, which
 /// takes over this hidden one instead of opening a black window.
 pub fn detach(cmd: &mut Command) {

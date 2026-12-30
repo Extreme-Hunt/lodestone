@@ -444,12 +444,10 @@ impl LodestoneApp {
     }
 
     fn old_school(&mut self, ui: &mut Ui) {
-        if platform::OLD_SCHOOL.is_some() {
-            ui.label("Game client");
-            ui.add_space(6.0);
-            self.client_field(ui);
-            ui.add_space(14.0);
-        }
+        ui.label("Game client");
+        ui.add_space(6.0);
+        self.client_field(ui);
+        ui.add_space(14.0);
         if platform::CHOOSES_RUNELITE {
             self.runelite_choice(ui);
         } else {
@@ -465,6 +463,8 @@ impl LodestoneApp {
             let update = (Task::UpdateOldSchool, Command::UpdateOldSchool);
             self.official_client(ui, "Official client", name, version, update);
         }
+        let about = "Made by others, and closed source. Lodestone checks its launcher, not the game that it downloads. For other plugins per character, make a profile in HDOS and set it as that character’s default.";
+        entry(ui, "HDOS", about, |_| {});
         if !self.accounts.is_empty() {
             ui.add_space(10.0);
             ui.label("For other plugins per character, link a RuneLite profile to that character.");
@@ -478,6 +478,7 @@ impl LodestoneApp {
             self.runelite_jar(ui);
         }
         self.launch_command_field(ui, Client::RuneLite, "RuneLite");
+        self.launch_command_field(ui, Client::Hdos, "HDOS");
         if platform::OLD_SCHOOL.is_some() {
             self.launch_command_field(ui, Client::OldSchool, "Official client");
         }

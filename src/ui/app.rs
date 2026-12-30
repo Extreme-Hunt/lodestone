@@ -989,6 +989,11 @@ impl LodestoneApp {
                 jar: self.own_jar().map(PathBuf::from),
                 wrapper,
             },
+            Client::Hdos => Command::LaunchHdos {
+                sub,
+                character_id,
+                wrapper,
+            },
             Client::OldSchool => Command::LaunchOldSchool {
                 sub,
                 character_id,

@@ -11,6 +11,7 @@ use std::sync::mpsc::Sender;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+use crate::clients::hdos::HdosError;
 use crate::clients::runelite::RuneLiteError;
 use crate::platform;
 use crate::secret::Secret;
@@ -53,6 +54,8 @@ pub enum LaunchError {
     InvalidRuneLiteOverride,
     #[error(transparent)]
     RuneLite(#[from] RuneLiteError),
+    #[error(transparent)]
+    Hdos(#[from] HdosError),
     #[error("RuneScape is not installed")]
     Rs3NotInstalled,
     #[error("The official Old School client is not installed")]
@@ -175,7 +178,16 @@ impl Running {
 
 /// Start the child on its own, detached from our stdio, so it keeps running
 /// when Lodestone closes.
-pub fn spawn_detached(mut cmd: Command) -> Result<Running, LaunchError> {
+pub fn spawn_detached(cmd: Command) -> Result<Running, LaunchError> {
+    spawn_detached_then(cmd, || {})
+}
+
+/// The same. `then` is done when the program itself ends, which a launcher
+/// does long before its game. It is dropped when the start fails.
+pub fn spawn_detached_then(
+    mut cmd: Command,
+    then: impl FnOnce() + Send + 'static,
+) -> Result<Running, LaunchError> {
     platform::detach(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -193,6 +205,7 @@ pub fn spawn_detached(mut cmd: Command) -> Result<Running, LaunchError> {
     std::thread::spawn(move || {
         // Reap it when it exits so it does not linger as a zombie.
         let _ = child.wait();
+        then();
         // RuneLite's launcher ends once it has started the game itself. What is
         // left after a longer time is something else, such as a browser that
         // was opened from the game.

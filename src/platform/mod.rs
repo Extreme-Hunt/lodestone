@@ -18,9 +18,9 @@ use windows as system;
 pub use system::{
     CAN_SHOW, CHOOSES_RUNELITE, Family, HAS_TRAY, LOGIN_START_MESSAGE, OLD_SCHOOL,
     RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE, app_id, cache_dir, create_file,
-    create_private_dir, data_dir, detach, games_home, is_injection_var, is_updated_by_system,
-    java_can_read, login, old_school_installer, open_address, open_store, rs3_installer,
-    run_helper, settings_dir, show, startup, summon, system_launcher, tray, update,
+    create_private_dir, data_dir, detach, games_home, is_injection_var, is_locked,
+    is_updated_by_system, java_can_read, login, old_school_installer, open_address, open_store,
+    rs3_installer, run_helper, settings_dir, show, startup, summon, system_launcher, tray, update,
 };
 
 #[cfg(test)]
@@ -88,6 +88,15 @@ mod unix {
         // Defeat the umask so the mode is exactly as declared.
         file.set_permissions(fs::Permissions::from_mode(mode))?;
         Ok(file)
+    }
+
+    /// Whether another program holds a lock on this file, as Java's file locks
+    /// do.
+    pub fn is_locked(path: &Path) -> bool {
+        use rustix::fs::{FlockOperation, fcntl_lock};
+        let file = OpenOptions::new().write(true).open(path);
+        // Ours goes when the file is closed.
+        file.is_ok_and(|file| fcntl_lock(&file, FlockOperation::NonBlockingLockExclusive).is_err())
     }
 
     /// Many Linux desktops have no tray or can't hide a window, and on macOS

@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use super::consts::{
-    JAGEX_TEAM_ID, OLD_SCHOOL_BUNDLE_ID, RS3_BUNDLE_ID, RUNELITE_BUNDLE_ID, RUNELITE_TEAM_ID,
+    JAGEX_TEAM_ID, JAVA_BUNDLE_ID, JAVA_TEAM_ID, OLD_SCHOOL_BUNDLE_ID, RS3_BUNDLE_ID,
+    RUNELITE_BUNDLE_ID, RUNELITE_TEAM_ID,
 };
 use crate::clients::runelite::options::{display_arg, vmarg_allowed};
 use crate::verify::VerifyError;
@@ -241,6 +242,16 @@ pub fn verify_old_school(app: &Path) -> Result<(), VerifyError> {
     verify(
         app,
         &requirement(OLD_SCHOOL_BUNDLE_ID, JAGEX_TEAM_ID),
+        full_check(),
+        |_, _| false,
+    )
+}
+
+/// A Java for HDOS, whose folder is a bundle too.
+pub fn verify_java(folder: &Path) -> Result<(), VerifyError> {
+    verify(
+        folder,
+        &requirement(JAVA_BUNDLE_ID, JAVA_TEAM_ID),
         full_check(),
         |_, _| false,
     )

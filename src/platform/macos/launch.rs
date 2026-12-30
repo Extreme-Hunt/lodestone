@@ -103,7 +103,13 @@ impl SystemLauncher {
             .map_or(0, |d| d.as_secs() as i64);
         match getting.ensure(now, tell) {
             Ok(original) => copies::ready(&self.app, &original, folder),
-            Err(e @ RuneLiteError::Download(_)) => {
+            // Not when what was downloaded is wrong.
+            Err(
+                e @ (RuneLiteError::Download(_)
+                | RuneLiteError::Malformed(_)
+                | RuneLiteError::NoChecksum(_)
+                | RuneLiteError::Io(_)),
+            ) => {
                 let Some(app) = outside(&self.dir, (self.installed)()) else {
                     return Err(e.into());
                 };
@@ -533,6 +539,14 @@ mod tests {
         let s = Setup::new(vec![found.clone()]);
         assert_eq!(s.app(None).unwrap(), found);
         let note = "Couldn't download RuneLite; using the installed RuneLite.app";
+        assert_eq!(*s.notes.borrow(), [note]);
+
+        // A release without a .dmg, too.
+        let s = Setup::new(vec![found.clone()]);
+        let release = crate::clients::runelite::release::tests::runelite_json("0", 1, "2.8.2");
+        let address = crate::clients::runelite::release::RUNELITE_RELEASE_URL;
+        s.web.set(address, release.to_string());
+        assert_eq!(s.app(None).unwrap(), found);
         assert_eq!(*s.notes.borrow(), [note]);
 
         let none = Setup::new(vec![]).app(None);

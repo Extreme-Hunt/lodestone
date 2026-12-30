@@ -5,12 +5,13 @@
 //! a folder of its own. The copies aren't changed, not even their name: then
 //! their signature stays right, and RuneLite's own updater keeps working.
 
-use std::ffi::{OsStr, c_int, c_void};
+use std::ffi::{OsStr, OsString, c_int, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::io::Errno;
 
 use super::disk::run;
 use crate::clients::download::sha256_hex;
@@ -84,7 +85,29 @@ pub fn put_in_place(new: &Path, at: &Path) -> std::io::Result<()> {
     } else {
         RenameFlags::NOREPLACE
     };
-    Ok(renameat_with(CWD, new, CWD, at, how)?)
+    match renameat_with(CWD, new, CWD, at, how) {
+        Err(Errno::NOTSUP | Errno::INVAL) => put_in_place_by_steps(new, at),
+        done => Ok(done?),
+    }
+}
+
+/// For disks that can't exchange, such as those of another kind than macOS's
+/// own.
+fn put_in_place_by_steps(new: &Path, at: &Path) -> std::io::Result<()> {
+    let mut old = OsString::from(".old-");
+    old.push(at.file_name().unwrap_or_default());
+    let old = at.with_file_name(old);
+    // From a time when this was interrupted.
+    remove(&old)?;
+    if !at.exists() {
+        return std::fs::rename(new, at);
+    }
+    std::fs::rename(at, &old)?;
+    if let Err(e) = std::fs::rename(new, at) {
+        std::fs::rename(&old, at)?;
+        return Err(e);
+    }
+    std::fs::rename(&old, new)
 }
 
 /// Removes the copies of characters that aren't in `keep`, except those in use.
@@ -141,19 +164,26 @@ unsafe extern "C" {
     fn proc_pidpath(pid: c_int, buffer: *mut c_void, size: u32) -> c_int;
 }
 
-/// Whether a program runs from inside `folder`.
+/// Whether a program runs from inside `folder`. Without an answer nothing may
+/// be replaced, so then it counts as one.
 pub fn is_in_use(folder: &Path) -> bool {
+    programs_in(folder).is_none_or(|programs| !programs.is_empty())
+}
+
+/// The programs that run from inside `folder`, or `None` when macOS doesn't
+/// tell.
+pub fn programs_in(folder: &Path) -> Option<Vec<c_int>> {
     // macOS gives paths without links.
     let Ok(folder) = std::fs::canonicalize(folder) else {
-        return false;
+        return Some(vec![]);
     };
-    let running = running();
-    // At least this program runs. Without an answer, nothing may be replaced.
-    running.is_empty()
-        || running
-            .into_iter()
-            .filter_map(program_of)
-            .any(|program| program.starts_with(&folder))
+    let mut running = running();
+    // At least this program runs.
+    if running.is_empty() {
+        return None;
+    }
+    running.retain(|pid| program_of(*pid).is_some_and(|program| program.starts_with(&folder)));
+    Some(running)
 }
 
 fn running() -> Vec<c_int> {
@@ -220,6 +250,53 @@ pub(super) mod tests {
         std::fs::copy("/bin/sleep", program.join("client")).unwrap();
         let mut sign = Command::new("/usr/bin/codesign");
         run(sign.args(["--force", "--sign", "-"]).arg(at)).unwrap();
+    }
+
+    /// A disk of another kind than macOS's own.
+    struct Other(tempfile::TempDir);
+
+    impl Other {
+        fn new(kind: &str) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let (file, at) = (dir.path().join("a.dmg"), dir.path().join("disk"));
+            let mut create = Command::new("/usr/bin/hdiutil");
+            run(create
+                .args(["create", "-quiet", "-size", "8m", "-fs", kind])
+                .arg(&file))
+            .unwrap();
+            let mut attach = Command::new("/usr/bin/hdiutil");
+            attach.args(["attach", "-quiet", "-nobrowse", "-mountpoint"]);
+            run(attach.arg(&at).arg(&file)).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for Other {
+        fn drop(&mut self) {
+            let mut detach = Command::new("/usr/bin/hdiutil");
+            let _ = run(detach
+                .args(["detach", "-quiet", "-force"])
+                .arg(self.0.path().join("disk")));
+        }
+    }
+
+    #[test]
+    fn a_copy_is_also_replaced_on_other_kinds_of_disks() {
+        for kind in ["HFS+", "ExFAT"] {
+            let disk = Other::new(kind);
+            let at = disk.0.path().join("disk/a.app");
+            let new = at.with_file_name(".new-a.app");
+            for text in ["one", "two", "three"] {
+                std::fs::create_dir(&new).unwrap();
+                std::fs::write(new.join("text"), text).unwrap();
+                put_in_place(&new, &at).unwrap_or_else(|e| panic!("{kind}: {e}"));
+                assert_eq!(std::fs::read_to_string(at.join("text")).unwrap(), text);
+                remove(&new).unwrap();
+            }
+            let left = std::fs::read_dir(at.parent().unwrap()).unwrap().flatten();
+            let left: Vec<_> = left.map(|f| f.file_name().into_string().unwrap()).collect();
+            assert!(!left.iter().any(|name| name.contains("-a.app")), "{left:?}");
+        }
     }
 
     struct Open(Child);

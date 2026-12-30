@@ -81,13 +81,15 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | 15a | Choose a RuneLite.app of your own in Settings with one byte appended to its `RuneLite.jar`, and launch | refused with "Refusing to launch: … failed code-signature verification"; no RuneLite window appears. "Use official" resets it | |
 | 16 | Offline launch: turn Wi-Fi off, launch RuneLite for a signed-in account | error "Offline — check your connection and try again"; the account is not marked "needs sign-in" and launches again once Wi-Fi is back | |
 | 17 | RS3 offline fallback with RS3 already installed: block only the CDN (add `127.0.0.1 jagex.akamaized.net` to `/etc/hosts`), launch RS3, then remove the line | info "Couldn't update RS3 (network problem); using the installed version", and RS3 launches. With no RS3 installed (move `~/Library/Application Support/Lodestone/RuneScape.app` aside), the same launch is an error "Couldn't download RS3 — check your connection" | |
-| 18 | Two logged-in characters of the same account, with RuneLite and then with the official Old School client; `killall Dock` | each keeps its own icon, and each icon opens its own window | |
-| 19 | The same on a Mac where Lodestone never had RuneLite | it downloads RuneLite once, and macOS doesn't say that anything is damaged or ask to change other apps | |
-| 20 | Search for RuneLite in Spotlight and in the Apps view | the copies aren't there | |
-| 21 | With one client open, make the copies outdated (change `CFBundleShortVersionString` in the `Info.plist` of both to `1.0`), and start the other character | the closed one is made again and starts; the open one goes on | |
-| 22 | Remove an account with its games closed | the folders of its characters under `characters` are gone; its RuneLite folder is still there | |
-| 23 | RuneScape for two logged-in characters; `killall Dock` | each keeps its own icon | |
-| 24 | In RuneScape change the size of the window, tick "don't ask me again" when closing, and start it again | the size is the same, and it closes without asking | |
-| 25 | Close RuneScape; after ten seconds `pgrep -lf 'rs2client\|RuneScape\|rs3-game'` | nothing | |
-| 26 | Close Lodestone while RuneScape is open | the game goes on, and closes as in 25 | |
+| D1 | Two logged-in characters of the same account, with RuneLite and then with the official Old School client; `killall Dock` | each keeps its own icon, and each icon opens its own window | |
+| D2 | The same on a Mac where Lodestone never had RuneLite | it downloads RuneLite once, and macOS doesn't say that anything is damaged or ask to change other apps | |
+| D3 | Search for RuneLite in Spotlight and in the Apps view | the copies aren't there | |
+| D4 | With one client open, make the copies outdated (change `CFBundleShortVersionString` in the `Info.plist` of both to `1.0`), and start the other character | the closed one is made again and starts; the open one goes on | |
+| D5 | Remove an account with its games closed | the folders of its characters under `characters` are gone; its RuneLite folder is still there | |
+| D6 | RuneScape for two logged-in characters; `killall Dock` | each keeps its own icon | |
+| D7 | In RuneScape change the size of the window, tick "don't ask me again" when closing, and start it again | the size is the same, and it closes without asking | |
+| D8 | Close RuneScape; after ten seconds `pgrep -lf 'rs2client\|RuneScape\|rs3-game'` | nothing | |
+| D9 | Close Lodestone while RuneScape is open | the game goes on, and closes as in D8 | |
+| D10 | Update Lodestone while RuneScape is open | the game goes on | |
+| D11 | Close RuneScape and start the same character again at once | it starts within some seconds, with its own icon after `killall Dock` | |
 | 18 | First RS3 install: with no installed RS3, launch RS3 | status "Downloading RS3 (first time, ~15 MB)…" with a progress bar; later launches say "Checking for RS3 updates…" | |

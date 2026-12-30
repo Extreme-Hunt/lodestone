@@ -23,7 +23,8 @@ use rustix::fs::{FlockOperation, flock};
 use rustix::process::{Pid, Signal, kill_process};
 
 use super::consts::RS3_EXE;
-use super::copies::{is_in_use, program_of};
+use super::copies::{is_in_use, program_of, programs_in};
+use super::front::{is_stopped, started};
 use super::launch::HOME_OVERRIDE;
 use crate::auth::consts::RS3_CONFIG_URI;
 use crate::clients::launch::{LaunchIdentity, base_command};
@@ -37,6 +38,8 @@ const HOME: &str = "rs3-home";
 const LOOK: Duration = Duration::from_millis(30);
 /// How long the launcher gets to end by itself after the game.
 const LAUNCHER_ENDS: Duration = Duration::from_secs(8);
+/// A game that was just closed needs this long at most.
+const CLOSING: Duration = Duration::from_secs(12);
 
 const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -98,22 +101,20 @@ fn run(app: &Path, folder: &Path, user_home: &Path, args: &[OsString]) -> Result
     let Some((held, game_args)) = wait_for_game(&mut launcher, &file)? else {
         return Ok(());
     };
-    kill_process(held, Signal::STOP)?;
+    kill_process(held.pid, Signal::STOP)?;
     let mut game = match self::start(&file, &game_args, user_home) {
         Ok(game) => game,
         Err(e) => {
             log::note("starting RuneScape from its own app", &e);
             // Then that one is the game.
-            kill_process(held, Signal::CONT)?;
+            kill_process(held.pid, Signal::CONT)?;
             return launcher.wait().map(drop);
         }
     };
     let ended = game.wait();
     // The launcher may still save something.
     std::thread::sleep(Duration::from_secs(1));
-    if is_child(&launcher, held) {
-        kill_process(held, Signal::KILL)?;
-    }
+    held.end();
     end(&mut launcher)?;
     ended.map(drop)
 }
@@ -178,20 +179,47 @@ fn preferences_from(user_home: &Path) -> String {
 /// `None` when this character's game is already open or on its way.
 fn only_one(folder: &Path) -> Result<Option<File>> {
     let lock = File::create(folder.join(HOME).join("lock"))?;
-    let is_first = flock(&lock, FlockOperation::NonBlockingLockExclusive).is_ok();
-    // The game outlives a helper that was ended.
-    Ok((is_first && !is_in_use(&folder.join(GAME_APP))).then_some(lock))
+    let app = folder.join(GAME_APP);
+    let mut waited = Duration::ZERO;
+    loop {
+        let is_first = flock(&lock, FlockOperation::NonBlockingLockExclusive).is_ok();
+        // The game outlives a helper that was ended.
+        let games = programs_in(&app);
+        let is_open = games.is_none_or(|games| games.into_iter().any(|pid| !is_stopped(pid)));
+        if is_open || waited >= CLOSING {
+            return Ok(None);
+        }
+        if is_first {
+            break;
+        }
+        std::thread::sleep(LOOK);
+        waited += LOOK;
+    }
+    // A held game whose helper was ended. Nobody else lets it go on.
+    for pid in programs_in(&app).unwrap_or_default() {
+        if is_stopped(pid)
+            && let Some(pid) = Pid::from_raw(pid)
+        {
+            let _ = kill_process(pid, Signal::KILL);
+        }
+    }
+    while is_in_use(&app) && waited < CLOSING {
+        std::thread::sleep(LOOK);
+        waited += LOOK;
+    }
+    Ok(Some(lock))
 }
 
 /// The game that the launcher starts, and its arguments. There is no limit:
 /// the launcher first downloads it. `None` when the launcher ends without one.
-fn wait_for_game(launcher: &mut Child, file: &Path) -> Result<Option<(Pid, Vec<OsString>)>> {
+fn wait_for_game(launcher: &mut Child, file: &Path) -> Result<Option<(Held, Vec<OsString>)>> {
     while launcher.try_wait()?.is_none() {
         for pid in children(launcher) {
             if let Some(args) = arguments_of(pid, file)
+                && let Some(started) = started(pid)
                 && let Some(pid) = Pid::from_raw(pid)
             {
-                return Ok(Some((pid, args)));
+                return Ok(Some((Held { pid, started }, args)));
             }
         }
         std::thread::sleep(LOOK);
@@ -199,8 +227,19 @@ fn wait_for_game(launcher: &mut Child, file: &Path) -> Result<Option<(Pid, Vec<O
     Ok(None)
 }
 
-fn is_child(launcher: &Child, pid: Pid) -> bool {
-    children(launcher).contains(&pid.as_raw_nonzero().get())
+/// The game as the launcher started it.
+struct Held {
+    pid: Pid,
+    started: (u64, u64),
+}
+
+impl Held {
+    /// Also when the launcher is gone already.
+    fn end(&self) {
+        if started(self.pid.as_raw_nonzero().get()) == Some(self.started) {
+            let _ = kill_process(self.pid, Signal::KILL);
+        }
+    }
 }
 
 fn end(launcher: &mut Child) -> Result<()> {
@@ -519,6 +558,110 @@ mod tests {
         std::fs::write(s.app.join(RS3_EXE), "#!/bin/bash\nexit 0\n").unwrap();
         s.run().join().unwrap();
         assert!(!s.has_game());
+    }
+
+    /// Not a test by itself: a program that starts the helper, or the helper.
+    /// Without what the next test sets, it does nothing.
+    #[test]
+    fn in_a_program_of_its_own() {
+        let Some(dir) = std::env::var_os("LODESTONE_TEST_RS3").map(PathBuf::from) else {
+            return;
+        };
+        let (folder, home) = (dir.join("characters/1"), dir.join("home é"));
+        if std::env::var_os("LODESTONE_TEST_RS3_HELPER").is_some() {
+            run(&dir.join("RuneScape.app"), &folder, &home, &[]).unwrap();
+        } else {
+            let mut helper = this_program(&dir);
+            helper.env("LODESTONE_TEST_RS3_HELPER", "1");
+            crate::clients::launch::spawn_detached(helper).unwrap();
+            said(&home);
+        }
+    }
+
+    fn this_program(dir: &Path) -> Command {
+        let mut program = Command::new(std::env::current_exe().unwrap());
+        let name = "platform::macos::rs3_game::tests::in_a_program_of_its_own";
+        program
+            .args(["--exact", name])
+            .env("LODESTONE_TEST_RS3", dir);
+        program
+    }
+
+    #[test]
+    fn the_game_goes_on_when_lodestone_closes() {
+        let s = Setup::new("");
+        let lodestone = this_program(s.dir.path()).output().unwrap();
+        assert!(lodestone.status.success(), "{lodestone:?}");
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(s.has_game());
+        s.stop();
+        until("everything ends", || {
+            !s.has_game() && s.launcher().ends_with("ended\n")
+        });
+    }
+
+    fn kill_all(folder: &Path) {
+        for pid in programs_in(folder).unwrap() {
+            let _ = kill_process(Pid::from_raw(pid).unwrap(), Signal::KILL);
+        }
+    }
+
+    #[test]
+    fn the_held_game_ends_also_without_its_launcher() {
+        let s = Setup::new("echo $$ > \"$HOME/pid\"");
+        let helper = s.run();
+        said(&s.home);
+        let pid = std::fs::read_to_string(s.folder.join(HOME).join("pid")).unwrap();
+        let launcher = Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
+        kill_process(launcher, Signal::KILL).unwrap();
+        s.stop();
+        helper.join().unwrap();
+        let left = s.has_game();
+        kill_all(&s.folder.join(GAME_APP));
+        assert!(!left);
+    }
+
+    #[test]
+    fn a_held_game_that_was_left_behind_is_cleared() {
+        let s = Setup::new("");
+        prepare(&s.folder, &s.home).unwrap();
+        let file = s.folder.join(GAME_APP).join(GAME_EXE);
+        std::fs::copy(s.dir.path().join("downloaded"), &file).unwrap();
+        let mut left = Command::new(&file)
+            .args(["-c", "read"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        kill_process(Pid::from_child(&left), Signal::STOP).unwrap();
+        until("it is held", || is_stopped(left.id() as i32));
+        // One that still runs is somebody's game.
+        let mut open = Command::new(&file)
+            .args(["-c", "read"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        assert!(only_one(&s.folder).unwrap().is_none());
+        assert!(left.try_wait().unwrap().is_none());
+        open.kill().unwrap();
+        open.wait().unwrap();
+        let lock = only_one(&s.folder).unwrap();
+        let ended = left.try_wait().unwrap().is_some();
+        let _ = left.kill();
+        assert!(lock.is_some() && ended);
+    }
+
+    #[test]
+    fn a_start_right_after_closing_waits_for_the_first_one_to_end() {
+        let s = Setup::new("");
+        prepare(&s.folder, &s.home).unwrap();
+        let first = only_one(&s.folder).unwrap();
+        assert!(first.is_some());
+        let folder = s.folder.clone();
+        let second = std::thread::spawn(move || only_one(&folder).unwrap());
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!second.is_finished());
+        drop(first);
+        assert!(second.join().unwrap().is_some());
     }
 
     #[test]

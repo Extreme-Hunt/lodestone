@@ -103,8 +103,21 @@ mod unix {
     }
 
     /// In its own process group, so signals to Lodestone don't reach it.
+    #[cfg(not(target_os = "macos"))]
     pub fn detach(cmd: &mut Command) {
         cmd.process_group(0);
+    }
+
+    /// In a session of its own, which is also a process group. In Lodestone's
+    /// session, the whole group would end when Lodestone closes: the system
+    /// hangs up a group that is left alone with a held program in it, and
+    /// RuneScape has one (see `rs3_game`).
+    #[cfg(target_os = "macos")]
+    pub fn detach(cmd: &mut Command) {
+        // SAFETY: between fork and exec it only makes this one system call.
+        unsafe {
+            cmd.pre_exec(|| Ok(rustix::process::setsid().map(drop)?));
+        }
     }
 
     /// A program and everything it starts, when `detach` was used on it.

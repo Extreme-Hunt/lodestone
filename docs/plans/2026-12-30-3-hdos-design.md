@@ -87,7 +87,7 @@ rather than show it.
 HDOS always uses the user's normal home folder, so `~/hdos`, for every account and character. That is HDOS's own
 default, so settings are shared with an HDOS that the user installed. The game is only downloaded once.
 
-This is also so for an account with **Separate RuneLite settings**: that folder is only for RuneLite.
+This is also so for an account that uses another RuneLite folder: that one is only for RuneLite.
 
 Who wants other settings for a character uses HDOS's profiles. Lodestone doesn't read or change those.
 
@@ -125,7 +125,7 @@ Automatic, with a small Java program in place of HDOS:
 - it gets the right session id, and the id is not in its command line, environment or output
 - the file is only for the user, and is gone after a start, an early end, and a crash of Lodestone
 - a session id with a space, quote or line break is refused
-- HDOS gets the normal home folder, also for an account with separate RuneLite settings
+- HDOS gets the normal home folder, also for an account with another RuneLite folder
 - a wrong checksum is refused; the old preference is read
 
 By hand, on **each** system, as only macOS was tried:

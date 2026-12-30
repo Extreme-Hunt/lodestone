@@ -50,7 +50,8 @@ in its path, and stays apart from games that can be downloaded again.
 - `<name>` is the account's name with only plain letters, digits, spaces, `-` and `_`, for people to read. When
   nothing is left, the folder is called `<id>`.
 - `<id>` is the start of a hash of Jagex's account id: 8 characters. Lodestone finds the folder by this part alone.
-  It is a hash because paths end up in logs and screenshots.
+  It is a hash because Jagex's id mixes upper and lower case, which Windows and macOS often don't tell apart, and
+  because paths end up in logs and screenshots.
 - A folder is never renamed, also not when the account is.
 - When there are more folders with that id, the one that is saved for the account counts, else the first by name.
 

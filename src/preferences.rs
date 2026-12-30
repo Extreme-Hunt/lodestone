@@ -68,6 +68,8 @@ pub struct Preferences {
     pub account_order: Vec<String>,
     /// The characters of an account from top to bottom, once the user has moved one.
     pub character_order: BTreeMap<String, Vec<String>>,
+    /// For moving accounts and characters. Without them the order stays.
+    pub show_dots: bool,
     /// Only a list of characters with buttons.
     pub simple_view: bool,
     pub minimise_on_launch: bool,
@@ -98,6 +100,7 @@ impl Default for Preferences {
             chosen: BTreeMap::new(),
             account_order: vec![],
             character_order: BTreeMap::new(),
+            show_dots: true,
             simple_view: false,
             minimise_on_launch: false,
             close_to_tray: false,

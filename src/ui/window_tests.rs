@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::accesskit::{Action, ActionRequest, Role, Toggled};
-use eframe::egui::{Key, Modifiers, Vec2, ViewportCommand, ViewportEvent, ViewportId, vec2};
+use eframe::egui::{Key, Modifiers, Shape, Vec2, ViewportCommand, ViewportEvent, ViewportId, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use tempfile::TempDir;
@@ -1058,6 +1058,78 @@ fn open_settings(w: &mut Window, page: &str) {
     w.click("Settings");
     w.harness.get_all_by_label(page).last().unwrap().click();
     w.harness.run_steps(4);
+}
+
+/// The texts that end in dots because they didn't fit.
+fn cut_off(w: &Window) -> Vec<String> {
+    fn look(shape: &Shape, cut: &mut Vec<String>) {
+        match shape {
+            Shape::Vec(all) => all.iter().for_each(|shape| look(shape, cut)),
+            Shape::Text(text) if text.galley.elided => cut.push(text.galley.text().into()),
+            _ => {}
+        }
+    }
+    let mut cut = vec![];
+    for shape in &w.harness.output().shapes {
+        look(&shape.shape, &mut cut);
+    }
+    cut
+}
+
+#[test]
+fn nothing_in_the_settings_is_cut_off() {
+    for mut w in [
+        Window::new().with_accounts(),
+        simple(FakeWeb::default()).with_accounts(),
+    ] {
+        *w.startup.0.lock().unwrap() = true;
+        let before = cut_off(&w);
+        for page in [
+            "General",
+            "Startup and closing",
+            "Background",
+            "Old School",
+            "RuneScape",
+            "Dragonwilds",
+            "About",
+        ] {
+            open_settings(&mut w, page);
+            let mut cut = cut_off(&w);
+            cut.retain(|text| !before.contains(text));
+            assert!(cut.is_empty(), "{page}: {cut:?}");
+            w.press(Key::Escape);
+        }
+    }
+}
+
+#[test]
+fn the_dots_can_be_hidden_and_the_order_stays() {
+    let web = FakeWeb::default();
+    let prefs = Preferences {
+        account_order: vec!["a".into(), "c".into(), "b".into()],
+        ..Default::default()
+    };
+    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs).with_accounts();
+    let menus = ["Accounts", "Character: Stonecutter, Main#1234"];
+    let check = |w: &mut Window, shown: bool| {
+        for menu in menus {
+            w.click(menu);
+            assert_eq!(!all_grips(w).is_empty(), shown, "{menu}");
+            w.press(Key::Escape);
+        }
+        w.click("Simple view");
+        assert_eq!(!all_grips(w).is_empty(), shown);
+        w.click("Full view");
+    };
+    check(&mut w, true);
+    for shown in [false, true] {
+        open_settings(&mut w, "General");
+        w.click("Show the dots for changing the order of accounts and characters");
+        w.press(Key::Escape);
+        assert_eq!(w.preferences().show_dots, shown);
+        check(&mut w, shown);
+        assert_eq!(w.preferences().account_order, ["a", "c", "b"]);
+    }
 }
 
 fn write(w: &mut Window, field: &str, text: &str) {

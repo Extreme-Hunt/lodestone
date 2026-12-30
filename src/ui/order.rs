@@ -157,19 +157,24 @@ fn move_to<T>(all: &mut Vec<T>, is_it: impl Fn(&T) -> bool, to: usize) -> bool {
     from != to
 }
 
-/// Whether there is anything to move in an account.
-pub(super) fn has_order(account: &AccountEntry) -> bool {
-    !account.needs_sign_in && account.characters.len() > 1
-}
-
 impl LodestoneApp {
+    /// Whether the accounts have a grip.
+    pub(super) fn accounts_move(&self) -> bool {
+        self.prefs.show_dots && self.accounts.len() > 1
+    }
+
+    /// Whether the characters of this account have a grip.
+    pub(super) fn characters_move(&self, account: &AccountEntry) -> bool {
+        self.prefs.show_dots && !account.needs_sign_in && account.characters.len() > 1
+    }
+
     /// The grip of one account.
     pub(super) fn grip(&mut self, ui: &mut Ui, order: &Order, rect: Rect, account: &AccountEntry) {
         let Some(at) = self.accounts.iter().position(|a| a.sub == account.sub) else {
             return;
         };
         let count = self.accounts.len();
-        if count < 2 {
+        if !self.accounts_move() {
             return;
         }
         let this = (account.sub.as_str(), account.nickname.as_str());

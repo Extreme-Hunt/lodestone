@@ -3,6 +3,11 @@
 Older versions: [Releases](https://github.com/Extreme-Hunt/lodestone/releases). The part of a version becomes the
 text of its release.
 
+## Next version
+
+- **Hide the dots:** once your accounts and characters are in the right order, you can hide the dots for moving them, in Settings under **General**. Your order stays.
+- **Settings:** in a narrow window, long texts are no longer cut off.
+
 ## 0.5.0
 
 - **Move your characters:** drag them by their dots into the order you want, within their account. It works in the character menu and in the simple view, also with the up and down keys after a click on the dots.

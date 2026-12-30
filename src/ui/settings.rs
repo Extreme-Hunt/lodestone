@@ -244,6 +244,10 @@ impl LodestoneApp {
             // Whoever switches it on wants to see it.
             self.prefs.closed_update = None;
         }
+        let dots = "Show the dots for changing the order of accounts and characters";
+        if widgets::checkbox(ui, before.show_dots, dots).clicked() {
+            self.prefs.show_dots ^= true;
+        }
         ui.add_space(8.0);
         let detail = "Scroll the news to see them all";
         entry(ui, "Recent updates to show", detail, |ui| {

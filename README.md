@@ -179,6 +179,9 @@ On a Mac, RuneLite and the official Old School client run from a copy for each c
 Lodestone's settings folder. The Dock shows one icon for all windows of the same app, and this way each game keeps its
 own. The copies share their space on the disk with the original, and go away with the character.
 
+RuneScape's launcher downloads the game itself, about 35 MB, and does so for each character. The data of the game,
+several GB, stays in `Jagex` in your home folder, for all characters.
+
 ## Where things are
 
 | | Windows | Linux | macOS |

@@ -139,7 +139,8 @@ A small helper, Lodestone's own program with another argument, stays as long as 
 
 The game data (several GB) stays in `~/Jagex`, for all characters.
 
-**Safety net.** When the game doesn't start within 3 minutes, when its options can't be read, or when the new start fails,
+**Safety net.** The helper waits for the game as long as the launcher is open, because the launcher first
+downloads it. When the launcher closes without a game, the helper ends too. When the game's options can't be read, or when the new start fails,
 the helper holds nothing, or lets the held game go on, and that is the game. It has no lasting icon, as today, but it can be
 played. When this character's game is already open, the second one starts exactly as today.
 

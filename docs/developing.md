@@ -75,6 +75,7 @@ When the Dock restarts, it finds the running programs again and shows one icon f
 goes by the place of the app, not by its name or contents. So each character's client runs from
 `characters/<id>/` in Lodestone's folder. A copy keeps the name and the signature of the original. The original of
 RuneLite is never started: RuneLite changes a file of its own app, and macOS refuses a copy of a changed app. The
+RuneScape's launcher starts a loose program, so a small helper starts it again from an app: see `rs3_game.rs`. The
 measurements are in [the design](plans/2026-12-30-1-dock-icons-design.md).
 
 ## Testing and changing
@@ -101,6 +102,7 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | Jagex endpoints and client ids | `src/auth/consts.rs` |
 | RuneLite and Java downloads (Windows, Linux) | `src/clients/runelite/` |
 | RuneLite for macOS: getting it, and the copies per character | `src/platform/macos/runelite.rs`, `copies.rs`, `disk.rs` |
+| Running RS3 from an app per character (macOS) | `src/platform/macos/rs3_game.rs` |
 | Download of Jagex's own clients: RS3 and Old School (Windows, macOS) | `src/clients/rs3/` |
 | RS3 download and Jagex's key (Linux) | `src/platform/linux/rs3.rs`, `appimage.rs` |
 | What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |

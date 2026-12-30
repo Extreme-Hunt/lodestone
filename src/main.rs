@@ -6,6 +6,9 @@ fn main() {
         lodestone::helper::run();
     }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if lodestone::platform::run_helper(&args) {
+        return;
+    }
     if lodestone::platform::update::finish(&args) {
         return;
     }

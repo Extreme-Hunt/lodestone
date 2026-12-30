@@ -16,7 +16,8 @@
    - [x] Built
    - [ ] Tried by hand: smoke test 8 to 8c
 3. **HDOS**: [design](plans/2026-12-30-3-hdos-design.md), [plan](plans/2026-12-31-1-hdos-plan.md)
-   - [ ] Tasks 1 to 6
+   - [x] Tasks 1 to 5
+   - [ ] Task 6: tried with real logins (P40 to P46), and the review
 4. **Asked for in between**, 30 December 2026
    - [x] Click a running game to bring it to the front: [plan](plans/2026-12-30-4-running-games-to-the-front.md)
    - [x] Hide the dots for moving; the order stays

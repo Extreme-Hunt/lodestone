@@ -11,7 +11,7 @@ a window that Lodestone opens, and Jagex sees it as a sign-in by its own launche
 ## What it does
 
 - Keeps several Jagex accounts signed in, and starts games for different accounts one after another.
-- Starts **RuneLite**, the **official Old School client** (Windows and Mac) and **RuneScape 3**, and opens
+- Starts **RuneLite**, **HDOS**, the **official Old School client** (Windows and Mac) and **RuneScape 3**, and opens
   **Dragonwilds** in Steam. It downloads them from their makers, keeps them up to date and checks them before every
   start.
 - Gives all your accounts the same RuneLite plugins and settings.
@@ -175,9 +175,14 @@ Every file is checked again before each launch. RuneLite is updated at most once
 a day, Jagex's own clients at every launch. A RuneLite you installed yourself is
 left alone, but its settings in your home folder are shared with your accounts.
 
-On a Mac, RuneLite and the official Old School client run from a copy for each character, in `characters` in
+On a Mac, RuneLite, the official Old School client and the Java of HDOS run from a copy for each character, in `characters` in
 Lodestone's settings folder. The Dock shows one icon for all windows of the same app, and this way each game keeps its
 own. The copies share their space on the disk with the original, and go away with the character.
+
+**HDOS** is made by others and is closed source. Lodestone downloads its launcher (`cdn.hdos.dev`, under 1 MB) and only
+starts it when it is exactly the one that Lodestone knows. That launcher downloads the game itself, about 420 MB, which
+Lodestone doesn't check. HDOS runs with a Java 17 (Adoptium), the same one as RuneLite on Windows and Linux, and about
+43 MB on a Mac. Lodestone doesn't put your login on HDOS's command line, where other programs could read it.
 
 RuneScape's launcher downloads the game itself, about 35 MB, and does so for each character. The data of the game,
 several GB, stays in `Jagex` in your home folder, for all characters. You can close Lodestone while you play. But
@@ -196,6 +201,9 @@ close it. That is a mistake in the game: it happens with Jagex's own launcher to
 Small copies of news pictures are kept for 30 days: in `cache` in the settings folder
 on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone` on
 macOS. You can delete them at any time.
+
+HDOS keeps its game and settings in `hdos` in your home folder, for all accounts, and some small files next to it. For
+other plugins per character, make a profile in HDOS and set it as that character's default.
 
 All accounts use your normal RuneLite folder, `.runelite` in your home folder, so they share plugins, settings and
 launch options. For other plugins per character, link a RuneLite profile to that character. You can still choose another

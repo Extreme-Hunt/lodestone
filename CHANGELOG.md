@@ -12,6 +12,7 @@ text of its release.
 - To take only a profile along, export it in RuneLite while that account uses its old folder, and import it in the normal one.
 - For other plugins per character, link a RuneLite profile to that character.
 
+- **HDOS:** choose it as the client for Old School, below the Play button or in Settings under **Old School**, and you are logged in as your character. In the simple view it can have its own button. The first start downloads the game, about 420 MB, in HDOS's own window. HDOS is made by others and is closed source: Lodestone checks its launcher, not the game that it downloads.
 - **Dock icons:** on a Mac every character's game now keeps its own icon in the Dock, also when the Dock restarts. RuneLite no longer has to be installed: Lodestone downloads the official one, once for all characters.
 - **Back to your game:** click a running game to bring its window to the front, also when it is minimised. In the full view that is a line under **Running now**, in the simple view the small text below the character. Not on Linux, where a program can’t do this everywhere.
 - **Hide the dots:** once your accounts and characters are in the right order, you can hide the dots for moving them, in Settings under **General**. Your order stays.

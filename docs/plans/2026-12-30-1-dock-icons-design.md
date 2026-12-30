@@ -23,18 +23,25 @@ being replaced under a client that is running.
 
 ## What was tested
 
-On macOS 27, Apple Silicon, with RuneLite 2.8.1, each at least twice and not logged in. The copies had the same name
-and were in different folders. RuneScape 3 only shows a window for some seconds without a login, so its Dock was
-restarted within those.
+On macOS 27, Apple Silicon, with RuneLite 2.8.1. First without a login, then with two logged-in characters of one
+account, started and copied by Lodestone 0.5.0 through a launch command.
 
-| Two clients | Icons before | From one app, after a Dock restart | From a copy each, after a Dock restart |
+| Two clients | Icons before | As now, after a Dock restart | As designed, after a Dock restart |
 |---|---|---|---|
 | RuneLite | 2 | 1 | 2 |
 | Official Old School | 2 | 1 | 2 |
-| RuneScape 3 | 2 | 1 | 2 |
+| RuneScape 3 | 2 | 0 | 2 |
 
+- With logins, each icon opened its own client. Replacing a closed character's copy while another client was open gave
+  no message of macOS. Spotlight and the Apps view show only the installed RuneLite.
 - The Dock goes by location, not by bundle id or name. It shows the name of the `.app` folder.
-- Copies of the two installed Jagex apps start, and pass a full check of their signature.
+- Copies of the official Old School client start, and pass a full check of their signature.
+- `RuneScape.app` is only a launcher. It downloads the game to `$HOME/Jagex/launcher/rs2client` and starts it there, one
+  file for all characters. The Dock forgets a program that isn't in an app, so even a single game loses its icon.
+- A game in an app keeps its icon, but not when it is started through a link, and Jagex's launcher can only do that.
+- The game talks to its launcher through two options at the end, `launcher` and a code. Without the launcher it shows no
+  window. Without those options it runs, but the size of the window isn't kept.
+- Two launchers that update the game at the same moment make macOS stop one game ("Code Signature Invalid").
 - macOS refuses a copy of a RuneLite that has run before ("damaged"). RuneLite rewrites its `config.json`, which
   breaks the seal of the app, and macOS checks an app in full when it is new.
 - A copy from the official `.dmg` is accepted, and still opens after RuneLite has rewritten that file.
@@ -65,11 +72,12 @@ In `~/Library/Application Support/Lodestone/`:
     runelite/installed.json           the version of the original, and when it was last looked up
     runelite/original/RuneLite.app    from the .dmg; never started
     runelite/options/RuneLite.app     started by Configure RuneLite
-    RuneScape.app                     as now, but no longer started itself
-    oldschool/osclient.app            the same
+    RuneScape.app                     as now
+    oldschool/osclient.app            as now, but no longer started itself
     characters/<id>/RuneLite.app      started for that character
-    characters/<id>/RuneScape.app
     characters/<id>/osclient.app
+    characters/<id>/RuneScape Game.app    made by Lodestone; Jagex's launcher puts the game in it
+    characters/<id>/rs3-home/         the home folder for Jagex's RuneScape launcher
 
 A copy is only made when that character starts that game.
 
@@ -109,13 +117,34 @@ A copy that is in use is never replaced or removed. If it fails its check then, 
 to close that client first. "In use" is asked from macOS, by the path of the running programs, because clients keep
 running when Lodestone closes.
 
-### Starting Jagex's clients
+### Starting the official Old School client
 
-Lodestone installs and updates them as today. Then it checks the installed app in full, makes the character's copy if
+Lodestone installs and updates it as today. Then it checks the installed app in full, makes the character's copy if
 that is missing or differs in version, and checks the copy in full too: nothing may differ. A copy that fails is made
 again, once. The start itself doesn't change.
 
 An outdated copy that is in use is started as it is, when it passes its check.
+
+### Starting RuneScape 3
+
+A small helper, Lodestone's own program with another argument, stays as long as the game, also when Lodestone closes.
+
+1. Make `RuneScape Game.app` with only an `Info.plist`, and let `rs3-home/Jagex/launcher` point to its
+   `Contents/MacOS`. The first time, copy the user's `~/Jagex/launcher/preferences.cfg` there, with `cache_folder` and
+   `user_folder` on `~/Jagex`. After that the launcher keeps its choices in it, and Lodestone leaves it alone.
+2. Start the installed `RuneScape.app` with `rs3-home` as `HOME`. It downloads the game (35 MB) and starts it.
+3. Read the options of that game, hold it (`SIGSTOP`), and start the same file by its real path in the app, with the
+   same options and the user's own `HOME`. The launcher stays, for the size of the window.
+4. When the game ends, end the held one. The launcher then closes by itself; after 8 seconds it is ended.
+
+The game data (several GB) stays in `~/Jagex`, for all characters.
+
+**Safety net.** When the game doesn't start within 3 minutes, when its options can't be read, or when the new start fails,
+the helper holds nothing, or lets the held game go on, and that is the game. It has no lasting icon, as today, but it can be
+played. When this character's game is already open, the second one starts exactly as today.
+
+The options are never logged: they may hold something of the login. As today, macOS can't tell that `rs2client` is
+Jagex's, because Jagex doesn't sign it; its launcher checks it.
 
 ### Updates of RuneLite
 
@@ -149,7 +178,7 @@ RuneLite's profiles and settings stay in each account's home folder. Nothing mov
 
 ### In the code
 
-- `src/platform/macos/`: the copies for all three clients, made in one place, and a launcher that uses them.
+- `src/platform/macos/`: the copies for RuneLite and Old School, made in one place, and a launcher that uses them.
   `verify.rs` gets a check without the exception.
 - `src/clients/runelite/release.rs`: also reads the `.dmg` from the release that it already looks up.
 - The daily look-up, `installed.json` and the fallback in `install.rs` are for a jar plus Java. Share what is really
@@ -180,10 +209,12 @@ Automatic, with a made-up web and small signed test apps:
 - a copy in use is not replaced; an outdated one that isn't in use is; a newer one is never put back
 - the copy of a character that is gone is removed, but not while it is in use
 - an own app is started directly; the look-up never returns a copy
-- a copy of a Jagex app with any change is made again or refused
+- a copy of the Old School client with any change is made again or refused
+- RuneScape: with a made-up launcher, the game runs from its app with the same options, everything ends with it, and each
+  case of the safety net leaves a running game
 - offline: the installed version, then an installed RuneLite.app, then the message
 
-By hand, added to the smoke test. The first four weren't covered by the test above:
+By hand, added to the smoke test:
 
 1. Two **logged-in** clients of each game keep their icons after `killall Dock`.
 2. macOS opens a copy that Lodestone downloaded itself, without a "damaged" message.
@@ -192,4 +223,6 @@ By hand, added to the smoke test. The first four weren't covered by the test abo
 5. Start, update and start again with one client left open.
 6. The same on an Intel Mac, when there is one.
 
-Items 1 to 3 come first in the build, as a small trial: if one fails, this design has to change.
+7. RuneScape 3 keeps the size of its window, and "don't ask me again" when closing.
+
+Items 1 to 4 and 7 passed in the trial. They are repeated with the real thing.

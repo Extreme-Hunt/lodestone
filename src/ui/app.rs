@@ -1106,7 +1106,7 @@ impl LodestoneApp {
             Pick::Home(account) => Box::pin(
                 dialog
                     .set_title(format!("RuneLite folder for {}", account.nickname))
-                    .set_directory(&account.runelite_home)
+                    .set_directory(account.runelite_home(&platform::games_home()))
                     .pick_folder(),
             ),
             Pick::RuneLiteApp => Box::pin(

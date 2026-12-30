@@ -34,6 +34,3 @@ pub const RS3_CONFIG_URI: &str = "https://www.runescape.com/k=5/l=0/jav_config.w
 /// The service name saved logins are kept under (macOS keychain, Linux
 /// password store).
 pub const STORE_SERVICE: &str = "local.lodestone.account";
-/// Relative to the home folder; per-account RuneLite homes for accounts after
-/// the first.
-pub const PROFILES_DIR: [&str; 2] = ["Games", "Jagex-Profiles"];

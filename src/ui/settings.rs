@@ -467,7 +467,7 @@ impl LodestoneApp {
         }
         if !self.accounts.is_empty() {
             ui.add_space(10.0);
-            ui.label("Each account has its own RuneLite folder and launch options.");
+            ui.label("For other plugins per character, link a RuneLite profile to that character.");
             ui.add_space(8.0);
             for account in self.accounts.clone() {
                 self.runelite_folder(ui, &account, &account.nickname);
@@ -582,7 +582,10 @@ impl LodestoneApp {
         account: &crate::settings::AccountEntry,
         title: &str,
     ) {
-        let folder = account.runelite_home.display().to_string();
+        let folder = account
+            .runelite_home(&platform::games_home())
+            .display()
+            .to_string();
         let can_choose = self.can_act() && !self.is_picking();
         entry(ui, title, &folder, |ui| {
             ui.add_enabled_ui(can_choose, |ui| {

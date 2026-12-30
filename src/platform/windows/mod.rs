@@ -247,6 +247,11 @@ pub fn open_store() -> Box<dyn SecretStore> {
     Box::new(store::DpapiStore::new(base_dir().join("accounts")))
 }
 
+/// Only macOS has a helper for a game.
+pub fn run_helper(_: &[std::ffi::OsString]) -> bool {
+    false
+}
+
 pub fn system_launcher() -> Box<dyn Launcher> {
     Box::new(ManagedLauncher::new(
         data_dir().join("runelite"),

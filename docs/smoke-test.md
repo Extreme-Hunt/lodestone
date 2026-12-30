@@ -86,4 +86,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | 20 | Search for RuneLite in Spotlight and in the Apps view | the copies aren't there | |
 | 21 | With one client open, make the copies outdated (change `CFBundleShortVersionString` in the `Info.plist` of both to `1.0`), and start the other character | the closed one is made again and starts; the open one goes on | |
 | 22 | Remove an account with its games closed | the folders of its characters under `characters` are gone; its RuneLite folder is still there | |
+| 23 | RuneScape for two logged-in characters; `killall Dock` | each keeps its own icon | |
+| 24 | In RuneScape change the size of the window, tick "don't ask me again" when closing, and start it again | the size is the same, and it closes without asking | |
+| 25 | Close RuneScape; after ten seconds `pgrep -lf 'rs2client\|RuneScape\|rs3-game'` | nothing | |
+| 26 | Close Lodestone while RuneScape is open | the game goes on, and closes as in 25 | |
 | 18 | First RS3 install: with no installed RS3, launch RS3 | status "Downloading RS3 (first time, ~15 MB)…" with a progress bar; later launches say "Checking for RS3 updates…" | |

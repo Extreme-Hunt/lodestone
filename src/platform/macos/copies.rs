@@ -168,7 +168,8 @@ fn running() -> Vec<c_int> {
     pids
 }
 
-fn program_of(pid: c_int) -> Option<PathBuf> {
+/// Its real path.
+pub fn program_of(pid: c_int) -> Option<PathBuf> {
     // PROC_PIDPATHINFO_MAXSIZE
     let mut path = [0u8; 4096];
     // SAFETY: the buffer is as large as the size says.

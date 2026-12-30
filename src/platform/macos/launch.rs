@@ -8,11 +8,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::consts::{OLD_SCHOOL_EXE, RS3_EXE, RUNELITE_BUNDLE_ID, RUNELITE_EXE};
 use super::copies::{self, App};
+use super::rs3_game;
 use super::runelite::{self, Getting};
 use super::verify::{
     check_runelite_vmargs, verify_old_school, verify_rs3, verify_runelite, verify_runelite_original,
 };
-use crate::auth::consts::RS3_CONFIG_URI;
 use crate::clients::download::{HttpWeb, Web};
 use crate::clients::launch::{
     LaunchError, LaunchIdentity, Running, base_command, clean_command, spawn_detached,
@@ -153,7 +153,8 @@ impl Launcher for SystemLauncher {
         id: &LaunchIdentity,
         wrapper: &Wrapper,
     ) -> Result<Running, LaunchError> {
-        launch_rs3(app, id, wrapper)
+        let folder = self.character(&id.character_id);
+        launch_rs3_with(&RealSteps(wrapper), app, &folder, id)
     }
 
     fn old_school(
@@ -202,14 +203,6 @@ fn at_home(mut cmd: Command, home: &Path) -> Command {
     // `/` can't be written to, so nobody can put one there, and the launcher
     // then uses the one in the home folder, which `verify` has checked.
     cmd.current_dir("/");
-    cmd
-}
-
-pub fn rs3_command(app: &Path, id: &LaunchIdentity) -> Command {
-    let mut cmd = base_command(app.join(RS3_EXE), id);
-    // Only RuneLite gets one.
-    cmd.env_remove(HOME_OVERRIDE);
-    cmd.args(["--configURI", RS3_CONFIG_URI]);
     cmd
 }
 
@@ -292,24 +285,19 @@ fn launch_runelite_with(
     steps.spawn(runelite_command(app, home, id))
 }
 
-pub fn launch_rs3(
-    app: &Path,
-    id: &LaunchIdentity,
-    wrapper: &Wrapper,
-) -> Result<Running, LaunchError> {
-    launch_rs3_with(&RealSteps(wrapper), app, id)
-}
-
+/// `folder` is for the character's own app of the game.
 fn launch_rs3_with(
     steps: &dyn LaunchSteps,
     app: &Path,
+    folder: &Path,
     id: &LaunchIdentity,
 ) -> Result<Running, LaunchError> {
     if !app.join(RS3_EXE).is_file() {
         return Err(LaunchError::Rs3NotInstalled);
     }
     steps.verify_rs3(app)?;
-    steps.spawn(rs3_command(app, id))
+    let us = std::env::current_exe().map_err(|e| LaunchError::Spawn(e.kind().to_string()))?;
+    steps.spawn(rs3_game::command(&us, app, folder, id))
 }
 
 #[cfg(test)]
@@ -357,27 +345,6 @@ mod tests {
                 .launcher
                 .old_school(Path::new("/none"), &id(), &Wrapper::default());
         assert!(matches!(missing, Err(LaunchError::OldSchoolNotInstalled)));
-    }
-
-    #[test]
-    fn rs3_command_args() {
-        let cmd = rs3_command(Path::new("/Apps/RuneScape.app"), &id());
-        assert!(
-            cmd.get_program()
-                .to_string_lossy()
-                .ends_with("Contents/MacOS/RuneScape")
-        );
-        let args: Vec<_> = cmd.get_args().collect();
-        assert_eq!(
-            args,
-            [
-                "--configURI",
-                "https://www.runescape.com/k=5/l=0/jav_config.ws"
-            ]
-        );
-        assert_eq!(env_of(&cmd, "HOME"), None);
-        assert_eq!(env_of(&cmd, "CFFIXED_USER_HOME"), Some(None));
-        assert_eq!(env_of(&cmd, "JX_SESSION_ID"), Some(Some("sess-123".into())));
     }
 
     use std::cell::RefCell;
@@ -457,10 +424,10 @@ mod tests {
         std::fs::create_dir_all(d.path().join("Contents/MacOS")).unwrap();
         std::fs::write(d.path().join(RS3_EXE), b"").unwrap();
         let ok = Recorder::new(None);
-        launch_rs3_with(&ok, d.path(), &id()).unwrap();
+        launch_rs3_with(&ok, d.path(), d.path(), &id()).unwrap();
         assert_eq!(*ok.log.borrow(), ["verify_rs3", "spawn"]);
         let bad = Recorder::new(Some("verify_rs3"));
-        assert!(launch_rs3_with(&bad, d.path(), &id()).is_err());
+        assert!(launch_rs3_with(&bad, d.path(), d.path(), &id()).is_err());
         assert_eq!(*bad.log.borrow(), ["verify_rs3"]);
     }
 
@@ -607,13 +574,9 @@ mod tests {
 
     #[test]
     fn launch_rs3_not_installed() {
-        assert!(matches!(
-            launch_rs3(
-                Path::new("/nonexistent/RuneScape.app"),
-                &id(),
-                &Wrapper::default()
-            ),
-            Err(LaunchError::Rs3NotInstalled)
-        ));
+        let app = Path::new("/nonexistent/RuneScape.app");
+        let s = Setup::new(vec![]);
+        let refused = s.launcher.rs3(app, &id(), &Wrapper::default());
+        assert!(matches!(refused, Err(LaunchError::Rs3NotInstalled)));
     }
 }

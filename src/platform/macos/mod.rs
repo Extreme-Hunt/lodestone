@@ -7,6 +7,7 @@ mod front;
 mod keychain;
 mod launch;
 pub mod login;
+mod rs3_game;
 mod runelite;
 pub mod update;
 mod verify;
@@ -15,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
 pub use front::show;
+pub use rs3_game::run_helper;
 
 pub use super::unix::{Family, HAS_TRAY, create_file, create_private_dir, detach, summon, tray};
 use crate::auth::consts::STORE_SERVICE;

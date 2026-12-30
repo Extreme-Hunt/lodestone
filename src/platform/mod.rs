@@ -20,7 +20,7 @@ pub use system::{
     RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE, app_id, cache_dir, create_file,
     create_private_dir, data_dir, detach, games_home, is_injection_var, is_updated_by_system,
     java_can_read, login, old_school_installer, open_address, open_store, rs3_installer,
-    settings_dir, show, startup, summon, system_launcher, tray, update,
+    run_helper, settings_dir, show, startup, summon, system_launcher, tray, update,
 };
 
 #[cfg(test)]

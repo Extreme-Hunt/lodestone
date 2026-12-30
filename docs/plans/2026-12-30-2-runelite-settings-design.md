@@ -13,7 +13,9 @@ same RuneLite everywhere, as with RuneLite on its own.
 
 **Not a goal**
 
-- Separate folders for RuneScape 3 and the official Old School client. The layout leaves room for them.
+- Separate folders for RuneScape 3 and the official Old School client. The layout leaves room for them, and the official
+  client already keeps settings per character.
+- Separate folders per character. A RuneLite profile can be set as the default of a character, which does that already.
 - Merging or copying settings from one folder to another.
 - Moving Lodestone's own files. They stay where each system wants them.
 
@@ -53,6 +55,7 @@ in its path, and stays apart from games that can be downloaded again.
   It is a hash because Jagex's id is long, and this path ends up in RuneLite's logs, which people share.
 - A folder is never renamed, also not when the account is.
 - When there are more folders with that id, the one that is saved for the account counts, else the first by name.
+- This is for RuneLite only. HDOS has one folder for everyone.
 
 ### The switch
 
@@ -64,6 +67,8 @@ In Settings, Old School, for each account: **Separate RuneLite settings**, off f
   folder starts with RuneLite's default settings.
 - It counts from the next start. A client that is open keeps its folder.
 - **Change folder** stays, for separate accounts only. **Open folder** is new, for every account.
+
+A tip next to the switches: "For other plugins per character, link a RuneLite profile to that character."
 
 RuneLite's launch options, such as memory and scale, are in the same folder, so accounts that share it share those
 too. The text that says that each account has its own changes along.

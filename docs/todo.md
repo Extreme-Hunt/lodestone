@@ -4,7 +4,14 @@
    - [x] Design approved
    - [x] Trial with real logins (Task 0)
    - [x] Plan approved: built in one session, one review at the end
-   - [ ] Tasks 1 to 7
+   - [x] Tasks 1 to 7, tried with two logged-in characters in all three clients on 31 December 2026
+   - Not tried: an Intel Mac, and bringing a game to the front on Windows
+   - Small things the review found, for later:
+     - A RuneScape that crashes right after its start isn't replaced by the one that is held
+     - After a crash during RuneLite's download, its `.dmg` can stay mounted and an old version can be recorded as new
+     - Removing an account while its RuneScape is still downloading removes the folder under it
+     - Who moved RuneScape's cache to another folder gets it in `~/Jagex` again
+     - On Windows, clicking a minimised game that hangs can freeze Lodestone's window
 2. **One RuneLite folder**: [design](plans/2026-12-30-2-runelite-settings-design.md), approved
 3. **HDOS**: [design](plans/2026-12-30-3-hdos-design.md), approved
 4. **Asked for in between**, 30 December 2026

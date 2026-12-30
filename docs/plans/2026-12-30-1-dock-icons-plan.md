@@ -1,6 +1,6 @@
 # Dock icons Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** On macOS every character's game client runs from its own copy of the app, so it keeps its Dock icon when the Dock restarts.
 
@@ -47,12 +47,12 @@ which passed too. The results are in the design.
 **Interfaces:**
 - Produces: `disk::Disk::open(dmg: &Path) -> std::io::Result<Disk>` and `Disk::path(&self) -> &Path`; it closes when dropped. `verify::verify_runelite_original(app: &Path) -> Result<(), VerifyError>`. In `update.rs` tests: `pub(super) fn app(at: &Path, text: &str)` and a new `pub(super) fn dmg(source: &Path, file: &Path)`, taken from the existing test.
 
-- [ ] **Step 1:** In `verify.rs`, split what `verify_runelite` tolerates into `fn runelite_with(app, is_original: bool)`, and write the ignored test `an_original_may_not_have_a_changed_config`: copy the app in `LODESTONE_TEST_RUNELITE_APP`, assert that both checks pass; append a space to `Contents/Resources/config.json`, assert `verify_runelite` is `Ok` and `verify_runelite_original` is `BadSignature`.
-- [ ] **Step 2:** Run it with an app from the official `.dmg`. Expected: FAIL, `verify_runelite_original` not found.
-- [ ] **Step 3:** Implement it: the same requirement and `full_check()`, with `|_, _| false`.
-- [ ] **Step 4:** Move `Disk` out of `update.rs` unchanged in behaviour; `update.rs` maps an error to its present text "the download couldn’t be opened".
-- [ ] **Step 5:** Run the ignored test and `cargo test --locked platform::macos`. Expected: PASS, including the existing update tests.
-- [ ] **Step 6:** Commit: `Share opening a .dmg, and check an original RuneLite in full`.
+- [x] **Step 1:** In `verify.rs`, split what `verify_runelite` tolerates into `fn runelite_with(app, is_original: bool)`, and write the ignored test `an_original_may_not_have_a_changed_config`: copy the app in `LODESTONE_TEST_RUNELITE_APP`, assert that both checks pass; append a space to `Contents/Resources/config.json`, assert `verify_runelite` is `Ok` and `verify_runelite_original` is `BadSignature`.
+- [x] **Step 2:** Run it with an app from the official `.dmg`. Expected: FAIL, `verify_runelite_original` not found.
+- [x] **Step 3:** Implement it: the same requirement and `full_check()`, with `|_, _| false`.
+- [x] **Step 4:** Move `Disk` out of `update.rs` unchanged in behaviour; `update.rs` maps an error to its present text "the download couldn’t be opened".
+- [x] **Step 5:** Run the ignored test and `cargo test --locked platform::macos`. Expected: PASS, including the existing update tests.
+- [x] **Step 6:** Commit: `Share opening a .dmg, and check an original RuneLite in full`.
 
 ### Task 2: Copies
 
@@ -94,7 +94,7 @@ Decisions:
 - `other_program` compares the bytes of the main program. Its signature covers `Info.plist` and the list of all resources, so any other release differs.
 - `keep_only` only touches names that `folder_name` can give, and skips a folder with any app in use.
 
-- [ ] **Step 1: Write the failing tests** (apps from the helper; the check is `codesign --verify --strict`; a "client" is a copy of `/bin/sleep` as the main program, signed again)
+- [x] **Step 1: Write the failing tests** (apps from the helper; the check is `codesign --verify --strict`; a "client" is a copy of `/bin/sleep` as the main program, signed again)
 
 ```rust
 fn only_ids_of_digits_are_used_as_they_are()
@@ -112,10 +112,10 @@ fn a_copy_that_cannot_be_made_leaves_the_old_one()        // the original is gon
 fn copies_of_characters_that_are_gone_are_removed_unless_in_use()  // "notes" in the same folder stays
 ```
 
-- [ ] **Step 2:** `cargo test --locked copies`. Expected: FAIL, module not found.
-- [ ] **Step 3:** Implement the functions above.
-- [ ] **Step 4:** `cargo test --locked copies`. Expected: 11 passed.
-- [ ] **Step 5:** Commit: `Copies of game clients, one for each character (macOS)`.
+- [x] **Step 2:** `cargo test --locked copies`. Expected: FAIL, module not found.
+- [x] **Step 3:** Implement the functions above.
+- [x] **Step 4:** `cargo test --locked copies`. Expected: 11 passed.
+- [x] **Step 5:** Commit: `Copies of game clients, one for each character (macOS)`.
 
 ### Task 3: The original RuneLite
 
@@ -147,7 +147,7 @@ Decisions:
 - The `.dmg` goes to `<dir>/new.dmg`, at most 100 MB, and is removed afterwards, also on failure. The app goes to `original/.new-RuneLite.app` with `ditto`, is checked there, and then takes its place as in Task 2.
 - A failed look-up or download with a usable original gives that one, with the note that `install.rs` has: "Couldn't update RuneLite ({reason}); using the installed version". `RuneLiteError::reason` becomes `pub`.
 
-- [ ] **Step 1: Write the failing tests** (`FakeWeb`; a `.dmg` from the Task 1 helper)
+- [x] **Step 1: Write the failing tests** (`FakeWeb`; a `.dmg` from the Task 1 helper)
 
 ```rust
 // release.rs
@@ -163,10 +163,10 @@ fn a_release_without_a_dmg_for_this_mac_uses_the_installed_one()
 fn a_damaged_original_is_downloaded_again()   // with the note of install.rs, also within a day
 ```
 
-- [ ] **Step 2:** `cargo test --locked runelite`. Expected: the new ones FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** `cargo test --locked runelite`. Expected: PASS, including the existing ones for the jar.
-- [ ] **Step 5:** Commit: `Get RuneLite for macOS from its official release`.
+- [x] **Step 2:** `cargo test --locked runelite`. Expected: the new ones FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** `cargo test --locked runelite`. Expected: PASS, including the existing ones for the jar.
+- [x] **Step 5:** Commit: `Get RuneLite for macOS from its official release`.
 
 ### Task 4: Start the copies
 
@@ -188,7 +188,7 @@ Decisions:
 - The controller calls `keep_copies_of` with all characters in the settings after a successful `launch` and `remove`.
 - The text of `Step::Downloading` says "RuneLite" where `platform::CHOOSES_RUNELITE`, else "RuneLite and Java". `InvalidRuneLiteOverride`: "The RuneLite you chose in Settings isn't valid — choose it again or click Use official".
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```rust
 // launch.rs
@@ -203,11 +203,11 @@ fn copies_are_kept_for_the_characters_that_are_there()  // after Remove: only id
 
 The existing busy test expects "Downloading RuneLite and Java (~48 MB)…"; on macOS that becomes "Downloading RuneLite (~48 MB)…".
 
-- [ ] **Step 2:** `cargo test --locked`. Expected: the new ones FAIL.
-- [ ] **Step 3:** Implement. Keep `launch_runelite_with` and its order test as they are.
-- [ ] **Step 4:** Extend the ignored `live_installs_verify` with RuneLite for both processors: download, check, and make a copy that passes.
-- [ ] **Step 5:** `cargo test --locked`, then `cargo test --locked --lib live_installs -- --ignored`. Expected: PASS.
-- [ ] **Step 6:** Commit: `Start every character's client from its own copy (macOS)`.
+- [x] **Step 2:** `cargo test --locked`. Expected: the new ones FAIL.
+- [x] **Step 3:** Implement. Keep `launch_runelite_with` and its order test as they are.
+- [x] **Step 4:** Extend the ignored `live_installs_verify` with RuneLite for both processors: download, check, and make a copy that passes.
+- [x] **Step 5:** `cargo test --locked`, then `cargo test --locked --lib live_installs -- --ignored`. Expected: PASS.
+- [x] **Step 6:** Commit: `Start every character's client from its own copy (macOS)`.
 
 ### Task 5: Settings and texts
 
@@ -223,12 +223,12 @@ Exact copy, for the entry "RuneLite" on macOS:
 | Own app | "Using <path>. Clients can share one Dock icon" | Choose, Use official |
 | Own app, not there | "The RuneLite.app you chose isn’t there. Choose it again or use the official one." | Choose, Use official |
 
-- [ ] **Step 1:** Write window tests for the four rows: the text and the buttons; Use official sends `SetRuneLiteApp { path: None }`.
-- [ ] **Step 2:** `cargo test --locked window_tests`. Expected: FAIL.
-- [ ] **Step 3:** Implement in `runelite_choice`.
-- [ ] **Step 4:** `cargo test --locked window_tests`. Expected: PASS.
-- [ ] **Step 5:** Docs: the README table and "Where things are" (RuneLite is downloaded, about 43 MB); `developing.md` (the three new files, and why copies); the smoke test (the six items by hand of the design, and row 15 now changes a copy of the character); the changelog, new version: "**Dock icons:** on a Mac every character's game now keeps its own icon in the Dock, also when the Dock restarts. RuneLite no longer has to be installed: Lodestone downloads the official one, once for all characters."
-- [ ] **Step 6:** Commit: `Say how RuneLite is installed on macOS now`.
+- [x] **Step 1:** Write window tests for the four rows: the text and the buttons; Use official sends `SetRuneLiteApp { path: None }`.
+- [x] **Step 2:** `cargo test --locked window_tests`. Expected: FAIL.
+- [x] **Step 3:** Implement in `runelite_choice`.
+- [x] **Step 4:** `cargo test --locked window_tests`. Expected: PASS.
+- [x] **Step 5:** Docs: the README table and "Where things are" (RuneLite is downloaded, about 43 MB); `developing.md` (the three new files, and why copies); the smoke test (the six items by hand of the design, and row 15 now changes a copy of the character); the changelog, new version: "**Dock icons:** on a Mac every character's game now keeps its own icon in the Dock, also when the Dock restarts. RuneLite no longer has to be installed: Lodestone downloads the official one, once for all characters."
+- [x] **Step 6:** Commit: `Say how RuneLite is installed on macOS now`.
 
 ### Task 6: RuneScape 3 from its own app
 
@@ -254,7 +254,7 @@ fn arguments_of(pid: i32, file: &Path) -> Option<Vec<OsString>>;
 
 Decisions: as in the design, "Starting RuneScape 3". Arguments come from `sysctl` `KERN_PROCARGS2`; children from `proc_listchildpids`; look every 30 ms. The order is hold, start, and on a failed start `SIGCONT`. `rs3` uses today's command when `is_in_use(folder/"RuneScape Game.app")`, or when `prepare` fails.
 
-- [ ] **Step 1: Write the failing tests** (the "launcher" is a small shell script app that copies a test program to `$HOME/Jagex/launcher/rs2client` and starts it with options)
+- [x] **Step 1: Write the failing tests** (the "launcher" is a small shell script app that copies a test program to `$HOME/Jagex/launcher/rs2client` and starts it with options)
 
 ```rust
 fn the_preferences_are_copied_once_and_then_left_alone()   // confirm_quit=0 stays; both folders on <home>/Jagex
@@ -266,15 +266,15 @@ fn a_launcher_that_ends_without_a_game_ends_the_helper()
 fn a_second_game_of_a_character_starts_as_before()
 ```
 
-- [ ] **Step 2:** `cargo test --locked rs3_game`. Expected: FAIL, module not found.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** `cargo test --locked rs3_game`. Expected: 7 passed.
-- [ ] **Step 5:** Texts: the smoke-test items for RuneScape, the README table, and in the changelog entry of Task 5 that it holds for all three clients.
-- [ ] **Step 6:** Commit: `Run RuneScape 3 from an app for each character (macOS)`.
+- [x] **Step 2:** `cargo test --locked rs3_game`. Expected: FAIL, module not found.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** `cargo test --locked rs3_game`. Expected: 7 passed.
+- [x] **Step 5:** Texts: the smoke-test items for RuneScape, the README table, and in the changelog entry of Task 5 that it holds for all three clients.
+- [x] **Step 6:** Commit: `Run RuneScape 3 from an app for each character (macOS)`.
 
 ### Task 7: Try the real thing
 
-- [ ] **Step 1:** Build the app as `packaging/macos/package.sh` does and run it from its own folder, after the installed Lodestone is closed.
-- [ ] **Step 2:** With the user: the smoke-test items by hand, except Intel. Expected: as in the design.
-- [ ] **Step 3:** Remove what the trial of Task 0 left, after its clients are closed.
-- [ ] **Step 4:** Review of the whole branch, then a draft pull request. No merge or release without the user.
+- [x] **Step 1:** Build the app as `packaging/macos/package.sh` does and run it from its own folder, after the installed Lodestone is closed.
+- [x] **Step 2:** With the user: the smoke-test items by hand, except Intel. Expected: as in the design.
+- [x] **Step 3:** Remove what the trial of Task 0 left, after its clients are closed.
+- [x] **Step 4:** Review of the whole branch, then a draft pull request. No merge or release without the user.

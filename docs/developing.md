@@ -74,7 +74,7 @@ Needs macOS 15 or newer, on Apple Silicon or Intel.
 When the Dock restarts, it finds the running programs again and shows one icon for all that run from the same app. It
 goes by the place of the app, not by its name or contents. So each character's client runs from
 `characters/<id>/` in Lodestone's folder. A copy keeps the name and the signature of the original. The original of
-RuneLite is never started: RuneLite changes a file of its own app, and macOS refuses a copy of a changed app. The
+RuneLite is never started: RuneLite changes a file of its own app, and macOS refuses a copy of a changed app.
 RuneScape's launcher starts a loose program, so a small helper starts it again from an app: see `rs3_game.rs`. The
 measurements are in [the design](plans/2026-12-30-1-dock-icons-design.md).
 

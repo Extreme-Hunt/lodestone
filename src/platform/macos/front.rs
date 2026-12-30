@@ -63,7 +63,9 @@ fn reopen(pid: i32) {
 #[repr(C)]
 #[derive(Default)]
 struct Info {
-    before: [u32; 30],
+    flags: u32,
+    status: u32,
+    others: [u32; 28],
     started_seconds: u64,
     started_micros: u64,
 }
@@ -92,12 +94,24 @@ fn members(group: i32) -> Vec<i32> {
     found.into_iter().map(|(_, pid)| pid).collect()
 }
 
-fn started(pid: c_int) -> Option<(u64, u64)> {
+/// When it started. Together with its number this is one program for sure:
+/// macOS uses the numbers again.
+pub fn started(pid: c_int) -> Option<(u64, u64)> {
+    info(pid).map(|info| (info.started_seconds, info.started_micros))
+}
+
+/// Whether it is held, by `SIGSTOP`.
+pub fn is_stopped(pid: c_int) -> bool {
+    const SSTOP: u32 = 4;
+    info(pid).is_some_and(|info| info.status == SSTOP)
+}
+
+fn info(pid: c_int) -> Option<Info> {
     let mut info = Info::default();
     let size = size_of::<Info>() as c_int;
     // SAFETY: the buffer is as large as the size says.
     let filled = unsafe { proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
-    (filled == size).then_some((info.started_seconds, info.started_micros))
+    (filled == size).then_some(info)
 }
 
 #[cfg(test)]

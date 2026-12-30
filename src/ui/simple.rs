@@ -9,6 +9,7 @@ use eframe::egui::{
 
 use super::app::{LodestoneApp, Start, StartState, Task};
 use super::order::Order;
+use super::play_panel::show_name;
 use super::{theme, widgets};
 use crate::clients::Client;
 use crate::controller::Command;
@@ -89,18 +90,20 @@ impl LodestoneApp {
         let mut characters = Order::new(("simple view", &account.sub));
         for (at, character) in account.characters.iter().enumerate() {
             let name = character.name();
+            // The last started one when a client runs twice.
             let running: Vec<_> = Client::ALL
                 .iter()
-                .map(|client| client.name())
-                .filter(|client| {
-                    let this = |g: &super::app::RunningGame| {
-                        g.character_id == character.account_id && g.client == *client
-                    };
-                    self.running.iter().any(this)
+                .filter_map(|client| {
+                    let mut games = self.running.iter().rev();
+                    games.find(|g| {
+                        g.character_id == character.account_id && g.client == client.name()
+                    })
                 })
+                .map(|game| (game.client, game.front.clone()))
                 .collect();
-            let detail = (!running.is_empty()).then(|| format!("{} running", running.join(", ")));
-            let line = row(ui, name, detail.as_deref(), |ui| {
+            let names: Vec<_> = running.iter().map(|(client, _)| *client).collect();
+            let detail = (!names.is_empty()).then(|| format!("{} running", names.join(", ")));
+            let (line, below) = row_with_detail(ui, name, detail.as_deref(), |ui| {
                 // From the right.
                 self.room_for_dots(ui);
                 for game in [Game::RuneScape, Game::OldSchool] {
@@ -113,6 +116,15 @@ impl LodestoneApp {
                     self.start_button(ui, start, client, name);
                 }
             });
+            let mut left = below.left();
+            for (client, front) in running {
+                let place = below.with_min_x(left);
+                let (width, clicked) = running_link(ui, place, client, name, front.is_some());
+                left += width;
+                if let Some(front) = front.filter(|_| clicked) {
+                    self.show_game(client, &front);
+                }
+            }
             // Its frame stays clear of the name.
             characters.add(&character.account_id, line.expand2(vec2(8.0, 0.0)));
             if self.characters_move(account) {
@@ -206,6 +218,16 @@ fn grip(line: Rect) -> Rect {
 /// A name, something small below it, and buttons on the right. The name gets
 /// the space that the buttons leave.
 fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut Ui)) -> Rect {
+    row_with_detail(ui, name, detail, buttons).0
+}
+
+/// Also returns where the small text is.
+fn row_with_detail(
+    ui: &mut Ui,
+    name: &str,
+    detail: Option<&str>,
+    buttons: impl FnOnce(&mut Ui),
+) -> (Rect, Rect) {
     let size = vec2(ui.available_width(), ROW);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     if ui.min_rect().height() > ROW {
@@ -227,7 +249,7 @@ fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut 
     let font = theme::regular(18.0);
     let Some(detail) = detail else {
         widgets::line_in(ui, text, Align::Min, name, font, theme::TEXT);
-        return rect;
+        return (rect, text);
     };
     let (above, below) = text
         .shrink2(vec2(0.0, 6.0))
@@ -235,7 +257,41 @@ fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut 
     widgets::line_in(ui, above, Align::Min, name, font, theme::TEXT);
     let small = theme::regular(14.0);
     widgets::line_in(ui, below, Align::Min, detail, small, theme::WEAK_TEXT);
-    rect
+    (rect, below)
+}
+
+/// Makes the name of a client at the left of `place` clickable. Returns how
+/// wide it is with the comma behind it, and whether it was clicked.
+fn running_link(
+    ui: &mut Ui,
+    place: Rect,
+    client: &str,
+    character: &str,
+    works: bool,
+) -> (f32, bool) {
+    let width = |text: String| {
+        let color = theme::WEAK_TEXT;
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text, theme::regular(14.0), color);
+        galley.size().x
+    };
+    let (name, step) = (width(client.into()), width(format!("{client}, ")));
+    let rect = place.with_max_x((place.left() + name).min(place.right()));
+    if !works || !rect.is_positive() {
+        return (step, false);
+    }
+    let spoken = show_name(client, character);
+    let link = widgets::area(ui, rect, ("running", client, character), &spoken);
+    if link.hovered() {
+        let line = Stroke::new(1.0, theme::GOLD);
+        let y = rect.center().y + 9.0;
+        ui.painter().hline(rect.x_range(), y, line);
+    }
+    widgets::focus_ring(ui, &link);
+    let clicked = link.clicked();
+    link.on_hover_text("Bring it to the front");
+    (step, clicked)
 }
 
 fn paint(

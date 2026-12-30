@@ -5,6 +5,7 @@ text of its release.
 
 ## Next version
 
+- **Back to your game:** click a running game to bring its window to the front, also when it is minimised. In the full view that is a line under **Running now**, in the simple view the small text below the character. Not on Linux, where a program can’t do this everywhere.
 - **Hide the dots:** once your accounts and characters are in the right order, you can hide the dots for moving them, in Settings under **General**. Your order stays.
 - **Notices of your own games:** in Settings under **General**, you choose which games show their maintenance notices in the simple view. In the full view each game still has them on its own tab.
 - **Settings:** in a narrow window, long texts are no longer cut off.

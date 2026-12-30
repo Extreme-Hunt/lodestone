@@ -4,6 +4,7 @@ mod consts;
 #[allow(dead_code)] // until the launcher uses it
 mod copies;
 mod disk;
+mod front;
 mod keychain;
 mod launch;
 pub mod login;
@@ -15,6 +16,8 @@ mod verify;
 use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
+pub use front::show;
+
 pub use super::unix::{Family, HAS_TRAY, create_file, create_private_dir, detach, summon, tray};
 use crate::auth::consts::STORE_SERVICE;
 use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
@@ -150,6 +153,8 @@ pub fn data_dir() -> PathBuf {
 pub fn open_store() -> Box<dyn SecretStore> {
     Box::new(keychain::KeychainStore::new(STORE_SERVICE))
 }
+
+pub const CAN_SHOW: bool = true;
 
 pub fn system_launcher() -> Box<dyn Launcher> {
     Box::new(launch::SystemLauncher)

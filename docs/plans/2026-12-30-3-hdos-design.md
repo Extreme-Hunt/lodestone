@@ -1,6 +1,6 @@
 # 3. HDOS (all systems)
 
-Date: 30 December 2026. Status: waiting for approval. Comes after [the Dock icons](2026-12-30-1-dock-icons-design.md),
+Date: 30 December 2026. Status: approved. Comes after [the Dock icons](2026-12-30-1-dock-icons-design.md),
 whose copies it uses, and [shared RuneLite settings](2026-12-30-2-runelite-settings-design.md).
 
 ## Why

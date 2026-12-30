@@ -45,8 +45,8 @@ Java also reads options from `_JAVA_OPTIONS`, and those win from the command lin
 1. Lodestone writes `-DJX_SESSION_ID=…` to a new file that only the user can read.
 2. It starts HDOS **without** `JX_SESSION_ID`, and with `_JAVA_OPTIONS=-XX:VMOptionsFile=<file>`.
 3. HDOS writes `MISSING-JX_SESSION_ID` on the command line, and Java replaces that with the real one.
-4. Lodestone deletes the file when the game runs, when it ends early, or after a minute. At its own start it deletes
-   what an earlier run left.
+4. Lodestone deletes the file when the game runs or when the launcher ends early. Not after a fixed time: the first
+   start downloads 420 MB before the game reads the file. At its own start it deletes what an earlier run left.
 
 | Way | Command line | Environment | HDOS's log |
 |---|---|---|---|

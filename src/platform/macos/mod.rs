@@ -25,7 +25,7 @@ use crate::store::SecretStore;
 
 pub const STORE_MESSAGE: &str = "Lodestone couldn't read its saved logins — allow access when macOS asks, or re-add the account";
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again";
-/// The user installs RuneLite.app and may choose which one to use.
+/// The user may choose a RuneLite.app instead of the official one.
 pub const CHOOSES_RUNELITE: bool = true;
 pub const RS3_ENTRY: &str = "RuneScape.app";
 pub const RS3_DOWNLOAD_SIZE: &str = "~15 MB";

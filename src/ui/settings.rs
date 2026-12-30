@@ -603,14 +603,24 @@ impl LodestoneApp {
 
     /// macOS: which RuneLite.app is used.
     fn runelite_choice(&mut self, ui: &mut Ui) {
-        let detail = match (&self.runelite_found, &self.runelite_app) {
-            (Some(p), Some(_)) => format!("Using {}", p.display()),
-            (Some(p), None) => format!("Found automatically: {}", p.display()),
-            (None, _) => "Not found. Install RuneLite in Applications or choose it here.".into(),
+        let detail = match (&self.runelite_app, &self.runelite_found) {
+            (Some(_), Some(p)) => {
+                format!("Using {}. Clients can share one Dock icon", p.display())
+            }
+            (Some(_), None) => {
+                "The RuneLite.app you chose isn’t there. Choose it again or use the official one."
+                    .into()
+            }
+            (None, _) => match &self.runelite_version {
+                Some(v) => {
+                    format!("Official version {v}, with a Dock icon for each character")
+                }
+                None => "Not installed yet. The first start downloads it.".into(),
+            },
         };
         let can_choose = self.can_act() && !self.is_picking();
         let is_own_choice = self.runelite_app.is_some();
-        entry(ui, "RuneLite.app", &detail, |ui| {
+        entry(ui, "RuneLite", &detail, |ui| {
             ui.add_enabled_ui(can_choose, |ui| {
                 if widgets::button(ui, "Choose", "Choose RuneLite.app").clicked() {
                     self.pick = Some(Pick::RuneLiteApp);
@@ -619,8 +629,7 @@ impl LodestoneApp {
         });
         if is_own_choice {
             ui.add_enabled_ui(can_choose, |ui| {
-                let text = "Find automatically";
-                if widgets::button(ui, text, "Find RuneLite.app automatically").clicked() {
+                if widgets::button(ui, "Use official", "Use the official RuneLite").clicked() {
                     self.send(Task::Other, Command::SetRuneLiteApp { path: None });
                 }
             });

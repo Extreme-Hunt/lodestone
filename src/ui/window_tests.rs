@@ -1289,6 +1289,37 @@ fn the_dots_can_be_hidden_and_the_order_stays() {
     }
 }
 
+#[test]
+#[cfg(target_os = "macos")]
+fn runelite_on_a_mac_is_the_official_one_or_an_own_choice() {
+    let settings =
+        |app: Option<&str>, found: Option<&str>, version: Option<&str>| Event::SettingsChanged {
+            runelite_app: app.map(Into::into),
+            runelite_found: found.map(Into::into),
+            runelite_version: version.map(Into::into),
+            rs3_version: None,
+            old_school_version: None,
+        };
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Old School");
+    assert!(w.sees("Not installed yet. The first start downloads it."));
+    assert!(w.sees("Choose RuneLite.app") && !w.sees("Use the official RuneLite"));
+    let original = "/x/runelite/original/RuneLite.app";
+    w.tell([settings(None, Some(original), Some("2.8.1"))]);
+    assert!(w.sees("Official version 2.8.1, with a Dock icon for each character"));
+    assert!(!w.sees(original) && !w.sees("Use the official RuneLite"));
+
+    let own = "/Applications/Mine.app";
+    w.tell([settings(Some(own), Some(own), Some("2.8.1"))]);
+    assert!(w.sees("Using /Applications/Mine.app. Clients can share one Dock icon"));
+    w.tell([settings(Some(own), None, None)]);
+    assert!(w.sees("The RuneLite.app you chose isn’t there."));
+    assert!(w.sees("Choose RuneLite.app"));
+    w.click("Use the official RuneLite");
+    let official = Command::SetRuneLiteApp { path: None };
+    assert_eq!(w.commands.try_recv(), Ok(official));
+}
+
 fn write(w: &mut Window, field: &str, text: &str) {
     w.harness.get_by_label(field).focus();
     w.harness.run_steps(2);

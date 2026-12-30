@@ -65,20 +65,25 @@ fn version(text: &Value) -> String {
 
 /// Reads GitHub's answer for [`RUNELITE_RELEASE_URL`].
 pub fn latest_runelite(json: &[u8]) -> Result<Release, RuneLiteError> {
+    latest_runelite_file(json, "RuneLite.jar")
+}
+
+/// The same for another file of the release.
+pub fn latest_runelite_file(json: &[u8], name: &str) -> Result<Release, RuneLiteError> {
     let release = parse(json, RUNELITE)?;
-    let jar = release["assets"]
+    let file = release["assets"]
         .as_array()
-        .and_then(|a| a.iter().find(|a| a["name"] == "RuneLite.jar"))
+        .and_then(|a| a.iter().find(|a| a["name"] == name))
         .ok_or(RuneLiteError::Malformed(RUNELITE))?;
     Ok(Release {
-        url: github_url(&jar["browser_download_url"], RUNELITE_FILES, RUNELITE)?,
+        url: github_url(&file["browser_download_url"], RUNELITE_FILES, RUNELITE)?,
         sha256: checksum(
-            jar["digest"]
+            file["digest"]
                 .as_str()
                 .and_then(|d| d.strip_prefix("sha256:")),
             RUNELITE,
         )?,
-        size: jar["size"].as_u64().unwrap_or(0),
+        size: file["size"].as_u64().unwrap_or(0),
         version: version(&release["tag_name"]),
     })
 }
@@ -140,6 +145,22 @@ pub mod tests {
         let j = java(&java_json(&sha(), 6)).unwrap();
         assert_eq!(j.url.as_str(), JAVA_URL);
         assert_eq!((j.size, j.version.as_str()), (6, "17.0.21.1+2"));
+    }
+
+    #[test]
+    fn the_dmg_is_found_by_its_name() {
+        let mut v = runelite_json(&sha(), 5, "2.8.1");
+        let files = "https://github.com/runelite/launcher/releases/download/2.8.1/";
+        for (name, size) in [("RuneLite-aarch64.dmg", 7), ("RuneLite-x64.dmg", 8)] {
+            let asset = json!({"name": name, "size": size, "digest": format!("sha256:{}", sha()),
+                "browser_download_url": format!("{files}{name}")});
+            v["assets"].as_array_mut().unwrap().push(asset);
+            let found = latest_runelite_file(v.to_string().as_bytes(), name).unwrap();
+            assert_eq!(found.url.as_str(), format!("{files}{name}"));
+            assert_eq!((found.size, found.version.as_str()), (size, "2.8.1"));
+        }
+        let missing = latest_runelite_file(v.to_string().as_bytes(), "RuneLite.dmg");
+        assert!(matches!(missing, Err(RuneLiteError::Malformed(_))));
     }
 
     #[test]

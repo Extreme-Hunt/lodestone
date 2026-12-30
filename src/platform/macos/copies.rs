@@ -70,16 +70,21 @@ fn make(app: &App, original: &Path, folder: &Path) -> Result<(), LaunchError> {
         remove(&new)?;
         // A clone where the disk can do that, which takes no space.
         run(Command::new("/bin/cp").arg("-Rcp").args([original, &new]))?;
-        let how = if copy.exists() {
-            RenameFlags::EXCHANGE
-        } else {
-            RenameFlags::NOREPLACE
-        };
-        Ok(renameat_with(CWD, &new, CWD, &copy, how)?)
+        put_in_place(&new, &copy)
     })();
     // The old one, or a new one that isn't complete.
     let _ = remove(&new);
     made.map_err(LaunchError::Copy)
+}
+
+/// Afterwards the old one, if there was one, is at `new`.
+pub fn put_in_place(new: &Path, at: &Path) -> std::io::Result<()> {
+    let how = if at.exists() {
+        RenameFlags::EXCHANGE
+    } else {
+        RenameFlags::NOREPLACE
+    };
+    Ok(renameat_with(CWD, new, CWD, at, how)?)
 }
 
 /// Removes the copies of characters that aren't in `keep`, except those in use.
@@ -173,7 +178,7 @@ fn program_of(pid: c_int) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::ffi::OsStr;
     use std::os::unix::fs::MetadataExt;
     use std::process::{Child, Command};
@@ -188,7 +193,7 @@ mod tests {
         is_outdated: older_version,
     };
 
-    fn signature(app: &Path) -> Result<(), VerifyError> {
+    pub fn signature(app: &Path) -> Result<(), VerifyError> {
         run(Command::new("/usr/bin/codesign")
             .args(["--verify", "--strict"])
             .arg(app))

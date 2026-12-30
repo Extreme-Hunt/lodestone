@@ -53,7 +53,7 @@ pub enum RuneLiteError {
 
 impl RuneLiteError {
     /// A short class for why an update did not happen.
-    fn reason(&self) -> &'static str {
+    pub fn reason(&self) -> &'static str {
         match self {
             Self::Download(DownloadError::Http(_)) => "network problem",
             Self::Io(_) => "disk problem",

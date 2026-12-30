@@ -7,6 +7,8 @@ mod disk;
 mod keychain;
 mod launch;
 pub mod login;
+#[allow(dead_code)] // until the launcher uses it
+mod runelite;
 pub mod update;
 mod verify;
 

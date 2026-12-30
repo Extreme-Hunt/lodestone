@@ -9,15 +9,15 @@ The first account uses the normal RuneLite folder, and every later one gets its 
 plugins and settings differ per account, unless the user syncs them with a RuneLite account. Most people expect the
 same RuneLite everywhere, as with RuneLite on its own.
 
-**Goal:** every new account uses the normal RuneLite folder. There is no setting for it.
+**Goal:** every account uses the normal RuneLite folder, new and existing ones. There is no setting for it.
 
 **Not a goal**
 
 - Separate folders made by Lodestone, per account or per character. RuneLite's profiles do that: one can be set as the
   default of a character, and RuneLite then switches to it at the login.
-- Migration. Lodestone doesn't move, merge or switch anything for existing accounts, and offers no button for it.
+- Migration. Lodestone doesn't copy, move, merge or delete anything. Who wants something from an old folder copies it.
 
-**Must not happen:** settings of an existing user that seem gone after an update.
+**Must not happen:** an old folder that is changed or deleted.
 
 ## How it is now
 
@@ -39,12 +39,13 @@ any other. RuneLite locks its profiles while it saves them, so it expects that c
 
 ## Design
 
-- A new account gets the user's home folder as its RuneLite home, so `~/.runelite`.
-- Existing accounts keep the folder that is saved for them, also in `Games/Jagex-Profiles`.
-- **Change folder** stays as it is. Who wants an existing account in the shared folder picks their home folder there, and
-  copies over what they want to keep themselves. The changelog says how.
-- New accounts no longer take over the only unused folder in `Games/Jagex-Profiles`: Lodestone can't know whose it was.
-  It stays, and can be picked with Change folder. The changelog says so.
+- Every account uses the user's home folder as its RuneLite home, so `~/.runelite`. After the update that is also so
+  for accounts that had their own folder, or one that the user had chosen.
+- The old folders stay as they are, in `Games/Jagex-Profiles` or elsewhere. Lodestone no longer looks at them.
+- **Change folder** stays, for who still wants another one, and for home folders with letters that Java can't read. What
+  was chosen before the update doesn't count, so it has to be chosen again.
+- The changelog starts with this: which folder is used now, that the old ones are still there and where, and how to
+  copy a profile or go back to an old folder with Change folder.
 - The text "Each account has its own RuneLite folder and launch options" goes. In its place a tip: "For other plugins
   per character, link a RuneLite profile to that character."
 
@@ -52,19 +53,20 @@ Accounts that share the folder also share RuneLite's launch options, such as mem
 
 ### In the code
 
-- `src/accounts.rs`: `default_runelite_home`, `DefaultHome`, the search for unused folders and `PROFILES_DIR` go. The
-  home folder takes their place.
+- `src/settings.rs`: the saved `runelite_home` is no longer read. A new optional field holds a folder that is chosen from
+  now on; without it, the home folder is used. So old settings load without being converted.
+- `src/accounts.rs`: `default_runelite_home`, `DefaultHome`, the search for unused folders and `PROFILES_DIR` go.
 - `src/controller.rs`: the message about a reused folder goes.
-- `src/ui/settings.rs`: the text. The saved settings keep their form, so nothing has to be converted.
+- `src/ui/settings.rs`: the text.
 - README ("Where things are"), smoke test and changelog.
 
 ## Testing
 
 Automatic:
 
-- the first and every later new account gets the home folder, also when `Games/Jagex-Profiles` has folders
-- settings from 0.5.0 load, and no account changes folder
-- an account that signs in again keeps its folder
+- every account gets the home folder, new or from settings of 0.5.0, whatever folder was saved there
+- a folder that is chosen after the update is used, and is still there after a restart
+- nothing in the old folders changes
 
 By hand, on each system:
 
@@ -72,5 +74,5 @@ By hand, on each system:
    are closed and started again.
 2. Two clients that start right after each other for the first time, while RuneLite still downloads its files.
 3. Two characters with their own default profile each get the right one.
-4. An existing user with a folder in `Games/Jagex-Profiles` updates: nothing changes. After they pick their home folder with
-   Change folder, the shared settings are used and the old folder is still there.
+4. An existing user with a folder in `Games/Jagex-Profiles` updates: RuneLite starts with the settings of `~/.runelite`,
+   and the old folder is unchanged. Change folder brings it back.

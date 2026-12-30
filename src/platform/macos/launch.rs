@@ -205,6 +205,9 @@ pub fn runelite_command(app: &Path, home: &Path, id: &LaunchIdentity) -> Command
 fn at_home(mut cmd: Command, home: &Path) -> Command {
     cmd.env("HOME", home);
     cmd.env(HOME_OVERRIDE, home);
+    // No other program may look inside it for the login. RuneLite passes this
+    // to the game itself, but at first not to its own launcher.
+    cmd.env("_JAVA_OPTIONS", options::NO_ATTACH);
     // RuneLite's launcher reads `settings.json` from the folder it starts in.
     // `/` can't be written to, so nobody can put one there, and the launcher
     // then uses the one in the home folder, which `verify` has checked.
@@ -336,6 +339,12 @@ mod tests {
         assert_eq!(
             env_of(&cmd, "CFFIXED_USER_HOME"),
             Some(Some("/h/rl".into()))
+        );
+        // From the very first start, when RuneLite hasn't written it in its
+        // own config yet.
+        assert_eq!(
+            env_of(&cmd, "_JAVA_OPTIONS"),
+            Some(Some("-XX:+DisableAttachMechanism".into()))
         );
     }
 

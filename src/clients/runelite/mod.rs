@@ -98,7 +98,7 @@ pub fn command(
     // An environment variable, because RuneLite starts a second Java that
     // doesn't get this one's options.
     cmd.env("JAVA_TOOL_OPTIONS", option);
-    cmd.args(["-XX:+DisableAttachMechanism", "-jar"]);
+    cmd.args([options::NO_ATTACH, "-jar"]);
     cmd.arg(&installed.jar);
     cmd.current_dir(work_dir);
     Ok(cmd)

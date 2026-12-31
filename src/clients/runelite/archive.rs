@@ -1,4 +1,4 @@
-//! Unpacks the Java download (zip on Windows, tar.gz on Linux).
+//! Unpacks the Java download (zip on Windows, else tar.gz).
 
 use std::collections::BTreeMap;
 use std::fs;

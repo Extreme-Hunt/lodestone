@@ -31,8 +31,8 @@ case "${1:-}" in
 Lodestone is removed. These are kept; delete them yourself if you want to:
   settings:                          $CONFIG/lodestone
   games and Java:                    $DATA/lodestone
-  RuneLite folders of your accounts: $HOME/.runelite
-                                     $HOME/Games/Jagex-Profiles
+  what the games keep, also several GB: $HOME/.runelite, $HOME/hdos and $HOME/Jagex
+  RuneLite folders of version 0.5.0 and older: $HOME/Games/Jagex-Profiles
   logins: in your password store, named "Lodestone: Jagex account"
 Removing the accounts in Lodestone before uninstalling also signs them out.
 EOF

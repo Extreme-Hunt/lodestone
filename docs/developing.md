@@ -83,6 +83,9 @@ measurements are in [the design](plans/2026-12-30-1-dock-icons-design.md).
     cargo clippy --all-targets -- -D warnings
     cargo test --lib live -- --ignored     # real downloads and password store
 
+GitHub refuses code that `cargo fmt --check` or `cargo clippy --all-targets -- -D warnings` complains about. What
+Lodestone aims for is in [quality.md](quality.md).
+
 Pictures of every state of the window, with today's news, in the folder that you name:
 
     LODESTONE_PICTURES=<folder> cargo test --lib pictures -- --ignored
@@ -97,7 +100,7 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | To change | Edit |
 |-----------|------|
 | Anything that differs per system | `src/platform/<system>/` |
-| Allow a new RuneLite JVM option (macOS) | `vmarg_allowed` in `src/platform/macos/verify.rs` (read what the option does first) |
+| Allow a new option for RuneLite's Java | `vmarg_allowed` in `src/clients/runelite/options.rs` (read what the option does first) |
 | Jagex endpoints and client ids | `src/auth/consts.rs` |
 | RuneLite and Java downloads (Windows, Linux; Java also for HDOS on macOS) | `src/clients/runelite/` |
 | HDOS: its launcher and checksum, and how it gets the login | `src/clients/hdos.rs` |
@@ -106,6 +109,7 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | Running RS3 from an app per character (macOS) | `src/platform/macos/rs3_game.rs` |
 | Download of Jagex's own clients: RS3 and Old School (Windows, macOS) | `src/clients/rs3/` |
 | RS3 download and Jagex's key (Linux) | `src/platform/linux/rs3.rs`, `appimage.rs` |
+| The Flatpak that isn't there yet | `src/platform/linux/flatpak.rs`, `portal.rs` and `packaging/linux/flatpak/`. Lodestone already works inside one; the file that builds it is still to come |
 | What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |
 | Allow another host in the sign-in window (the error names it) | `LOGIN_ALLOWED_HOSTS` in `src/auth/consts.rs`. First check what the named host is: the first blocked host may be an unrelated frame, not the cause. Only add hosts the Jagex sign-in genuinely needs |
 | Updating itself | `src/update.rs`, and `update.rs` per system. Only copies made by `packaging/` do it, and only with a list signed by the key in `assets/keys/lodestone-update.der` |

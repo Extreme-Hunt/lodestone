@@ -40,6 +40,12 @@ use crate::tray::Tray;
 
 pub const STORE_MESSAGE: &str =
     "Windows couldn't read or save this login — restart Lodestone and try again";
+/// The program in the folder of a Java.
+pub const JAVA_PROGRAM: &str = "bin/java.exe";
+/// Whether quitting can end Lodestone before its window has closed.
+pub const QUITS_AT_ONCE: bool = false;
+/// For when Lodestone was told to start by itself and doesn't.
+pub const STARTUP_HINT: Option<&str> = None;
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again. If it keeps failing, install Microsoft's WebView2 Runtime";
 pub const CAN_SHOW: bool = true;
 pub const CHOOSES_RUNELITE: bool = false;

@@ -208,9 +208,7 @@ impl LodestoneApp {
         if widgets::checkbox(ui, by_itself, text).clicked() {
             self.set_starts_by_itself(!by_itself);
         }
-        if cfg!(target_os = "macos") && by_itself {
-            let text =
-                "If it doesn’t start, switch it on in System Settings, General, Login Items.";
+        if let Some(text) = platform::STARTUP_HINT.filter(|_| by_itself) {
             ui.label(RichText::new(text).size(14.0).color(theme::WEAK_TEXT));
             ui.add_space(6.0);
         }

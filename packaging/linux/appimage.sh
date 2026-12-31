@@ -83,6 +83,7 @@ mkdir -p "$DOC"
         cp -L "/usr/share/doc/$package/copyright" "$DOC/$package.txt"
     done < "$WORK/packages"
 } > "$DOC/README.txt"
+cp packaging/licences/AppImageRuntime.txt "$DOC/appimage-runtime.txt"
 
 # ---- One file ----
 # The part that mounts it, by the AppImage project.

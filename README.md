@@ -148,6 +148,10 @@ Lodestone never saves a login unencrypted, but the systems differ:
 So on Windows and Linux, a malicious program running as you can read your saved
 logins. Without asking for a password at every start, a launcher can't prevent that.
 
+This is about the *saved* logins. A game that is running has the login of its session, and RuneLite and Jagex's own
+clients only take it in a way that other programs of the same user can read, on a Mac too. Such a program could also
+change your launch command. So on every system: a malicious program that already runs as you can play as you.
+
 HDOS is an exception while it starts: it gets the login of that session from a file in Lodestone's folder that only your
 user can open. Without it, HDOS would show the login where other users may read it. Lodestone removes the file some
 seconds after HDOS's launcher ends, or at its next start when you closed Lodestone in between. HDOS's Java writes no
@@ -217,7 +221,8 @@ Up to version 0.5.0 every account after the first had its own folder, in `Games/
 Lodestone doesn't use those any more, but they are still there. To take a profile along, import it in RuneLite: its file
 is in `.runelite/profiles2` of the old folder.
 
-Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first. On a Mac,
+Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first, with
+an internet connection: Lodestone tells you when Jagex couldn't be told. On a Mac,
 also switch off "Start Lodestone when you sign in to your computer" before you move Lodestone to the Bin.
 
 ## When something goes wrong
@@ -227,7 +232,7 @@ also switch off "Start Lodestone when you sign in to your computer" before you m
 - `log.txt` in the settings folder has the cause of what went wrong, without your logins or account names. It stays
   on your computer and is at most 200 KB. Look through it before you add it to a report.
 - Ctrl and + make everything in the window larger, Ctrl and - smaller.
-- RuneLite's own logs are in `.runelite/logs` in the account's RuneLite folder.
+- RuneLite's own logs are in `.runelite/logs` in your home folder.
 - Settings file damaged: Lodestone names the file. Delete it and add the accounts again.
 - Overlays that work through `LD_PRELOAD` don't reach the games on Linux:
   Lodestone removes it, since it can load any code into them.

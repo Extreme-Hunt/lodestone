@@ -20,7 +20,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P8 | Start RS3 | downloads, then starts logged in as the character | | |
 | P9 | Start RS3 for a second character | record whether both run | | |
 | P10 | Change one byte of `games/runelite/runelite-….jar`, start RuneLite | "damaged or changed; downloading them again", then it starts | | |
-| P11 | Go offline and start RuneLite | "Offline — check your connection and try again"; the account is not marked | | |
+| P11 | Go offline and start RuneLite | "Jagex can’t be reached — check your connection, any VPN and your computer’s clock, and try again"; the account is not marked | | |
 | P12 | End Lodestone in the task manager while the login window is open | the login window closes within a second | | |
 | P13 | Linux: lock the password store, start a game | the desktop asks to unlock; cancelling gives a message and doesn't mark the account | n/a | |
 | P14 | Remove an account | gone after a restart; `~/.runelite` is still there | | |
@@ -71,7 +71,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | # | Check | Expected | Observed |
 |---|-------|----------|----------|
 | 0 | Since the Windows and Linux work: put a harmless `{"scale":2}` in `<home>/.runelite/launcher/settings.json` and start RuneLite | RuneLite uses it (it is twice as large), which shows that this is the file its launcher reads | |
-| 1 | `LODESTONE_TEST_RS3_APP=/path/to/an/installed/RuneScape.app cargo test --lib -- --ignored --skip readme_images` (library tests only: the login-window test is item 2, and `real_rs3_verifies` needs that variable) | passes (keychain, signatures, live RS3 install). The keychain test runs unsigned, so it does not prove the signed-app grant: S3 does | |
+| 1 | `LODESTONE_TEST_RS3_APP=/path/to/an/installed/RuneScape.app LODESTONE_TEST_RUNELITE_APP=/path/to/an/installed/RuneLite.app LODESTONE_TEST_JAVA=/path/to/a/JDK/bin/java cargo test --lib -- --ignored --skip readme_images --skip pictures` (library tests only: the login-window test is item 2, and `real_rs3_verifies` needs the first variable) | passes (keychain, signatures, live RS3 install). The keychain test runs unsigned, so it does not prove the signed-app grant: S3 does | |
 | 2 | Login window | 500x800; Cmd-V and Cmd-A work; closing the window reports Cancelled; Cmd-Q reports Cancelled; a full sign-in reports Captured. The first three are also covered by `cargo test --test helper_smoke -- --ignored --nocapture` | |
 | 3 | Add both Jagex accounts | the second starts at an empty form (no reuse of the first login) | |
 | 4 | Consent loads right after stage-1 capture | consent page appears. If it fails, record it and add the `Continue` round-trip | |
@@ -86,12 +86,12 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | 10 | RuneLite update adding a JVM option | launch is blocked until the allow-list is updated. To spot it: the refusal message names the new option; compare against `vmarg_allowed` in `src/clients/runelite/options.rs` and add it only after reading what it does | |
 | 11 | RS3: two different characters at once | both run. If it fails, record the symptom; fallback is a per-account `HOME` (new task) | |
 | 12 | Remove an account, and later the last one | the other accounts still start a game; after the last one `security find-generic-password -s local.lodestone.account` reports not found | |
-| 12a | Update from 0.5.0 with two accounts and start a game for each | macOS asks for each account once more; then Keychain Access has one item of Lodestone, "all-accounts" | |
+| 12a | Update from 0.5.0 with two accounts and start a game for each | macOS asks for each account once more; then Keychain Access has one item of Lodestone, "all-accounts-1" or "all-accounts-2" | |
 | 13 | Renewal: after a session expires (or revoke it on another device), launch | renewal happens. Record whether the refresh-token path works or falls back to "Sign-in needed" | |
 | 14 | Search `log.txt` in the settings folder, the games' logs and the terminal output of the whole run for any session or token value | none present | |
 | 15 | Tampered copies: with every game closed, append one byte to a `RuneLite.jar` inside `~/Library/Application Support/Lodestone/characters/<id>/RuneLite.app` and launch that character. Then add `"-javaagent:/tmp/x.jar"` to `vmArgs` in its `Contents/Resources/config.json` and launch again | the first time the copy is made again and starts; the second time it is refused with a message that names the option, and the file stays as it is. Delete the copy afterwards | |
 | 15a | Choose a RuneLite.app of your own in Settings with one byte appended to its `RuneLite.jar`, and launch | refused with "Refusing to launch: … failed code-signature verification"; no RuneLite window appears. "Use official" resets it | |
-| 16 | Offline launch: turn Wi-Fi off, launch RuneLite for a signed-in account | error "Offline — check your connection and try again"; the account is not marked "needs sign-in" and launches again once Wi-Fi is back | |
+| 16 | Offline launch: turn Wi-Fi off, launch RuneLite for a signed-in account | error "Jagex can’t be reached — check your connection, any VPN and your computer’s clock, and try again"; the account is not marked "needs sign-in" and launches again once Wi-Fi is back | |
 | 17 | RS3 offline fallback with RS3 already installed: block only the CDN (add `127.0.0.1 jagex.akamaized.net` to `/etc/hosts`), launch RS3, then remove the line | info "Couldn't update RuneScape (network problem); using the installed version", and RS3 launches. With no RS3 installed (move `~/Library/Application Support/Lodestone/RuneScape.app` aside), the same launch is an error "Couldn't download RuneScape — check your connection" | |
 | D1 | Two logged-in characters of the same account, with RuneLite and then with the official Old School client; `killall Dock` | each keeps its own icon, and each icon opens its own window | |
 | D2 | The same on a Mac where Lodestone never had RuneLite | it downloads RuneLite once, and macOS doesn't say that anything is damaged or ask to change other apps | |

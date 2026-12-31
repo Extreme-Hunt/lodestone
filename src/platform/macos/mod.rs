@@ -1,4 +1,4 @@
-//! macOS: login keychain, code signatures, and the user's own RuneLite.app.
+//! macOS: login keychain, code signatures, and an app for every character's game.
 
 mod consts;
 mod copies;
@@ -31,6 +31,13 @@ use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
 
 pub const STORE_MESSAGE: &str = "Lodestone couldn't read its saved logins — allow access when macOS asks, or re-add the account";
+/// The program in the folder of a Java.
+pub const JAVA_PROGRAM: &str = "Contents/Home/bin/java";
+/// Whether quitting can end Lodestone before its window has closed.
+pub const QUITS_AT_ONCE: bool = true;
+/// For when Lodestone was told to start by itself and doesn't.
+pub const STARTUP_HINT: Option<&str> =
+    Some("If it doesn’t start, switch it on in System Settings, General, Login Items.");
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again";
 /// The user may choose a RuneLite.app instead of the official one.
 pub const CHOOSES_RUNELITE: bool = true;
@@ -179,7 +186,7 @@ pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
     }))
 }
 
-/// Not asked here: RuneLite.app brings its own Java.
+/// Java on macOS reads every name.
 pub fn java_can_read(_text: &str) -> bool {
     true
 }

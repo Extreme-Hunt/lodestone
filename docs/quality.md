@@ -19,7 +19,7 @@ When two of these pull in different directions, the higher one wins.
 |---|---|---|
 | Correctness | Every bug that is fixed has a test that failed first | the commit |
 | Errors | No `unwrap`, `expect` or `panic!` on input from a file, the network or the system. Every failure that the user notices has a text that says what to do. Causes that the window leaves out are in `log.txt` | search, tests |
-| Concurrency | The window never waits for the network, a disk or another program. One worker changes the logins and settings | review |
+| Concurrency | The window never waits for the network or another program, and for the disk only for something tiny that the user clicked. One worker changes the logins and settings | review |
 | Data | A file is replaced in one step. Stopping at any moment leaves the old or the new one. Files of 0.5.0 still load | tests |
 | Security | No login in a command line, an environment that others can read, a log or an error text. Every download over HTTPS, limited in size, and checked before it runs | tests, review |
 | Privacy | No usage data, no account names or logins in `log.txt`. The README names every address that Lodestone contacts | search |
@@ -32,10 +32,10 @@ When two of these pull in different directions, the higher one wins.
 | Structure | Code per system only in `src/platform`. The window knows no files or network, only commands and events | review |
 | Tests | Every rule in this table about logins, checks and data has a test. The suite takes under a minute | `cargo test` |
 | Finding problems | `log.txt` shows the cause of every failed start, download and update | review |
-| Recovery | Offline, installed games still start. A failed update leaves the old version | tests |
+| Recovery | When a game's maker can't be reached, the installed one still starts; only signing in to Jagex needs the internet. A failed update leaves the old version | tests |
 | Systems | Windows 10, Ubuntu 22.04 and macOS 15, or newer. Clippy without warnings on all three | CI |
-| Using it | Everything works with only the keyboard, and has a name for a screen reader. Text has a contrast of 4.5:1. Nothing is cut off at 720 by 560 | tests |
-| Language | English only. Names with any letters show and work. Dates and times say their time zone | tests |
+| Using it | Everything works with only the keyboard, and has a name for a screen reader. Text has a contrast of 4.5:1. Nothing is cut off at 720 by 560 | tests; `pictures_of_every_state` to look at |
+| Language | English only. Names with any letters show and work. Times say their time zone | by looking, as other alphabets come from the system's fonts |
 | Law | GPL notice and licences of everything that is shipped. Says that it isn't Jagex's | release |
 
 Not a goal: many users at once, a server, translations, touch screens.

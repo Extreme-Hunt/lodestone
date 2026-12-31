@@ -1795,7 +1795,7 @@ fn removing_an_account_is_asked_twice() {
     w.click("Remove Ironman#5678 from Lodestone");
     let remove = Command::Remove { sub: "b".into() };
     assert_eq!(w.commands.try_recv(), Ok(remove));
-    assert!(!w.sees("RuneLite settings folder"), "the dialog closes");
+    assert!(!w.sees("Remove Ironman#5678 from Lodestone"), "it closes");
 }
 
 #[test]
@@ -2471,13 +2471,15 @@ fn pictures_of_every_state() {
         shoot(&mut w, &format!("settings-{page}"));
     }
     w.press(Key::Escape);
-    let jar = PathBuf::from("C:/Users/Someone/runelite/client/build/libs/client-shaded.jar");
-    w.harness.state_mut().prefs.runelite_jar = Some(jar);
+    if !crate::platform::CHOOSES_RUNELITE {
+        let jar = PathBuf::from("C:/Users/Someone/runelite/client/build/libs/client-shaded.jar");
+        w.harness.state_mut().prefs.runelite_jar = Some(jar);
+    }
     open_settings(&mut w, "Old School");
     write(&mut w, "RuneLite launch command", "gamemoderun");
     w.press(Key::Tab);
     w.harness
-        .get_by_label("Change your own RuneLite jar")
+        .get_by_label("RuneLite launch command")
         .scroll_to_me();
     shoot(&mut w, "settings-advanced");
     w.harness
@@ -2524,6 +2526,7 @@ fn pictures_of_every_state() {
     }
     w.press(Key::Escape);
     w.harness.state_mut().prefs.old_school_client = Client::RuneLite;
+    w.harness.run_steps(4);
     w.click("Play RuneLite as Stonecutter");
     w.click("Play RuneLite as Lone Pine");
     w.tell([Event::Progress(0.62)]);

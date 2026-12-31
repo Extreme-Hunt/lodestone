@@ -16,12 +16,12 @@ use macos as system;
 use windows as system;
 
 pub use system::{
-    CAN_SHOW, CHOOSES_RUNELITE, Family, HAS_TRAY, LOGIN_START_MESSAGE, OLD_SCHOOL,
-    RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE, app_id, cache_dir, create_file,
-    create_private_dir, create_private_file, data_dir, detach, games_home, is_injection_var,
-    is_locked, is_updated_by_system, java_can_read, login, old_school_installer, open_address,
-    open_store, rs3_installer, run_helper, settings_dir, show, startup, summon, system_launcher,
-    tray, update,
+    CAN_SHOW, CHOOSES_RUNELITE, Family, HAS_TRAY, JAVA_PROGRAM, LOGIN_START_MESSAGE, OLD_SCHOOL,
+    QUITS_AT_ONCE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STARTUP_HINT, STORE_MESSAGE, app_id, cache_dir,
+    create_file, create_private_dir, create_private_file, data_dir, detach, games_home,
+    is_injection_var, is_locked, is_updated_by_system, java_can_read, login, old_school_installer,
+    open_address, open_store, rs3_installer, run_helper, settings_dir, show, startup, summon,
+    system_launcher, tray, update,
 };
 
 #[cfg(test)]

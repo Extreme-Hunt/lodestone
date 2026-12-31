@@ -12,7 +12,7 @@
   <description>
     <p>Lodestone keeps several Jagex accounts signed in. Sign in once per account, then start any of your characters with one click.</p>
     <ul>
-      <li>Starts RuneLite and RuneScape 3, and opens Dragonwilds in Steam</li>
+      <li>Starts RuneLite, HDOS and RuneScape 3, and opens Dragonwilds in Steam</li>
       <li>Gives all your accounts the same RuneLite plugins and settings</li>
       <li>Shows the news, maintenance notices and how many people are playing</li>
       <li>Keeps logins in the password store of your desktop</li>
@@ -23,11 +23,11 @@
   <screenshots>
     <screenshot type="default">
       <caption>The news, and the Play button with your characters</caption>
-      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/v0.4.0/docs/full-view.png</image>
+      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/v0.5.0/docs/full-view.png</image>
     </screenshot>
     <screenshot>
       <caption>The simple view, with a button per game for every character</caption>
-      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/v0.4.0/docs/simple-view.png</image>
+      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/v0.5.0/docs/simple-view.png</image>
     </screenshot>
   </screenshots>
   <url type="homepage">https://github.com/Extreme-Hunt/lodestone</url>

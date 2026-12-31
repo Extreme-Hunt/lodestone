@@ -37,7 +37,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
-      # Nobody has tried Jagex's clients on a Mac yet; at least their signatures must be accepted.
+      # Jagex's clients of today must still be accepted.
       - run: cargo test --locked --lib live_installs -- --ignored
   windows:
     runs-on: windows-latest

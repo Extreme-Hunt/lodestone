@@ -21,17 +21,10 @@ use super::release::{
 use crate::clients::Step;
 use crate::clients::download::{DownloadError, Web, sha256_hex};
 use crate::files::remove;
-use crate::{log, platform};
+use crate::log;
+use crate::platform::{self, JAVA_PROGRAM};
 
 const RECORD: &str = "installed.json";
-/// In the folder of a Java.
-pub const JAVA_PROGRAM: &str = if cfg!(windows) {
-    "bin/java.exe"
-} else if cfg!(target_os = "macos") {
-    "Contents/Home/bin/java"
-} else {
-    "bin/java"
-};
 /// Where RuneLite was started up to 0.2.6.
 const OLD_WORK_DIR: &str = "work";
 const DAY: i64 = 24 * 60 * 60;

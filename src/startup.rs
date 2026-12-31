@@ -1,6 +1,7 @@
 //! Opening Lodestone by itself when the user signs in to the computer. Every
 //! system has a list for that. The list is what counts and nothing is kept
-//! beside it, so a change made in the system's own settings shows here too.
+//! beside it, so a change made in the system's own settings shows here too. Only macOS
+//! doesn't tell what is switched off under Login Items.
 
 use std::io;
 

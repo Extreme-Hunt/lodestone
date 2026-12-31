@@ -18,6 +18,10 @@ text of its release.
 - **Your own simple view:** Settings has a page for it. Choose which buttons your characters get (RuneLite, the Old School official client, RuneScape) and drag them into the order you want. You can also leave out Dragonwilds, and choose which games show their maintenance notices there.
 - **Simple view:** the names of your characters are no longer cut off when you show many buttons.
 - **One password after an update (Mac):** macOS asks for your password when a new Lodestone wants to use your saved logins. That is now one question, and no longer one for each account. After this update it still asks for each account one last time.
+- **Without a mouse:** the keyboard stays on a button after you used it, and goes back to it when its menu closes. Before, you started at the top of the window again.
+- **When something goes wrong:** `log.txt` now also says why Jagex refused a login and why an update of Lodestone or the news failed. A full disk is named as such.
+- **Removing an account:** Lodestone tells you when Jagex couldn’t be told. When you sign in again, your older login ends.
+- **Your choices are safer:** when the file with them can’t be read, it is kept as `window.json.bad` and no longer replaced.
 - **Settings:** in a narrow window, long texts are no longer cut off.
 
 ## 0.5.0

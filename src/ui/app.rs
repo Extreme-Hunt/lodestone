@@ -1365,9 +1365,8 @@ impl eframe::App for LodestoneApp {
         self.tray = None;
         // The worker ends when nobody can send it anything.
         self.commands = channel().0;
-        // Cmd-Q on a Mac ends Lodestone right after this. Elsewhere the window
-        // closes first.
-        if cfg!(target_os = "macos")
+        // Elsewhere the window closes first.
+        if platform::QUITS_AT_ONCE
             && let Some(worker) = self.finish.take()
         {
             worker.wait(FINISHING);

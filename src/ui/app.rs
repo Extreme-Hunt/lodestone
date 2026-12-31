@@ -1213,8 +1213,10 @@ impl LodestoneApp {
             let started = Instant::now();
             // On Linux this can last as long as the program that it opens; how
             // that one ends is no concern of ours.
-            let failed = open(&address).is_err() && started.elapsed() < OPENING;
-            if failed {
+            if let Err(e) = open(&address)
+                && started.elapsed() < OPENING
+            {
+                crate::log::note("opening another program", &e);
                 let _ = sender.send(failure.to_owned());
             }
             drop(sender);

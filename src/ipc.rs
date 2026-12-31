@@ -147,6 +147,7 @@ fn exchange(exe: &Path, req: &HelperRequest) -> Result<HelperResponse, &'static 
         return Err("could not send the request to the login helper");
     }
     if !status.success() {
+        crate::log::note("signing in, in its own window", &status);
         return Err("login helper exited with an error");
     }
     let body = out

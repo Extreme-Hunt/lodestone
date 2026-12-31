@@ -650,7 +650,7 @@ impl Worker {
             format!("Removed {nick}")
         } else {
             format!(
-                "Removed {nick} from this computer. Jagex couldn’t be told, so its login there may still work for some time."
+                "Removed {nick}. Its login couldn’t be ended at Jagex, so it may still work for some time."
             )
         }));
         self.keep_copies(&settings);

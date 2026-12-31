@@ -193,7 +193,10 @@ pub fn java_can_read(_text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use url::Url;
+
     use super::*;
+    use crate::clients::download::{DownloadError, Reply, Web};
 
     #[test]
     fn the_launch_agent_opens_the_app_where_it_stays() {
@@ -217,6 +220,40 @@ mod tests {
         }
     }
 
+    /// GitHub limits how often one address may ask it something, and its own
+    /// computers share theirs. There `ci.yml` gives a key, for GitHub only.
+    struct WithKey(HttpWeb);
+
+    impl Web for WithKey {
+        fn get(
+            &self,
+            url: &Url,
+            limit: u64,
+            received: &dyn Fn(u64),
+        ) -> Result<Reply, DownloadError> {
+            let key = std::env::var("GH_TOKEN").ok();
+            let Some(key) = key.filter(|_| url.host_str() == Some("api.github.com")) else {
+                return self.0.get(url, limit, received);
+            };
+            let failed = |e: ureq::Error| DownloadError::Http(e.to_string());
+            let mut reply = crate::http::agent()
+                .get(url.as_str())
+                .header("Authorization", format!("Bearer {key}"))
+                .call()
+                .map_err(failed)?;
+            assert_eq!(reply.status(), 200, "{url}");
+            let body = reply.body_mut().with_config().limit(limit);
+            Ok(Reply {
+                body: body.read_to_vec().map_err(failed)?,
+                ..Reply::default()
+            })
+        }
+
+        fn head(&self, url: &Url) -> Result<Reply, DownloadError> {
+            self.0.head(url)
+        }
+    }
+
     #[test]
     #[ignore = "downloads ~35 MB from Jagex's CDN and ~130 MB from RuneLite"]
     fn live_installs_verify() {
@@ -233,7 +270,7 @@ mod tests {
                 let dir = dir.path().join(is_arm.to_string());
                 scope.spawn(move || {
                     let getting = runelite::Getting {
-                        web: &crate::clients::download::HttpWeb::new(),
+                        web: &WithKey(HttpWeb::new()),
                         dir: &dir,
                         check: verify::verify_runelite_original,
                         is_arm,
@@ -246,14 +283,14 @@ mod tests {
                     verify::check_runelite_vmargs(&copy).unwrap();
 
                     let dir = dir.join("hdos");
-                    let web = crate::clients::download::HttpWeb::new();
                     let url = launch::java_url(is_arm);
-                    let java = install::ensure_java(&web, &dir, &url, 0, &|_| {}).unwrap();
+                    let java = install::ensure_java(getting.web, &dir, &url, 0, &|_| {}).unwrap();
                     let copy = launch::hdos_copy(&dir, &java, &dir, &dir.join("1")).unwrap();
                     // The other one needs Rosetta.
                     if is_arm == runelite::is_arm() {
                         let java = copy.join("Contents/Home/bin/java");
-                        let said = std::process::Command::new(java).arg("-version").output();
+                        let mut java = std::process::Command::new(java);
+                        let said = java.arg("-version").env_remove("GH_TOKEN").output();
                         assert!(said.unwrap().status.success());
                     }
                 });

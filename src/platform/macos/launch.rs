@@ -145,13 +145,7 @@ impl Launcher for SystemLauncher {
     ) -> Result<(), LaunchError> {
         let folder = self.runelite_dir().join("options");
         let app = self.runelite_app(app_override, &folder, tell)?;
-        let steps = RealSteps(&Wrapper::default());
-        steps.verify_runelite(&app)?;
-        steps.check_vmargs(&app)?;
-        steps.create_home(home)?;
-        let mut cmd = at_home(clean_command(app.join(RUNELITE_EXE)), home);
-        cmd.arg("--configure");
-        steps.spawn(cmd).map(drop)
+        configure_runelite_with(&RealSteps(&Wrapper::default()), &app, home)
     }
 
     fn hdos(
@@ -218,6 +212,20 @@ impl Launcher for SystemLauncher {
     fn keep_copies_of(&self, character_ids: &[String]) {
         copies::keep_only(&self.characters(), character_ids);
     }
+}
+
+/// Opens RuneLite's own settings, without a login.
+fn configure_runelite_with(
+    steps: &dyn LaunchSteps,
+    app: &Path,
+    home: &Path,
+) -> Result<(), LaunchError> {
+    steps.verify_runelite(app)?;
+    steps.check_vmargs(app)?;
+    steps.create_home(home)?;
+    let mut cmd = at_home(clean_command(app.join(RUNELITE_EXE)), home);
+    cmd.arg("--configure");
+    steps.spawn(cmd).map(drop)
 }
 
 pub fn runelite_command(app: &Path, home: &Path, id: &LaunchIdentity) -> Command {
@@ -487,6 +495,20 @@ mod tests {
             let res = launch_runelite_with(&r, Path::new("/a"), Path::new("/h"), &id());
             assert!(matches!(res, Err(LaunchError::Verify(_))), "{fail}");
             assert_eq!(*r.log.borrow(), ran, "{fail}");
+        }
+    }
+
+    #[test]
+    fn the_settings_of_runelite_open_only_after_its_checks() {
+        for (fail, ran) in [
+            (None, vec!["verify", "vmargs", "mkdir", "spawn"]),
+            (Some("verify"), vec!["verify"]),
+            (Some("vmargs"), vec!["verify", "vmargs"]),
+        ] {
+            let r = Recorder::new(fail);
+            let res = configure_runelite_with(&r, Path::new("/a"), Path::new("/h"));
+            assert_eq!(res.is_ok(), fail.is_none(), "{fail:?}");
+            assert_eq!(*r.log.borrow(), ran, "{fail:?}");
         }
     }
 

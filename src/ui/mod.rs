@@ -190,6 +190,7 @@ fn open_window(
     };
     let result = eframe::run_native("Lodestone", options, Box::new(|cc| Ok(make(cc))));
     if let Err(e) = result {
+        crate::log::note("opening the window", &e);
         let text = format!("Lodestone could not open its window: {e}");
         eprintln!("lodestone: {text}");
         rfd::MessageDialog::new()

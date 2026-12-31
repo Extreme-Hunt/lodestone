@@ -46,14 +46,27 @@ fn line(what: &str, cause: &str) -> String {
     format!("{when}, {version} {os}, {what}: {}\n", clean(cause))
 }
 
-/// On one line, and without what follows a "?" or "#" in an address.
+/// On one line, without the user's name in a path, and without what follows a
+/// "?" or "#" in an address.
 fn clean(text: &str) -> String {
-    let words = text
+    let words = without_home(text);
+    let words = words
         .split_whitespace()
         .map(|word| word.split(['?', '#']).next().unwrap_or_default());
     let text = words.collect::<Vec<_>>().join(" ");
     let printable = text.chars().filter(|c| !c.is_control());
     printable.take(MAX_LINE).collect()
+}
+
+/// A cause may be written in Rust's own way, which doubles a "\\".
+fn without_home(text: &str) -> String {
+    let home = std::env::home_dir().filter(|home| home.file_name().is_some());
+    let Some(home) = home else {
+        return text.to_owned();
+    };
+    let doubled = format!("{home:?}");
+    text.replace(doubled.trim_matches('"'), "~")
+        .replace(&*home.to_string_lossy(), "~")
 }
 
 fn write(path: &Path, line: &str) -> std::io::Result<()> {
@@ -81,6 +94,15 @@ mod tests {
         assert!(line.ends_with(", updating: bad answer from https://a.example/b ok\n"));
         assert!(line.contains(env!("CARGO_PKG_VERSION")));
         assert_eq!(clean(&"x".repeat(999)).len(), MAX_LINE);
+    }
+
+    #[test]
+    fn a_line_does_not_name_the_user() {
+        let file = std::env::home_dir().unwrap().join("Games").join("a.txt");
+        let short = Path::new("~").join("Games").join("a.txt");
+        let plain = format!("can't write {}", file.display());
+        assert_eq!(clean(&plain), format!("can't write {}", short.display()));
+        assert_eq!(clean(&format!("Io({file:?})")), format!("Io({short:?})"));
     }
 
     #[test]

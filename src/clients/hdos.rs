@@ -350,7 +350,13 @@ mod tests {
         let text = fs::read_to_string(&file.0).unwrap();
         let mut lines = text.lines();
         assert_eq!(lines.next(), Some("-DJX_SESSION_ID=sess-123"));
-        assert!(lines.eq(GUARDS));
+        // Written out: without one of these, other programs can get the login.
+        let guards = [
+            "-XX:+DisableAttachMechanism",
+            "-XX:+SuppressFatalErrorMessage",
+            "-XX:-UsePerfData",
+        ];
+        assert!(lines.eq(guards));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

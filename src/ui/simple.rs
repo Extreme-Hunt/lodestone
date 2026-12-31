@@ -71,7 +71,7 @@ impl LodestoneApp {
     fn no_accounts(&mut self, ui: &mut Ui) {
         plate(ui, |ui| {
             row(ui, "Your characters appear here", None, |ui| {
-                ui.add_enabled_ui(self.can_act(), |ui| {
+                widgets::only_when(ui, self.can_act(), |ui| {
                     let text = "Sign in to Jagex";
                     if widgets::button(ui, text, text).clicked() {
                         self.send(Task::Other, Command::AddAccount);
@@ -98,7 +98,7 @@ impl LodestoneApp {
         if account.needs_sign_in {
             let name = format!("Sign in to {} again", account.nickname);
             row(ui, "Sign-in needed", None, |ui| {
-                ui.add_enabled_ui(self.can_act(), |ui| {
+                widgets::only_when(ui, self.can_act(), |ui| {
                     if widgets::button(ui, "Sign in again", &name).clicked() {
                         let sub = account.sub.clone();
                         self.send(Task::Other, Command::ReSignIn { sub });
@@ -184,21 +184,19 @@ impl LodestoneApp {
                 (percent, spoken, Some(p))
             }
         };
-        ui.add_enabled_ui(works, |ui| {
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &spoken));
-            paint(ui, rect, &text, state, works, response.hovered(), progress);
-            widgets::focus_ring(ui, &response);
-            let why = match state {
+        let (rect, response) = ui.allocate_exact_size(size, widgets::clicks(works));
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &spoken));
+        paint(ui, rect, &text, state, works, response.hovered(), progress);
+        widgets::focus_ring(ui, &response);
+        if !works {
+            response.on_hover_text(match state {
                 StartState::Starting(_) => &self.busy_text,
                 StartState::Waiting => "Starts after the one before it",
                 StartState::Ready => "Lodestone is busy with something else",
-            };
-            let response = response.on_disabled_hover_text(why);
-            if works && response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                self.start(start);
-            }
-        });
+            });
+        } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            self.start(start);
+        }
     }
 
     fn dragonwilds_row(&mut self, ui: &mut Ui) {
@@ -322,7 +320,7 @@ fn paint(
     hot: bool,
     progress: Option<f32>,
 ) {
-    let painter = widgets::undimmed(ui);
+    let painter = ui.painter();
     let (fill, color) = match (state, works) {
         (StartState::Ready, true) if hot => (theme::BRIGHT_GOLD, theme::DARK_TEXT),
         (StartState::Ready, true) => (theme::GOLD, theme::DARK_TEXT),

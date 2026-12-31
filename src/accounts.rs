@@ -35,8 +35,6 @@ impl std::fmt::Debug for SessionStatus {
 
 #[derive(Debug, thiserror::Error)]
 pub enum AccountError {
-    #[error("signed in as a different account (expected {expected}, got {got})")]
-    WrongAccount { expected: String, got: String },
     #[error("no such account")]
     NotFound,
     #[error("secure storage failed: {0}")]
@@ -100,20 +98,8 @@ impl Renewal {
 impl Accounts<'_> {
     /// Saves the account's secrets and records it (or updates an existing
     /// entry).
-    pub fn add(
-        &self,
-        settings: &mut Settings,
-        new: NewAccount,
-        reauth_of: Option<&str>,
-    ) -> Result<(), AccountError> {
-        if let Some(expected) = reauth_of
-            && new.sub != expected
-        {
-            return Err(AccountError::WrongAccount {
-                expected: expected.to_owned(),
-                got: new.sub,
-            });
-        }
+    pub fn add(&self, settings: &mut Settings, new: NewAccount) -> Result<(), AccountError> {
+        let older = self.store.load(&new.sub).ok().flatten();
         let secrets = AccountSecrets {
             refresh_token: new.refresh_token,
             session_id: new.session_id,
@@ -124,6 +110,12 @@ impl Accounts<'_> {
                 let _ = self.api.revoke(unsaved);
             }
             return Err(AccountError::Store(e));
+        }
+        // Nobody could end that one later.
+        if let Some(older) = older.and_then(|o| o.refresh_token)
+            && secrets.refresh_token.as_ref() != Some(&older)
+        {
+            let _ = self.api.revoke(&older);
         }
         match settings.accounts.iter_mut().find(|a| a.sub == new.sub) {
             Some(entry) => {
@@ -167,14 +159,17 @@ impl Accounts<'_> {
                 });
             }
             Err(AuthError::Offline) => return Ok(SessionStatus::Offline),
-            // Timeouts, rate limits and server trouble say nothing about the
-            // session: report offline and mark nothing.
-            Err(AuthError::Http {
-                status: 408 | 429 | 500..=599,
-                ..
-            }) => return Ok(SessionStatus::Offline),
-            // 401/403 mean the session is stale, so try to renew it. Other
-            // errors (e.g. a malformed response) are surfaced as they are.
+            // Timeouts, rate limits, server trouble and answers that can't be
+            // read say nothing about the session: report offline and mark
+            // nothing.
+            Err(
+                AuthError::MissingField(_)
+                | AuthError::Http {
+                    status: 408 | 429 | 500..=599,
+                    ..
+                },
+            ) => return Ok(SessionStatus::Offline),
+            // 401/403 mean the session is stale, so try to renew it.
             Err(AuthError::Http {
                 status: 401 | 403, ..
             }) => {}
@@ -255,6 +250,8 @@ impl Accounts<'_> {
             // Says nothing about the account, and keeps the new refresh token.
             Err(e @ AuthError::WrongClock) => return Err(AccountError::Auth(e)),
             Err(e) => {
+                // Its text never holds the token.
+                log::note("checking a renewed login", &e);
                 let outcome = Renewal::from_error(e);
                 if matches!(outcome, Renewal::Rejected)
                     && let Some(new_refresh) = &rotated
@@ -289,15 +286,21 @@ impl Accounts<'_> {
         })
     }
 
-    pub fn remove(&self, settings: &mut Settings, sub: &str) -> Result<(), AccountError> {
-        if let Ok(Some(secrets)) = self.store.load(sub)
-            && let Some(rt) = &secrets.refresh_token
-        {
-            let _ = self.api.revoke(rt);
+    /// Returns whether the login has ended at Jagex too. If not, it goes from
+    /// this computer all the same.
+    pub fn remove(&self, settings: &mut Settings, sub: &str) -> Result<bool, AccountError> {
+        let saved = self.store.load(sub);
+        if let Err(e) = &saved {
+            log::note("reading a login to end it", e);
         }
+        // Without a token there is nothing to end; without a login nobody knows.
+        let has_ended = saved.ok().flatten().is_some_and(|saved| {
+            let token = saved.refresh_token;
+            token.is_none_or(|token| self.api.revoke(&token).is_ok())
+        });
         self.store.delete(sub).map_err(AccountError::Store)?;
         settings.accounts.retain(|a| a.sub != sub);
-        Ok(())
+        Ok(has_ended)
     }
 }
 
@@ -337,7 +340,6 @@ mod tests {
             access_token: Secret::new("access"),
             refresh_token: refresh.map(Secret::new),
             id_token: id.map(Secret::new),
-            expires_in: Some(3600),
         }
     }
 
@@ -373,7 +375,7 @@ mod tests {
             let mut s = Settings::default();
             let mut n = new_account("u1", "Main");
             n.session_id = Secret::new("old");
-            self.accounts().add(&mut s, n, None).unwrap();
+            self.accounts().add(&mut s, n).unwrap();
             s
         }
     }
@@ -383,30 +385,14 @@ mod tests {
         let f = Fixture::new();
         let acc = f.accounts();
         let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
+        acc.add(&mut s, new_account("u1", "Main")).unwrap();
         s.accounts[0].needs_sign_in = true;
         let mut again = new_account("u1", "Main2");
         again.characters = f.api.characters.clone();
-        acc.add(&mut s, again, Some("u1")).unwrap();
+        acc.add(&mut s, again).unwrap();
         assert_eq!(s.accounts.len(), 1);
         assert_eq!(s.accounts[0].characters.len(), 2);
         assert!(!s.accounts[0].needs_sign_in);
-    }
-
-    #[test]
-    fn reauth_with_different_sub_is_refused_and_untouched() {
-        let f = Fixture::new();
-        let acc = f.accounts();
-        let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-        let before = stored(&f.store, "u1");
-        let err = acc
-            .add(&mut s, new_account("u2", "Other"), Some("u1"))
-            .unwrap_err();
-        assert!(matches!(err, AccountError::WrongAccount { .. }));
-        assert_eq!(s.accounts.len(), 1);
-        assert_eq!(stored(&f.store, "u2"), None);
-        assert_eq!(stored(&f.store, "u1"), before);
     }
 
     #[test]
@@ -414,7 +400,7 @@ mod tests {
         let f = Fixture::new();
         let acc = f.accounts();
         let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
+        acc.add(&mut s, new_account("u1", "Main")).unwrap();
         let st = acc.ensure_session(&mut s, "u1", NOW).unwrap();
         assert!(matches!(st, SessionStatus::Ready { ref characters, .. } if characters.len() == 2));
         assert_eq!(s.accounts[0].characters.len(), 2);
@@ -718,7 +704,7 @@ mod tests {
             ..f.accounts()
         };
         let mut s = Settings::default();
-        assert!(acc.add(&mut s, new_account("u1", "Main"), None).is_err());
+        assert!(acc.add(&mut s, new_account("u1", "Main")).is_err());
         assert_eq!(f.api.revoked(), ["r1"]);
         assert!(s.accounts.is_empty());
     }
@@ -894,7 +880,7 @@ mod tests {
             jwks: &jwks,
         };
         let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
+        acc.add(&mut s, new_account("u1", "Main")).unwrap();
         let before = stored(&store, "u1");
         let st = acc.ensure_session(&mut s, "u1", NOW).unwrap();
         assert!(matches!(st, SessionStatus::Offline));
@@ -903,12 +889,67 @@ mod tests {
     }
 
     #[test]
+    fn signing_in_again_ends_the_older_login() {
+        let f = Fixture::new();
+        let acc = f.accounts();
+        let mut s = Settings::default();
+        acc.add(&mut s, new_account("u1", "Main")).unwrap();
+        // The same one again is still in use.
+        acc.add(&mut s, new_account("u1", "Main")).unwrap();
+        assert!(f.api.revoked().is_empty());
+        let mut newer = new_account("u1", "Main");
+        newer.refresh_token = Some(Secret::new("r2"));
+        acc.add(&mut s, newer).unwrap();
+        assert_eq!(f.api.revoked(), ["r1"]);
+    }
+
+    #[test]
+    fn an_answer_that_cannot_be_read_is_no_verdict_on_the_login() {
+        let mut f = Fixture::new();
+        f.api.list_garbled = true;
+        let mut s = Settings::default();
+        let mut new = new_account("u1", "Main");
+        new.session_id = Secret::new(FAKE_SESSION_ID);
+        f.accounts().add(&mut s, new).unwrap();
+        let status = f.accounts().ensure_session(&mut s, "u1", NOW).unwrap();
+        assert!(matches!(status, SessionStatus::Offline));
+        assert!(!s.accounts[0].needs_sign_in);
+    }
+
+    #[test]
+    fn remove_says_whether_jagex_knows() {
+        for offline in [false, true] {
+            let mut f = Fixture::new();
+            f.api.fail_revoke = offline;
+            let mut s = Settings::default();
+            f.accounts().add(&mut s, new_account("u1", "Main")).unwrap();
+            assert_eq!(f.accounts().remove(&mut s, "u1").unwrap(), !offline);
+        }
+    }
+
+    #[test]
+    fn a_login_that_is_not_here_cannot_be_ended() {
+        let f = Fixture::new();
+        let mut s = Settings::default();
+        // One without a token has nothing to end.
+        let mut new = new_account("u1", "Main");
+        new.refresh_token = None;
+        f.accounts().add(&mut s, new).unwrap();
+        assert!(f.accounts().remove(&mut s, "u1").unwrap());
+
+        f.accounts().add(&mut s, new_account("u1", "Main")).unwrap();
+        f.store.delete("u1").unwrap();
+        assert!(!f.accounts().remove(&mut s, "u1").unwrap());
+        assert!(s.accounts.is_empty());
+    }
+
+    #[test]
     fn remove_revokes_then_deletes_even_if_revoke_fails() {
         let mut f = Fixture::new();
         f.api.fail_revoke = true;
         let acc = f.accounts();
         let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
+        acc.add(&mut s, new_account("u1", "Main")).unwrap();
         acc.remove(&mut s, "u1").unwrap();
         assert_eq!(f.api.revoked(), vec!["r1".to_owned()]);
         assert_eq!(stored(&f.store, "u1"), None);

@@ -252,7 +252,7 @@ pub fn hdos_copy(
     folder: &Path,
 ) -> Result<PathBuf, LaunchError> {
     // The program is some folders below the one of its Java.
-    let inside = Path::new(install::JAVA_PROGRAM).components().count();
+    let inside = Path::new(super::JAVA_PROGRAM).components().count();
     let java = java.ancestors().nth(inside).unwrap_or(java);
     let original = hdos_app::original(dir, java, home).map_err(LaunchError::Copy)?;
     // Nobody signed the app as a whole, so every file has to be the same.
@@ -625,7 +625,8 @@ mod tests {
 
     #[test]
     fn a_wrong_checksum_does_not_fall_back() {
-        let s = Setup::new(vec!["/Applications/RuneLite.app".into()]);
+        let apps = tempfile::tempdir().unwrap();
+        let s = Setup::new(vec![runelite_at(apps.path().join("RuneLite.app"))]);
         publish(&s.web, "2.8.1", first());
         s.web.set(DMG_URL, "something else");
         let refused = s.app(None);

@@ -17,7 +17,7 @@ mod widgets;
 #[cfg(test)]
 mod window_tests;
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use eframe::egui;
 
@@ -35,13 +35,6 @@ use crate::platform;
 use crate::preferences::Preferences;
 use crate::settings::Settings;
 use crate::update::{self, SignedUpdater, Updater};
-
-fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
 
 fn real_deps() -> Deps {
     // Looked up now: on Linux it can't be found any more after an update
@@ -67,7 +60,7 @@ fn real_deps() -> Deps {
         settings_path: Settings::default_path(),
         rs3_dir: platform::data_dir(),
         home: platform::games_home(),
-        now: Box::new(unix_now),
+        now: Box::new(crate::clients::managed::now),
     }
 }
 
@@ -91,7 +84,8 @@ pub fn run() {
     log::start(&dir);
     platform::login::remove_leftovers();
     let preferences = platform::settings_dir().join("window.json");
-    let size = if Preferences::load(&preferences).simple_view {
+    let (prefs, lost_prefs) = Preferences::load(&preferences);
+    let size = if prefs.simple_view {
         app::SIMPLE_SIZE
     } else {
         app::START_SIZE
@@ -115,6 +109,8 @@ pub fn run() {
             events,
             loader: Loader::new(sources(), wake()),
             preferences,
+            prefs,
+            lost_prefs,
             finish: worker.clone(),
             open_address: std::sync::Arc::new(platform::open_address),
             startup: platform::startup(&exe),
@@ -162,6 +158,7 @@ fn sources() -> Sources {
         answers: Box::new(servers::answers),
         cache: platform::cache_dir().join("news"),
         walls: platform::settings_dir().join("backgrounds"),
+        failing: Default::default(),
     }
 }
 

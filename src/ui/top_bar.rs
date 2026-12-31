@@ -176,7 +176,7 @@ impl LodestoneApp {
                     if !self.accounts.is_empty() {
                         ui.separator();
                     }
-                    ui.add_enabled_ui(self.can_act(), |ui| {
+                    widgets::only_when(ui, self.can_act(), |ui| {
                         let add = widgets::menu_row(ui, "Add Jagex account", None);
                         widgets::role(&add, Role::MenuItem);
                         if add.clicked() {
@@ -185,6 +185,7 @@ impl LodestoneApp {
                     });
                 });
         });
+        widgets::back_from_menu(&button);
         rect.left()
     }
 

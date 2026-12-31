@@ -156,10 +156,9 @@ impl SecretStore for DpapiStore {
     }
 
     fn delete(&self, sub: &str) -> Result<(), StoreError> {
-        match fs::remove_file(self.path(sub)) {
-            Err(e) if e.kind() != ErrorKind::NotFound => Err(io_error(e)),
-            _ => Ok(()),
-        }
+        let path = self.path(sub);
+        crate::files::remove(&crate::files::unfinished(&path)).map_err(io_error)?;
+        crate::files::remove(&path).map_err(io_error)
     }
 }
 
@@ -207,8 +206,11 @@ mod tests {
         assert_eq!(store.load("sub1").unwrap(), Some(other));
         // The temporary file is gone.
         assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 1);
+        // Left behind when the computer stopped in the middle of saving.
+        fs::write(crate::files::unfinished(&store.path("sub1")), "login").unwrap();
         store.delete("sub1").unwrap();
         assert_eq!(store.load("sub1").unwrap(), None);
+        assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 0);
     }
 
     #[test]

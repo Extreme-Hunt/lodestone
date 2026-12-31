@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Globalization::{CP_ACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte};
+use windows_sys::Win32::Globalization::{
+    CP_ACP, CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte,
+};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     JobObjectBasicAccountingInformation, QueryInformationJobObject,
@@ -30,8 +32,9 @@ use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+use crate::clients::download::HttpWeb;
 use crate::clients::managed::ManagedLauncher;
-use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
+use crate::clients::rs3::install::{FetchInstaller, Layout, Part};
 use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::startup::Startup;
 use crate::store::SecretStore;
@@ -39,6 +42,12 @@ use crate::tray::Tray;
 
 pub const STORE_MESSAGE: &str =
     "Windows couldn't read or save this login — restart Lodestone and try again";
+/// The program in the folder of a Java.
+pub const JAVA_PROGRAM: &str = "bin/java.exe";
+/// Whether quitting can end Lodestone before its window has closed.
+pub const QUITS_AT_ONCE: bool = false;
+/// For when Lodestone was told to start by itself and doesn't.
+pub const STARTUP_HINT: Option<&str> = None;
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again. If it keeps failing, install Microsoft's WebView2 Runtime";
 pub const CAN_SHOW: bool = true;
 pub const CHOOSES_RUNELITE: bool = false;
@@ -230,7 +239,9 @@ fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
 /// Java reads its options in the ANSI code page. Anything that page can't
 /// hold would silently turn into another path.
 pub fn java_can_read(text: &str) -> bool {
-    if text.is_empty() {
+    // UTF-8 holds every letter, and Windows refuses the question below for it.
+    // SAFETY: takes no arguments and only returns a number.
+    if text.is_empty() || unsafe { GetACP() } == CP_UTF8 {
         return true;
     }
     let text: Vec<u16> = text.encode_utf16().collect();
@@ -274,14 +285,14 @@ pub fn system_launcher() -> Box<dyn Launcher> {
 
 pub fn rs3_installer() -> Box<dyn Rs3Installer> {
     Box::new(FetchInstaller {
-        fetch: HttpFetch::new(),
+        fetch: HttpWeb::without_redirects(),
         layout: RS3,
     })
 }
 
 pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
     Some(Box::new(FetchInstaller {
-        fetch: HttpFetch::new(),
+        fetch: HttpWeb::without_redirects(),
         layout: OLD_SCHOOL_LAYOUT,
     }))
 }
@@ -296,7 +307,7 @@ mod tests {
         assert!(java_can_read(""));
         // No ANSI code page holds both of these (UTF-8 does).
         // SAFETY: takes no arguments and only returns a number.
-        let utf8 = unsafe { windows_sys::Win32::Globalization::GetACP() } == 65001;
+        let utf8 = unsafe { GetACP() } == CP_UTF8;
         assert_eq!(java_can_read("C:\\Users\\Жук\\日本"), utf8);
     }
 

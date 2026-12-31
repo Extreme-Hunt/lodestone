@@ -158,3 +158,41 @@ pub fn apply(ctx: &egui::Context) {
         style.interaction.selectable_labels = false;
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// By the rules of WCAG 2.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let light = |color: Color32| {
+            let [r, g, b, _] = egui::Rgba::from(color).to_array();
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        let (a, b) = (light(a), light(b));
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn all_text_is_easy_to_read() {
+        assert!((contrast(Color32::WHITE, Color32::BLACK) - 21.0).abs() < 0.01);
+        let dark = [PLATE, PLATE_HOVER, MENU, CARD, NO_WALL, hex(0x1F1F1F)];
+        let on_dark = [
+            TEXT, SOFT_TEXT, WEAK_TEXT, GOLD, LINK, TITLE, HEADING, CARVED, GOOD, WARN, ERROR,
+        ];
+        let on_dark = dark
+            .into_iter()
+            .flat_map(|back| on_dark.map(|text| (text, back)));
+        let others = [
+            (DARK_TEXT, GOLD),
+            (DARK_TEXT, BRIGHT_GOLD),
+            (TEXT, NOTICE),
+            (TEXT, FIXED_STROKE),
+            (SOFT_TEXT, FIXED_STROKE),
+        ];
+        for (text, back) in on_dark.chain(others) {
+            let found = contrast(text, back);
+            assert!(found >= 4.5, "{text:?} on {back:?}: {found}");
+        }
+    }
+}

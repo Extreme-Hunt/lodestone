@@ -205,7 +205,6 @@ impl AuthApi for FakeApi {
             access_token: Secret::new("access"),
             refresh_token: self.refresh_token.clone().map(Secret::new),
             id_token: self.launcher_id_token.clone().map(Secret::new),
-            expires_in: Some(3600),
         })
     }
 

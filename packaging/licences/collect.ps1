@@ -21,7 +21,7 @@ try {
     $text = [IO.File]::ReadAllText($Out, $utf8)
     # What cargo-about can't find: files inside a crate or the program with a licence of their own.
     $files = 'LICENSE', 'assets/fonts/Cabin-OFL.txt', 'assets/fonts/Cinzel-OFL.txt', 'packaging/licences/Hack.txt',
-    'packaging/licences/EmojiIcons.txt', 'packaging/licences/WebView2Loader.txt'
+    'packaging/licences/EmojiIcons.txt', 'packaging/licences/Chromium.txt', 'packaging/licences/WebView2Loader.txt'
     if (-not ($Target -like '*windows*')) {
         $files = $files -notlike '*WebView2Loader*'
         $text = $text -replace '<h2>WebView2Loader\.dll</h2>\s*<pre>@WEBVIEW2LOADER@</pre>\s*'

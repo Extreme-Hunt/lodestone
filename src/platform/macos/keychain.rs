@@ -24,6 +24,10 @@ const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 /// one goes, so nothing is lost when that fails halfway.
 const NAMES: [&str; 2] = ["all-accounts-1", "all-accounts-2"];
 
+/// No account is called this: theirs are made by Jagex and longer.
+const PROBE: &str = "check";
+const CANNOT_SAVE: &str = "Lodestone can't save logins right now — allow it when macOS asks, check your free disk space and try again";
+
 /// Secrets in the file-based login keychain. Up to 0.5.0 every account had an
 /// item of its own, named after its `sub`; those are taken over when they are
 /// used.
@@ -167,27 +171,48 @@ impl KeychainStore {
 }
 
 impl SecretStore for KeychainStore {
-    /// macOS asks for access now, and not after a sign-in.
+    /// macOS asks for access now, and not after a sign-in. Reading works on a
+    /// full disk too, so this also writes as much as many logins take.
     fn check(&self) -> Result<(), StoreError> {
+        let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         match self.read() {
-            Ok(_) | Err(StoreError::Corrupt) => Ok(()),
-            Err(e) => Err(e),
+            Ok(_) | Err(StoreError::Corrupt) => {}
+            Err(e) => return Err(e),
         }
+        let written = self.remove(PROBE).and_then(|()| {
+            let added = self.items.add(&self.service, PROBE, &[0; 16 * 1024]);
+            added.map_err(refused)
+        });
+        written.map_err(|e| {
+            log::note("checking whether a login can be saved", &e);
+            StoreError::Unavailable(CANNOT_SAVE)
+        })?;
+        // The next time removes it otherwise.
+        if let Err(e) = self.remove(PROBE) {
+            log::note("removing what checked the keychain", &e);
+        }
+        Ok(())
     }
 
     fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
         let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = self
-            .read()?
-            .and_then(|(_, mut all)| all.accounts.remove(sub))
-        {
+        let all = match self.read() {
+            Err(e @ StoreError::Corrupt) => {
+                log::note("reading the saved logins", &e);
+                None
+            }
+            all => all?,
+        };
+        if let Some(found) = all.and_then(|(_, mut all)| all.accounts.remove(sub)) {
             return Ok(Some(found));
         }
         let Some(bytes) = self.get(sub)? else {
             return Ok(None);
         };
-        let found: AccountSecrets =
-            serde_json::from_slice(&bytes).map_err(|_| StoreError::Corrupt)?;
+        let Ok(found) = serde_json::from_slice::<AccountSecrets>(&bytes) else {
+            log::note("reading a saved login", &StoreError::Corrupt);
+            return Ok(None);
+        };
         // The login works also when this fails; then the next time does it.
         let moved = self.change(|all| {
             all.accounts.insert(sub.to_owned(), found.clone());
@@ -214,10 +239,15 @@ impl SecretStore for KeychainStore {
         let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         self.remove(sub)?;
         match self.read() {
-            Ok(Some((at, mut all))) => match all.accounts.remove(sub) {
-                Some(_) => self.write(Some(at), all),
-                None => Ok(()),
-            },
+            Ok(Some((at, mut all))) => {
+                let mut old = NAMES[1 - at];
+                if all.accounts.remove(sub).is_some() {
+                    self.write(Some(at), all)?;
+                    old = NAMES[at];
+                }
+                // An older one, also from an earlier try, may still have it.
+                self.remove(old)
+            }
             Ok(None) => Ok(()),
             // Nothing in it can be used any more.
             Err(StoreError::Corrupt) => self.write(None, All::default()),
@@ -387,6 +417,22 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_login_is_gone_or_it_is_an_error() {
+        let (items, store) = store();
+        store.save("a", &login("SEKRIT")).unwrap();
+        store.save("b", &login("2")).unwrap();
+        items.fail(&["delete all-accounts-2"]);
+        assert!(store.delete("a").is_err());
+        assert!(store.delete("a").is_err(), "it is still in the older one");
+        items.fail(&[]);
+        store.delete("a").unwrap();
+        for (_, data) in items.items.lock().unwrap().values() {
+            assert!(!String::from_utf8_lossy(data).contains("SEKRIT"));
+        }
+        assert_eq!(store.load("b").unwrap(), Some(login("2")));
+    }
+
+    #[test]
     fn without_access_nothing_is_overwritten() {
         let (items, store) = store();
         store.save("a", &login("1")).unwrap();
@@ -409,12 +455,31 @@ mod tests {
         for name in NAMES {
             items.plant(name, "attacker", b"planted");
         }
-        assert!(matches!(store.load("a"), Err(StoreError::Corrupt)));
+        // Signing in again is the way out.
+        assert_eq!(store.load("a").unwrap(), None);
         store.check().unwrap();
         store.save("a", &login("1")).unwrap();
         let all = items.items.lock().unwrap();
         assert_eq!(all.len(), 1);
         assert!(all.values().all(|(by, _)| *by == "lodestone"));
+    }
+
+    #[test]
+    fn check_tells_when_saving_would_fail_and_leaves_nothing() {
+        let (items, store) = store();
+        store.save("a", &login("1")).unwrap();
+        let before = items.names();
+        store.check().unwrap();
+        assert_eq!(items.names(), before);
+        // Such as on a full disk.
+        items.fail(&["add check"]);
+        assert!(matches!(store.check(), Err(StoreError::Unavailable(_))));
+        assert_eq!(store.load("a").unwrap(), Some(login("1")));
+        // One that stayed behind is no problem.
+        items.fail(&[]);
+        items.plant("check", "an older lodestone", b"");
+        store.check().unwrap();
+        assert_eq!(items.names(), before);
     }
 
     struct Cleanup(KeychainStore);

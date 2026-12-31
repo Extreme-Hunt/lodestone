@@ -25,6 +25,12 @@ use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
 
 pub const STORE_MESSAGE: &str = "Your password store couldn't read or save this login — unlock it (GNOME Keyring or KDE Wallet) and try again";
+/// The program in the folder of a Java.
+pub const JAVA_PROGRAM: &str = "bin/java";
+/// Whether quitting can end Lodestone before its window has closed.
+pub const QUITS_AT_ONCE: bool = false;
+/// For when Lodestone was told to start by itself and doesn't.
+pub const STARTUP_HINT: Option<&str> = None;
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again";
 pub const CHOOSES_RUNELITE: bool = false;
 pub const RS3_ENTRY: &str = "RuneScape.AppImage";

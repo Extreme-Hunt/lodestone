@@ -34,6 +34,7 @@ use crate::log;
 use crate::platform::{self, LOGIN_START_MESSAGE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE};
 use crate::settings::{AccountEntry, Settings, SettingsError};
 use crate::store::{SecretStore, StoreError};
+use crate::verify::VerifyError;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -104,7 +105,11 @@ pub enum Event {
         front: Option<Front>,
     },
     /// The program behind `GameStarted` ended.
-    GameClosed(u64),
+    GameClosed {
+        id: u64,
+        /// It stopped with an error right after it started.
+        failed: bool,
+    },
     Idle,
 }
 
@@ -122,7 +127,7 @@ pub struct Deps {
     pub settings_path: PathBuf,
     /// Holds the RS3 install, and a folder with the Old School one.
     pub rs3_dir: PathBuf,
-    /// The user's home folder, where new accounts' RuneLite homes are chosen.
+    /// The user's home folder, for RuneLite and HDOS.
     pub home: PathBuf,
     pub now: Box<dyn Fn() -> i64 + Send>,
 }
@@ -234,7 +239,17 @@ impl From<&str> for Shown {
 
 impl From<SettingsError> for Shown {
     fn from(e: SettingsError) -> Self {
-        Shown(e.to_string())
+        Shown(match e {
+            SettingsError::Io(e) => {
+                log::note("using the settings file", &e);
+                format!(
+                    "Lodestone’s settings can’t be read or saved — {}",
+                    disk_advice(&e)
+                )
+            }
+            // Names a folder of the user's, so only the window shows it.
+            SettingsError::Invalid(_) => e.to_string(),
+        })
     }
 }
 
@@ -242,7 +257,22 @@ impl From<AccountError> for Shown {
     fn from(e: AccountError) -> Self {
         Shown(match e {
             AccountError::Store(e) => return e.into(),
-            other => other.to_string(),
+            AccountError::Auth(e) => return e.into(),
+            AccountError::NotFound => e.to_string(),
+        })
+    }
+}
+
+impl From<AuthError> for Shown {
+    fn from(e: AuthError) -> Self {
+        Shown(match e {
+            // Also a refusal can come from what stands in front of Jagex's
+            // servers, which may only dislike the user's VPN.
+            AuthError::Http { .. } | AuthError::Offline => {
+                log::note("signing in", &e);
+                UNREACHABLE.into()
+            }
+            _ => format!("Sign-in failed: {e}"),
         })
     }
 }
@@ -264,6 +294,8 @@ const RUNELITE: &str = if platform::CHOOSES_RUNELITE {
     "RuneLite and Java"
 };
 
+const UNREACHABLE: &str = "Jagex can’t be reached — check your connection, any VPN and your computer’s clock, and try again";
+
 fn launch_message(e: &LaunchError) -> String {
     match e {
         LaunchError::Verify(inner) => format!("Refusing to launch: {inner}"),
@@ -280,14 +312,29 @@ fn launch_message(e: &LaunchError) -> String {
 /// The causes that `launch_message` leaves out. Others may name a folder of
 /// the user's, and the window shows them in full.
 fn log_launch(e: &LaunchError) {
-    match e {
-        LaunchError::Spawn(cause) => log::note("starting a game", cause),
-        LaunchError::RuneLite(RuneLiteError::Download(e)) => log::note("getting RuneLite", e),
-        LaunchError::RuneLite(RuneLiteError::Io(e)) => log::note("preparing RuneLite", e),
-        // None of these names a folder or the login.
-        LaunchError::Hdos(e) => log::note("starting HDOS", e),
-        _ => {}
+    if let Some((what, cause)) = launch_cause(e) {
+        log::note(what, &cause);
     }
+}
+
+fn launch_cause(e: &LaunchError) -> Option<(&'static str, String)> {
+    Some(match e {
+        LaunchError::Spawn(cause) => ("starting a game", cause.clone()),
+        LaunchError::RuneLite(RuneLiteError::Download(e)) => ("getting RuneLite", e.to_string()),
+        LaunchError::RuneLite(RuneLiteError::Io(e)) => ("preparing RuneLite", e.to_string()),
+        LaunchError::RuneLite(
+            e @ (RuneLiteError::WrongChecksum(_) | RuneLiteError::Archive(_)),
+        ) => ("checking RuneLite", e.to_string()),
+        // The rest of its text names a folder of the user's.
+        LaunchError::Verify(VerifyError::BadSignature { detail, .. })
+        | LaunchError::RuneLite(RuneLiteError::Options(VerifyError::BadSignature {
+            detail, ..
+        })) => ("checking a game", detail.clone()),
+        LaunchError::Copy(e) => ("copying a game", e.to_string()),
+        // None of these names a folder or the login.
+        LaunchError::Hdos(e) => ("starting HDOS", e.to_string()),
+        _ => return None,
+    })
 }
 
 /// What to do about a file that can't be read or written.
@@ -305,7 +352,7 @@ fn disk_advice(e: &std::io::Error) -> String {
 
 fn runelite_message(e: &RuneLiteError) -> String {
     match e {
-        RuneLiteError::Download(DownloadError::Http(_)) => {
+        RuneLiteError::Download(DownloadError::Http(_) | DownloadError::NotFound(_)) => {
             "Couldn't download RuneLite — check your connection or try again later".into()
         }
         RuneLiteError::Io(e) => format!("Couldn't install or start RuneLite — {}", disk_advice(e)),
@@ -327,6 +374,11 @@ fn hdos_message(e: &HdosError) -> String {
         }
         HdosError::Io(e) | HdosError::Java(RuneLiteError::Io(e)) => {
             format!("Couldn't install or start HDOS — {}", disk_advice(e))
+        }
+        // Lodestone knows only one version of its launcher.
+        HdosError::Download(DownloadError::NotFound(_))
+        | HdosError::Java(RuneLiteError::Download(DownloadError::NotFound(_))) => {
+            "Couldn't download HDOS — update Lodestone, or try again later".into()
         }
         HdosError::Busy => e.to_string(),
         HdosError::Download(_) => format!("Refusing to install HDOS: {e}"),
@@ -375,7 +427,7 @@ enum Official {
 impl Official {
     fn name(self) -> &'static str {
         match self {
-            Official::Rs3 => "RS3",
+            Official::Rs3 => "RuneScape",
             Official::OldSchool => "Old School",
         }
     }
@@ -413,8 +465,12 @@ impl Worker {
         });
         let events = self.events.clone();
         std::thread::spawn(move || {
-            game.wait();
-            events.send(Event::GameClosed(id));
+            let failure = game.wait();
+            if let Some(why) = &failure {
+                log::note(&format!("{client} stopped right after it started"), why);
+            }
+            let failed = failure.is_some();
+            events.send(Event::GameClosed { id, failed });
         });
     }
 
@@ -451,7 +507,11 @@ impl Worker {
     fn startup(&self) {
         self.deps.launcher.clear_leftovers(&self.deps.home);
         match self.load() {
-            Ok(s) => self.publish(&s),
+            Ok(s) => {
+                self.publish(&s);
+                // Those that were still in use when their account went.
+                self.keep_copies(&s);
+            }
             Err(Shown(msg)) => self.emit(Event::Error(msg)),
         }
         self.emit(Event::Idle);
@@ -504,6 +564,9 @@ impl Worker {
             None => None,
         };
         self.deps.store.check()?;
+        self.emit(Event::Busy("Connecting to Jagex…".into()));
+        // Without internet the sign-in window would stay empty.
+        self.deps.jwks.jwks(true)?;
         self.emit(Event::Busy(
             match &expected {
                 Some(nick) => format!("Sign in as {nick} in the sign-in window…"),
@@ -534,7 +597,7 @@ impl Worker {
                     None => LOGIN_START_MESSAGE.into(),
                 }));
             }
-            Err(e) => return Err(Shown(format!("Sign-in failed: {e}"))),
+            Err(e) => return Err(e.into()),
         };
         if let (Some(sub), Some(nick)) = (reauth_of, &expected)
             && new.sub != sub
@@ -550,7 +613,7 @@ impl Worker {
         }
         let (nick, sub) = (new.nickname.clone(), new.sub.clone());
         let is_new = !settings.accounts.iter().any(|a| a.sub == sub);
-        self.accounts().add(&mut settings, new, reauth_of)?;
+        self.accounts().add(&mut settings, new)?;
         if let Err(unsaved) = self.save(&settings) {
             // An account that isn't in the list could never be removed.
             if is_new {
@@ -567,10 +630,16 @@ impl Worker {
         let mut settings = self.load()?;
         let nick = nickname(&settings, sub)?;
         self.emit(Event::Busy(format!("Removing {nick}…")));
-        self.accounts().remove(&mut settings, sub)?;
+        let has_ended = self.accounts().remove(&mut settings, sub)?;
         self.save(&settings)?;
         self.publish(&settings);
-        self.emit(Event::Info(format!("Removed {nick}")));
+        self.emit(Event::Info(if has_ended {
+            format!("Removed {nick}")
+        } else {
+            format!(
+                "Removed {nick} from this computer. Jagex couldn’t be told, so its login there may still work for some time."
+            )
+        }));
         self.keep_copies(&settings);
         Ok(())
     }
@@ -654,7 +723,7 @@ impl Worker {
                 return Err(format!("{nick} needs to sign in again").into());
             }
             SessionStatus::Offline => {
-                return Err("Jagex can’t be reached — check your connection, any VPN and your computer’s clock, and try again".into());
+                return Err(UNREACHABLE.to_owned().into());
             }
         };
         let character = characters
@@ -786,7 +855,14 @@ impl Worker {
         };
         let result = installer.ensure(&dir, known.as_deref(), &progress);
         if let Err(e) = &result {
-            log::note(&format!("updating {name}"), e);
+            let what = format!("updating {name}");
+            match e {
+                // The rest of its text names a folder of the user's.
+                Rs3Error::Verify(VerifyError::BadSignature { detail, .. }) => {
+                    log::note(&what, &format_args!("bad signature: {detail}"));
+                }
+                _ => log::note(&what, e),
+            }
         }
         let outcome = match result {
             Ok(outcome) => outcome,
@@ -864,7 +940,6 @@ mod tests {
     use crate::clients::rs3::install::{Fetch, FetchInstaller, Layout, Part};
     use crate::secret::Secret;
     use crate::store::{AccountSecrets, MemoryStore};
-    use crate::verify::VerifyError;
 
     const NOW: i64 = 1500;
 
@@ -935,7 +1010,7 @@ mod tests {
         extras: Arc<Mutex<Vec<Extra>>>,
         cannot_start: bool,
         /// Dropping one ends that game.
-        running: Arc<Mutex<Vec<Sender<()>>>>,
+        running: Arc<Mutex<Vec<Sender<String>>>>,
         kept: Arc<Mutex<Vec<String>>>,
         steps: Vec<Step>,
         refuse: bool,
@@ -1097,7 +1172,17 @@ mod tests {
         rs3: Box<dyn Rs3Installer>,
         old_school: Option<Box<dyn Rs3Installer>>,
         helper: HelperFn,
+        jwks: Box<dyn JwksSource + Send>,
         accounts: Vec<AccountEntry>,
+    }
+
+    /// Neither the keys nor anything else can be read.
+    struct NoInternet;
+
+    impl JwksSource for NoInternet {
+        fn jwks(&self, _: bool) -> Result<jsonwebtoken::jwk::JwkSet, AuthError> {
+            Err(AuthError::Offline)
+        }
     }
 
     impl Setup {
@@ -1120,6 +1205,7 @@ mod tests {
                 }),
                 old_school: None,
                 helper: Box::new(|req| captured(req, "u1")),
+                jwks: Box::new(StaticJwks::fixture()),
                 accounts: vec![],
             }
         }
@@ -1163,7 +1249,7 @@ mod tests {
                 Deps {
                     store: self.store,
                     api: Box::new(SharedApi(api.clone())),
-                    jwks: Box::new(StaticJwks::fixture()),
+                    jwks: self.jwks,
                     rs3: self.rs3,
                     old_school: self.old_school,
                     launcher: Box::new(self.launcher),
@@ -1298,6 +1384,77 @@ mod tests {
         assert_eq!(launcher.launched.lock().unwrap().len(), 1);
         // Asked for on its own, it is an error.
         assert_eq!(errors(&h.run(Command::UpdateRs3)).len(), 1);
+    }
+
+    #[test]
+    fn without_internet_no_empty_sign_in_window_opens() {
+        let mut s = Setup::new();
+        s.jwks = Box::new(NoInternet);
+        let opened = Arc::new(AtomicBool::new(false));
+        let seen = opened.clone();
+        s.helper = Box::new(move |_| {
+            seen.store(true, Ordering::Relaxed);
+            HelperResponse::Cancelled
+        });
+        let events = s.start().run(Command::AddAccount);
+        assert_eq!(errors(&events), [UNREACHABLE]);
+        assert!(!opened.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn trouble_at_jagex_says_what_to_do() {
+        // While signing in.
+        for status in [403, 429, 503] {
+            let mut s = Setup::new();
+            s.api.create_session_status = Some(status);
+            let events = s.start().run(Command::AddAccount);
+            assert_eq!(errors(&events), [UNREACHABLE], "{status}");
+        }
+        // While starting a game.
+        let mut s = Setup::new().with_account("old");
+        s.api.stale_list_status = Some(404);
+        assert_eq!(errors(&s.start().run(launch_rl())), [UNREACHABLE]);
+    }
+
+    #[test]
+    fn a_download_that_is_gone_is_not_called_unsafe() {
+        let gone = || DownloadError::NotFound("https://example.com/a".into());
+        let runelite = runelite_message(&RuneLiteError::Download(gone()));
+        assert_eq!(
+            runelite,
+            "Couldn't download RuneLite — check your connection or try again later"
+        );
+        for e in [
+            HdosError::Download(gone()),
+            HdosError::Java(RuneLiteError::Download(gone())),
+        ] {
+            assert_eq!(
+                hdos_message(&e),
+                "Couldn't download HDOS — update Lodestone, or try again later"
+            );
+        }
+    }
+
+    #[test]
+    fn the_log_has_the_cause_of_a_refused_start_without_folders() {
+        let refused = VerifyError::BadSignature {
+            app: "/Users/somebody/RuneLite.app".into(),
+            detail: "a sealed resource is missing".into(),
+        };
+        let full = std::io::Error::from(ErrorKind::StorageFull);
+        for (e, cause) in [
+            (LaunchError::Verify(refused), "a sealed resource is missing"),
+            (
+                RuneLiteError::WrongChecksum("RuneLite.jar").into(),
+                "RuneLite.jar doesn't match its published checksum",
+            ),
+            (LaunchError::Copy(full), "no storage space"),
+        ] {
+            assert_eq!(launch_cause(&e).unwrap().1, cause);
+        }
+        // Names a folder, and the window shows it.
+        let named = RuneLiteError::HomeUnusable("/Users/somebody".into());
+        assert_eq!(launch_cause(&named.into()), None);
     }
 
     #[test]
@@ -1436,7 +1593,14 @@ mod tests {
         // The first one ends; the worker isn't doing anything.
         launcher.running.lock().unwrap().remove(0);
         let next = h.rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        assert_eq!(next, Event::GameClosed(0));
+        let failed = false;
+        assert_eq!(next, Event::GameClosed { id: 0, failed });
+        // The second one fails.
+        let second = launcher.running.lock().unwrap().remove(0);
+        second.send("exit status: 1".into()).unwrap();
+        let next = h.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let failed = true;
+        assert_eq!(next, Event::GameClosed { id: 1, failed });
     }
 
     #[test]
@@ -1484,7 +1648,7 @@ mod tests {
         let errs = errors(&events);
         assert_eq!(errs.len(), 1);
         assert_eq!(
-            errs[0], "Couldn't download RS3 — check your connection or try again later",
+            errs[0], "Couldn't download RuneScape — check your connection or try again later",
             "{errs:?}"
         );
         assert!(launcher.launched.lock().unwrap().is_empty());
@@ -1512,13 +1676,13 @@ mod tests {
         assert!(
             busy(&events)
                 .iter()
-                .any(|m| m.starts_with("Downloading RS3 (first time, ~")),
+                .any(|m| m.starts_with("Downloading RuneScape (first time, ~")),
             "{events:?}"
         );
         std::fs::create_dir_all(h._dir.path().join("rs3").join(RS3_ENTRY)).unwrap();
         let events = h.run(launch());
         assert!(
-            busy(&events).contains(&"Checking for RS3 updates…"),
+            busy(&events).contains(&"Checking for RuneScape updates…"),
             "{events:?}"
         );
         assert!(!busy(&events).iter().any(|m| m.starts_with("Downloading")));
@@ -1585,7 +1749,7 @@ mod tests {
             launch_message(&LaunchError::InvalidRuneLiteOverride)
                 .contains("choose it again or click Use official")
         );
-        let io = |kind: ErrorKind| install_message("RS3", &Rs3Error::Io(kind.into()));
+        let io = |kind: ErrorKind| install_message("RuneScape", &Rs3Error::Io(kind.into()));
         assert!(io(ErrorKind::StorageFull).contains("disk is full"));
         assert!(io(ErrorKind::PermissionDenied).contains("antivirus"));
         assert!(io(ErrorKind::Other).contains("free disk space"));
@@ -1604,7 +1768,7 @@ mod tests {
         });
         assert!(errors(&events).is_empty(), "{events:?}");
         assert!(events.contains(&Event::Info(
-            "Couldn't update RS3 (network problem); using the installed version".into()
+            "Couldn't update RuneScape (network problem); using the installed version".into()
         )));
         assert_eq!(launcher.launched.lock().unwrap().len(), 1);
     }
@@ -1838,7 +2002,7 @@ mod tests {
                 wrapper: Wrapper::default(),
             });
             assert!(errors(&events).is_empty(), "{reason}: {events:?}");
-            let info = format!("Couldn't update RS3 ({reason}); using the installed version");
+            let info = format!("Couldn't update RuneScape ({reason}); using the installed version");
             assert!(events.contains(&Event::Info(info)), "{events:?}");
             assert_eq!(launcher.launched.lock().unwrap().len(), 1, "{reason}");
         }
@@ -1952,7 +2116,7 @@ mod tests {
             rs3_version: Some("9.9".into()),
             old_school_version: None,
         }));
-        assert!(events.contains(&Event::Info("RS3 updated to 9.9".into())));
+        assert!(events.contains(&Event::Info("RuneScape updated to 9.9".into())));
         let settings = h.settings();
         assert_eq!(settings.rs3_installed_id.as_deref(), Some("ab12"));
         assert_eq!(settings.rs3_installed_version.as_deref(), Some("9.9"));

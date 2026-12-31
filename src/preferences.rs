@@ -2,6 +2,7 @@
 //! `settings.json` belongs to the worker.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -190,27 +191,40 @@ impl Preferences {
     }
 
     /// Nothing here is worth an error at start: a file that can't be read
-    /// gives the defaults.
-    pub fn load(path: &Path) -> Self {
-        let mut found = read(path).map_or_else(Self::default, |bytes| {
-            Self::parse(&bytes).unwrap_or_else(|| {
-                // The next choice would overwrite it.
-                let _ = std::fs::rename(path, path.with_extension("json.bad"));
-                Self::default()
-            })
+    /// gives the defaults, and what happened to it.
+    pub fn load(path: &Path) -> (Self, Option<Lost>) {
+        let found = match files::patiently(|| std::fs::read(path)) {
+            Ok(bytes) => Self::parse(&bytes),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e.into()),
+        };
+        let mut lost = None;
+        let mut found = found.unwrap_or_else(|e| {
+            // Says at most which character of the file is wrong.
+            log::note("reading the choices of the window", &e);
+            // The next choice would overwrite it.
+            let kept = std::fs::rename(path, path.with_extension("json.bad"));
+            lost = Some(match kept {
+                Ok(()) => Lost::KeptAside,
+                Err(e) => {
+                    log::note("keeping the old choices", &e);
+                    Lost::StillThere
+                }
+            });
+            Self::default()
         });
         if !NEWS_COUNTS.contains(&found.news_count) {
             found.news_count = Self::default().news_count;
         }
-        found
+        (found, lost)
     }
 
     /// Leaves out only what this version doesn't know, such as a background
     /// from a newer one.
-    fn parse(json: &[u8]) -> Option<Self> {
-        let mut fields: Map<String, Value> = serde_json::from_slice(json).ok()?;
+    fn parse(json: &[u8]) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut fields: Map<String, Value> = serde_json::from_slice(json)?;
         if fields.get("official_old_school") == Some(&true.into()) {
-            let official = serde_json::to_value(Client::OldSchool).ok()?;
+            let official = serde_json::to_value(Client::OldSchool)?;
             fields.entry("old_school_client").or_insert(official);
         }
         let fits = |name: &str, value: Value| {
@@ -226,7 +240,7 @@ impl Preferences {
             }
             fits(name, value.clone())
         });
-        serde_json::from_value(fields.into()).ok()
+        Ok(serde_json::from_value(fields.into())?)
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -237,16 +251,13 @@ impl Preferences {
     }
 }
 
-/// Another program, such as a virus scanner, may hold the file for a moment.
-fn read(path: &Path) -> Option<Vec<u8>> {
-    for _ in 0..10 {
-        match std::fs::read(path) {
-            Ok(bytes) => return Some(bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-            Err(_) => std::thread::sleep(Duration::from_millis(50)),
-        }
-    }
-    None
+/// A file with choices that couldn't be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lost {
+    /// Now it is `window.json.bad`.
+    KeptAside,
+    /// Such as when another program holds it. Saving would overwrite it.
+    StillThere,
 }
 
 /// Saves on a thread of its own, so the window never waits for the disk.
@@ -363,7 +374,7 @@ mod tests {
         };
         p.chosen.insert(Game::OldSchool, chosen);
         p.save(&path).unwrap();
-        assert_eq!(Preferences::load(&path), p);
+        assert_eq!(load(&path), p);
         // As 0.5.0 wrote it.
         for (old, client) in [
             (r#"{"official_old_school":true}"#, Client::OldSchool),
@@ -382,12 +393,12 @@ mod tests {
             } else {
                 Client::RuneLite
             };
-            assert_eq!(
-                Preferences::load(&path).client(Game::OldSchool),
-                client,
-                "{old}"
-            );
+            assert_eq!(load(&path).client(Game::OldSchool), client, "{old}");
         }
+    }
+
+    fn load(path: &Path) -> Preferences {
+        Preferences::load(path).0
     }
 
     #[test]
@@ -396,9 +407,20 @@ mod tests {
         let path = dir.path().join("window.json");
         let text = r#"{"launch_commands":{"old_school":"a %command%","rune_scape":"b %command%"}}"#;
         std::fs::write(&path, text).unwrap();
-        let commands = Preferences::load(&path).launch_commands;
+        let commands = load(&path).launch_commands;
         assert_eq!(commands[&Client::RuneLite], "a %command%");
         assert_eq!(commands[&Client::RuneScape], "b %command%");
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        // Reading a folder fails too, on every system.
+        std::fs::create_dir(&path).unwrap();
+        assert_eq!(load(&path), Preferences::default());
+        Preferences::default().save(&path).unwrap();
+        assert!(dir.path().join("window.json.bad").is_dir());
     }
 
     #[test]
@@ -417,7 +439,18 @@ mod tests {
             launch_commands: [(Client::RuneLite, "a %command%".into())].into(),
             ..Default::default()
         };
-        assert_eq!(Preferences::load(&path), expected);
+        assert_eq!(load(&path), expected);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_kept_aside_is_not_called_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        std::fs::write(&path, "{").unwrap();
+        // A file can't take the place of a folder.
+        std::fs::create_dir(dir.path().join("window.json.bad")).unwrap();
+        assert_eq!(Preferences::load(&path).1, Some(Lost::StillThere));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
     }
 
     #[test]
@@ -425,7 +458,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("window.json");
         std::fs::write(&path, "{\"news_count\":").unwrap();
-        Preferences::load(&path).save(&path).unwrap();
+        let (prefs, lost) = Preferences::load(&path);
+        assert_eq!(lost, Some(Lost::KeptAside));
+        prefs.save(&path).unwrap();
+        assert_eq!(Preferences::load(&path).1, None);
         let kept = std::fs::read_to_string(dir.path().join("window.json.bad")).unwrap();
         assert_eq!(kept, "{\"news_count\":");
     }
@@ -444,7 +480,7 @@ mod tests {
             });
         }
         saver.finish(long);
-        assert_eq!(Preferences::load(&path).account_order, ["49"]);
+        assert_eq!(load(&path).account_order, ["49"]);
         assert!(!saver.take_failure());
 
         std::fs::create_dir(dir.path().join("window.json.tmp")).unwrap();
@@ -458,7 +494,7 @@ mod tests {
     fn missing_damaged_and_older_files_give_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("window.json");
-        assert_eq!(Preferences::load(&path), Preferences::default());
+        assert_eq!(load(&path), Preferences::default());
         for text in [
             "",
             "{",
@@ -468,7 +504,7 @@ mod tests {
             "{}",
         ] {
             std::fs::write(&path, text).unwrap();
-            assert_eq!(Preferences::load(&path), Preferences::default(), "{text}");
+            assert_eq!(load(&path), Preferences::default(), "{text}");
         }
     }
 }

@@ -121,6 +121,8 @@ fn clean_command_with(
 }
 
 const FAMILY_CHECK: Duration = Duration::from_secs(1);
+/// Nobody played it yet.
+const AT_ONCE: Duration = Duration::from_secs(10);
 /// Long enough for a launcher that first downloads the game.
 const LAUNCHER_AT_MOST: Duration = Duration::from_secs(5 * 60);
 
@@ -154,19 +156,20 @@ impl PartialEq for Front {
 
 /// A started game.
 pub struct Running {
-    end: Receiver<()>,
+    end: Receiver<String>,
     pub front: Option<Front>,
 }
 
 impl Running {
-    /// Waits until the program that was started, and all that it started, ended.
-    pub fn wait(self) {
-        // Nothing is ever sent: the other end is dropped with the process.
-        let _ = self.end.recv();
+    /// Waits until the program that was started, and all that it started,
+    /// ended. Says how when that was with an error, right after the start.
+    pub fn wait(self) -> Option<String> {
+        // Otherwise the other end is dropped with the process.
+        self.end.recv().ok()
     }
 
     #[cfg(test)]
-    pub fn fake() -> (Sender<()>, Self) {
+    pub fn fake() -> (Sender<String>, Self) {
         let (end, running) = channel();
         let running = Self {
             end: running,
@@ -204,7 +207,7 @@ pub fn spawn_detached_then(
     let started = Instant::now();
     std::thread::spawn(move || {
         // Reap it when it exits so it does not linger as a zombie.
-        let _ = child.wait();
+        let status = child.wait();
         then();
         // RuneLite's launcher ends once it has started the game itself. What is
         // left after a longer time is something else, such as a browser that
@@ -213,7 +216,12 @@ pub fn spawn_detached_then(
         while was_launcher && family.is_running() {
             std::thread::sleep(FAMILY_CHECK);
         }
-        drop(end);
+        if let Ok(status) = status
+            && !status.success()
+            && started.elapsed() < AT_ONCE
+        {
+            let _ = end.send(status.to_string());
+        }
     });
     Ok(Running {
         end: running,
@@ -314,6 +322,21 @@ pub(crate) mod tests {
         spawn_detached(cmd).unwrap().wait();
         let took = started.elapsed();
         assert!(took > Duration::from_secs(2), "{took:?}");
+    }
+
+    #[test]
+    fn a_game_that_stops_at_once_says_how() {
+        let ends_with = |code: &str| {
+            #[cfg(windows)]
+            let (shell, option) = ("cmd", "/c");
+            #[cfg(unix)]
+            let (shell, option) = ("sh", "-c");
+            let mut cmd = Command::new(shell);
+            cmd.args([option, &format!("exit {code}")]);
+            spawn_detached(cmd).unwrap().wait()
+        };
+        assert_eq!(ends_with("0"), None);
+        assert!(ends_with("3").unwrap().ends_with(": 3"));
     }
 
     /// A real program starts "the game", which gets everything meant for it.

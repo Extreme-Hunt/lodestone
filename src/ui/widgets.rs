@@ -8,7 +8,7 @@ use eframe::egui::epaint::text::{LayoutJob, TextWrapping};
 use eframe::egui::epaint::{Mesh, StrokeKind};
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Galley, Id, Popup, Pos2, Rect, Response, Sense,
-    Stroke, TextureHandle, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Stroke, TextureHandle, Ui, UiBuilder, UiStackInfo, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use super::theme;
@@ -20,17 +20,56 @@ pub const ROW: f32 = 40.0;
 pub fn area(ui: &mut Ui, rect: Rect, salt: impl egui::AsIdSalt, name: &str) -> Response {
     let id = ui.make_persistent_id(salt);
     let response = ui.interact(rect, id, Sense::click());
-    describe(&response, Role::Button, name);
-    if response.enabled() {
-        response.on_hover_cursor(CursorIcon::PointingHand)
+    describe(&response, Role::Button, true, name);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn describe(response: &Response, kind: Role, works: bool, name: &str) {
+    response.widget_info(|| WidgetInfo::labeled(kind, works, name));
+}
+
+const UNAVAILABLE: &str = "unavailable";
+
+/// Buttons in `content` can only be used when `works`. Not egui's own way of
+/// disabling: that takes the keyboard away from a button that was just used,
+/// and whoever has no mouse would start at the top of the window again.
+pub fn only_when<R>(ui: &mut Ui, works: bool, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut about = UiStackInfo::default();
+    if !works {
+        about = about.with_tag(UNAVAILABLE);
+    }
+    let place = UiBuilder::new().ui_stack_info(about);
+    ui.scope_builder(place, content).inner
+}
+
+fn is_available(ui: &Ui) -> bool {
+    let is_unavailable = |part: &egui::UiStack| part.tags().contains(UNAVAILABLE);
+    !ui.stack().iter().any(is_unavailable)
+}
+
+/// For something that is clicked, but maybe not now.
+pub fn clicks(works: bool) -> Sense {
+    if works {
+        Sense::click()
     } else {
-        response
+        Sense::focusable_noninteractive()
     }
 }
 
-fn describe(response: &Response, kind: Role, name: &str) {
-    let enabled = response.enabled();
-    response.widget_info(|| WidgetInfo::labeled(kind, enabled, name));
+/// Call after showing the menu of `button`: the keyboard goes back there when
+/// the menu closes.
+pub fn back_from_menu(button: &Response) {
+    let ctx = &button.ctx;
+    let menu = Popup::default_response_id(button);
+    let used_keys = Id::unique(("menu with the keyboard", menu));
+    // Escape takes the keyboard away before the menu closes.
+    let did_use_keys = ctx.data_mut(|data| data.remove_temp::<bool>(used_keys));
+    if Popup::is_id_open(ctx, menu) {
+        let uses_keys = ctx.memory(|memory| memory.focused().is_some());
+        ctx.data_mut(|data| data.insert_temp(used_keys, uses_keys));
+    } else if did_use_keys == Some(true) {
+        button.request_focus();
+    }
 }
 
 pub fn role(response: &Response, role: Role) {
@@ -217,17 +256,17 @@ fn small_button(ui: &mut Ui, text: &str, name: &str, is_gold: bool) -> Response 
     let font = theme::semibold(16.0);
     let galley = lines(ui, text, font, theme::DARK_TEXT, f32::INFINITY, 1);
     let size = vec2(galley.size().x + 32.0, ROW);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    describe(&response, Role::Button, name);
-    let (fill, color) = match (response.enabled(), is_gold, response.hovered()) {
+    let works = is_available(ui);
+    let (rect, response) = ui.allocate_exact_size(size, clicks(works));
+    describe(&response, Role::Button, works, name);
+    let (fill, color) = match (works, is_gold, response.hovered()) {
         (false, ..) => (theme::FIXED_STROKE, theme::SOFT_TEXT),
         (true, true, true) => (theme::BRIGHT_GOLD, theme::DARK_TEXT),
         (true, true, false) => (theme::GOLD, theme::DARK_TEXT),
         (true, false, true) => (theme::HOVER, Color32::WHITE),
         (true, false, false) => (Color32::TRANSPARENT, theme::GOLD),
     };
-    // Not dimmed: "can't be used now" must stay readable too.
-    let painter = undimmed(ui);
+    let painter = ui.painter();
     painter.rect_filled(rect, 3.0, fill);
     if !is_gold {
         let stroke = Stroke::new(1.0, theme::FIELD_STROKE);
@@ -236,18 +275,11 @@ fn small_button(ui: &mut Ui, text: &str, name: &str, is_gold: bool) -> Response 
     let at = rect.center() - galley.size() / 2.0;
     painter.galley_with_override_text_color(at, galley, color);
     focus_ring(ui, &response);
-    if response.enabled() {
+    if works {
         response.on_hover_cursor(CursorIcon::PointingHand)
     } else {
         response
     }
-}
-
-/// egui fades whatever is painted in a disabled part.
-pub fn undimmed(ui: &Ui) -> egui::Painter {
-    let mut painter = ui.painter().clone();
-    painter.set_opacity(1.0);
-    painter
 }
 
 /// Text to click that opens something.
@@ -256,7 +288,7 @@ pub fn link(ui: &mut Ui, text: &str, name: &str) -> Response {
     let galley = lines(ui, text, font, theme::LINK, f32::INFINITY, 1);
     let size = vec2(galley.size().x + 8.0, ROW);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    describe(&response, Role::Link, name);
+    describe(&response, Role::Link, true, name);
     let color = if response.hovered() {
         theme::TEXT
     } else {
@@ -275,8 +307,10 @@ pub fn link(ui: &mut Ui, text: &str, name: &str) -> Response {
 
 /// One line in a menu, with something short on the right.
 pub fn menu_row(ui: &mut Ui, text: &str, right: Option<(&str, Color32)>) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
-    describe(&response, Role::Button, text);
+    let works = is_available(ui);
+    let size = vec2(ui.available_width(), ROW);
+    let (rect, response) = ui.allocate_exact_size(size, clicks(works));
+    describe(&response, Role::Button, works, text);
     if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(rect, 4.0, theme::HOVER);
     }
@@ -291,7 +325,8 @@ pub fn menu_row(ui: &mut Ui, text: &str, right: Option<(&str, Color32)>) -> Resp
         ui.painter().galley(at, galley, color);
     }
     let font = theme::regular(16.0);
-    line_in(ui, inner, egui::Align::Min, text, font, theme::TEXT);
+    let color = if works { theme::TEXT } else { theme::SOFT_TEXT };
+    line_in(ui, inner, egui::Align::Min, text, font, color);
     focus_ring(ui, &response);
     if response.clicked() {
         // Only a mouse click closes the menu by itself, not a screen reader's.

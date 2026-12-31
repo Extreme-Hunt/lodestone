@@ -48,7 +48,7 @@ impl LodestoneApp {
                                     removing: false,
                                 });
                             }
-                            ui.add_enabled_ui(self.can_act(), |ui| {
+                            widgets::only_when(ui, self.can_act(), |ui| {
                                 let name = format!("Remove {nickname} from Lodestone");
                                 if widgets::button(ui, "Remove", &name).clicked() {
                                     self.send(Task::Other, Command::Remove { sub: sub.clone() });
@@ -65,7 +65,7 @@ impl LodestoneApp {
                         (false, n) => format!("Signed in, with {n} characters."),
                     };
                     entry(ui, "Jagex account", &state, |ui| {
-                        ui.add_enabled_ui(self.can_act(), |ui| {
+                        widgets::only_when(ui, self.can_act(), |ui| {
                             let name = format!("Sign in to {nickname} again");
                             let again = if account.needs_sign_in {
                                 widgets::button(ui, "Sign in again", &name)

@@ -18,7 +18,8 @@ use super::manifest::{
     Metafile, decode_jwt_payload, https_url, parse_catalog, parse_metafile, parse_production,
 };
 use crate::clients::Rs3Installer;
-use crate::files::remove;
+use crate::clients::download::{HttpWeb, Web};
+use crate::files::{patiently, remove};
 use crate::platform;
 use crate::verify::VerifyError;
 
@@ -27,6 +28,10 @@ const MAX_DOCUMENT: u64 = 1024 * 1024;
 const MAX_PIECE_DECOMPRESSED: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL: u64 = 200 * 1024 * 1024;
 const PIECE_HEADER_LEN: usize = 6;
+/// A new version while it is made.
+const STAGING: &str = ".staging";
+/// The same once it is checked, while its parts go to their place.
+const SWAPPING: &str = ".swapping";
 
 /// An app folder, program or library.
 #[derive(Clone, Copy)]
@@ -85,48 +90,15 @@ pub trait Fetch: Send + Sync {
     fn get(&self, url: &Url) -> Result<Vec<u8>, Rs3Error>;
 }
 
-/// HTTPS-only fetcher (rustls + platform verifier) with per-response caps.
-pub struct HttpFetch {
-    agent: ureq::Agent,
-}
-
-impl HttpFetch {
-    pub fn new() -> Self {
-        Self {
-            agent: crate::http::download_agent(),
-        }
-    }
-}
-
-impl Default for HttpFetch {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Fetch for HttpFetch {
+/// Everything comes from one host, so there `HttpWeb::without_redirects`.
+impl Fetch for HttpWeb {
     fn get(&self, url: &Url) -> Result<Vec<u8>, Rs3Error> {
-        if url.scheme() != "https" {
-            return Err(Rs3Error::BadUrl(url.to_string()));
-        }
         let limit = if url.path().ends_with(".solidpiece") {
             MAX_PIECE_DOWNLOAD
         } else {
             MAX_DOCUMENT
         };
-        let mut resp = self
-            .agent
-            .get(url.as_str())
-            .call()
-            .map_err(|e| Rs3Error::Http(e.to_string()))?;
-        if resp.status().as_u16() != 200 {
-            return Err(Rs3Error::Http(format!("HTTP {} for {url}", resp.status())));
-        }
-        resp.body_mut()
-            .with_config()
-            .limit(limit)
-            .read_to_vec()
-            .map_err(|e| Rs3Error::Http(e.to_string()))
+        Ok(Web::get(self, url, limit, &|_| {})?.body)
     }
 }
 
@@ -248,7 +220,7 @@ pub fn ensure_installed(
     installed_id: Option<&str>,
     progress: &dyn Fn(f32),
 ) -> Result<InstallOutcome, Rs3Error> {
-    recover_interrupted_swap(layout, install_dir);
+    recover_interrupted_swap(layout, install_dir, &|a, b| fs::rename(a, b));
     let manifest_url = https_url(layout.manifest_url)?;
     let manifest = fetch_doc(fetch, &manifest_url)?;
     let prod = parse_production(
@@ -290,7 +262,7 @@ pub fn ensure_installed(
     let meta = parse_metafile(&meta_doc)?;
     let total = total_size(&meta)?;
 
-    let staging = install_dir.join(format!(".staging-{}", prod.id));
+    let staging = install_dir.join(STAGING);
     let result = stage_and_swap(
         fetch,
         layout,
@@ -350,7 +322,6 @@ fn stage_and_swap(
     layout.verify(staging)?;
 
     swap_into_place(layout, staging, install_dir)?;
-    let _ = fs::remove_dir_all(staging);
     progress(1.0);
     Ok(())
 }
@@ -370,6 +341,11 @@ fn swap_with(
     for part in layout.parts {
         remove(&part.old(install_dir))?;
     }
+    // From here on `recover_interrupted_swap` knows what was going on.
+    let swapping = install_dir.join(SWAPPING);
+    remove(&swapping)?;
+    // Windows refuses while a virus scanner reads what was just written.
+    patiently(|| fs::rename(staging, &swapping))?;
     let mut undo = vec![];
     let result = layout.parts.iter().try_for_each(|part| {
         let current = install_dir.join(part.name);
@@ -378,7 +354,7 @@ fn swap_with(
             rename(&current, &old)?;
             undo.push((current.clone(), Some(old)));
         }
-        rename(&staging.join(part.name), &current)?;
+        rename(&swapping.join(part.name), &current)?;
         if undo.last().is_none_or(|(path, _)| *path != current) {
             undo.push((current, None));
         }
@@ -397,8 +373,10 @@ fn swap_with(
                 });
             }
         }
+        let _ = remove(&swapping);
         return Err(e.into());
     }
+    let _ = remove(&swapping);
     // Windows keeps a game that is still running; the next update removes it.
     for part in layout.parts {
         let _ = remove(&part.old(install_dir));
@@ -406,20 +384,47 @@ fn swap_with(
     Ok(())
 }
 
-/// A crash between two renames can leave only `.old`; put it back.
-fn recover_interrupted_swap(layout: &Layout, install_dir: &Path) {
-    for part in layout.parts {
+/// After a crash, all parts are those of one version again, and nothing stays
+/// behind.
+fn recover_interrupted_swap(
+    layout: &Layout,
+    install_dir: &Path,
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) {
+    let swapping = install_dir.join(SWAPPING);
+    let waits = |part: &Part| swapping.join(part.name).exists();
+    // When everything is back after a failure, a file that was in use can
+    // still wait there.
+    let has_moved =
+        |part: &Part| part.old(install_dir).exists() || !install_dir.join(part.name).exists();
+    let is_halfway = layout.parts.iter().any(waits) && layout.parts.iter().any(has_moved);
+    // In the reverse order, so that a stop halfway here looks like an earlier
+    // one in the swap itself.
+    for part in layout.parts.iter().rev() {
         let current = install_dir.join(part.name);
         let old = part.old(install_dir);
+        // A new part without an old one was moved in already.
+        if is_halfway && (old.exists() || !waits(part)) {
+            let _ = remove(&current);
+        }
         if !current.exists() && old.exists() {
-            let _ = fs::rename(&old, &current);
+            let _ = rename(&old, &current);
+        }
+    }
+    let _ = remove(&swapping);
+    // Up to 0.5.0 the name had the version in it.
+    for entry in fs::read_dir(install_dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(STAGING) {
+            let _ = remove(&entry.path());
         }
     }
 }
 
 #[cfg(test)]
 pub mod tests {
+    use std::cell::Cell;
     use std::collections::HashMap;
+    use std::panic::AssertUnwindSafe;
     use std::sync::Mutex;
 
     use base64::Engine;
@@ -1051,6 +1056,98 @@ pub mod tests {
         .unwrap_err();
         assert!(matches!(err, Rs3Error::RestoreFailed { .. }), "{err:?}");
         assert!(err.to_string().contains("restoring"));
+    }
+
+    #[test]
+    fn an_interrupted_swap_never_leaves_a_mix() {
+        const PARTS: Layout = Layout {
+            parts: &[
+                Part {
+                    name: "a",
+                    verify: |_| Ok(()),
+                },
+                Part {
+                    name: "b",
+                    verify: |_| Ok(()),
+                },
+            ],
+            ..LAYOUT
+        };
+        // What there is after every step, as (name, what it says).
+        type Files = &'static [(&'static str, &'static str)];
+        let steps: [(Files, &str); 7] = [
+            (
+                &[
+                    ("a", "1"),
+                    ("b", "1"),
+                    (".swapping/a", "2"),
+                    (".swapping/b", "2"),
+                ],
+                "1",
+            ),
+            (
+                &[
+                    ("a.old", "1"),
+                    ("b", "1"),
+                    (".swapping/a", "2"),
+                    (".swapping/b", "2"),
+                ],
+                "1",
+            ),
+            (
+                &[("a.old", "1"), ("a", "2"), ("b", "1"), (".swapping/b", "2")],
+                "1",
+            ),
+            (
+                &[
+                    ("a.old", "1"),
+                    ("a", "2"),
+                    ("b.old", "1"),
+                    (".swapping/b", "2"),
+                ],
+                "1",
+            ),
+            (
+                &[("a.old", "1"), ("a", "2"), ("b.old", "1"), ("b", "2")],
+                "2",
+            ),
+            // Everything is back after a failure, but one file was in use.
+            (&[("a", "1"), ("b", "1"), (".swapping/b", "2")], "1"),
+            // Done; a game that still runs keeps one of the old ones.
+            (&[("a", "2"), ("b.old", "1"), ("b", "2")], "2"),
+        ];
+        for (files, version) in steps {
+            let dir = tempfile::tempdir().unwrap();
+            let path = |name: &str| dir.path().join(name);
+            fs::create_dir(path(SWAPPING)).unwrap();
+            fs::create_dir(path(".staging-ab")).unwrap();
+            for (name, text) in files {
+                fs::write(path(name), text).unwrap();
+            }
+            // The first time, the computer stops again halfway.
+            let renamed = Cell::new(false);
+            let stops = |from: &Path, to: &Path| {
+                if renamed.replace(true) {
+                    std::panic::resume_unwind(Box::new("stop"));
+                }
+                fs::rename(from, to)
+            };
+            let recover = || recover_interrupted_swap(&PARTS, dir.path(), &stops);
+            let _ = std::panic::catch_unwind(AssertUnwindSafe(recover));
+            recover_interrupted_swap(&PARTS, dir.path(), &|a, b| fs::rename(a, b));
+            for part in ["a", "b"] {
+                let says = fs::read_to_string(path(part)).unwrap();
+                assert_eq!(says, version, "{part} of {files:?}");
+            }
+            assert!(!path(SWAPPING).exists() && !path(".staging-ab").exists());
+        }
+        // The very first install was interrupted: there is nothing yet.
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(SWAPPING)).unwrap();
+        fs::write(dir.path().join(".swapping/b"), "1").unwrap();
+        fs::write(dir.path().join("a"), "1").unwrap();
+        recover_interrupted_swap(&PARTS, dir.path(), &|a, b| fs::rename(a, b));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]

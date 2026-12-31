@@ -33,8 +33,8 @@ if ($Uninstall) {
     }
     Write-Host 'Lodestone is removed. These are kept; delete them yourself if you want to:'
     Write-Host "  logins, settings, games and Java:  $(Join-Path $env:LOCALAPPDATA 'Lodestone')"
-    Write-Host "  RuneLite folders of your accounts: $(Join-Path $env:USERPROFILE '.runelite')"
-    Write-Host "                                     $(Join-Path $env:USERPROFILE 'Games\Jagex-Profiles')"
+    Write-Host "  what the games keep, also several GB: .runelite, hdos and Jagex in $env:USERPROFILE"
+    Write-Host "  RuneLite folders of version 0.5.0 and older: $(Join-Path $env:USERPROFILE 'Games\Jagex-Profiles')"
     Write-Host 'To sign out at Jagex too, remove the accounts in Lodestone before uninstalling.'
     exit 0
 }

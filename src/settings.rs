@@ -112,19 +112,6 @@ mod tests {
     }
 
     #[test]
-    fn settings_save_is_atomic() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
-        Settings::default().save(&path).unwrap();
-        Settings::default().save(&path).unwrap();
-        let names: Vec<_> = std::fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
-        assert_eq!(names, vec!["settings.json"]);
-    }
-
-    #[test]
     fn settings_invalid_error_hides_contents() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");

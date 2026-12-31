@@ -76,7 +76,11 @@ impl Updater for SignedUpdater {
         self.fetch_signed(KEY, version, received)
     }
 
+    /// It may have waited for a while, so it is checked again.
     fn install(&self, update: &Update) -> Result<(), UpdateError> {
+        if sha256_hex(&std::fs::read(&update.file)?) != update.sha256 {
+            return Err(UpdateError::NotSigned);
+        }
         self.way.install(update)
     }
 }
@@ -231,17 +235,6 @@ pub mod tests {
         }
     }
 
-    struct Shared(Arc<FakeWeb>);
-
-    impl Web for Shared {
-        fn get(&self, url: &Url, limit: u64, n: &dyn Fn(u64)) -> Result<Reply, DownloadError> {
-            self.0.get(url, limit, n)
-        }
-        fn head(&self, url: &Url) -> Result<Reply, DownloadError> {
-            self.0.head(url)
-        }
-    }
-
     struct Setup {
         web: Arc<FakeWeb>,
         updater: SignedUpdater,
@@ -285,7 +278,7 @@ pub mod tests {
         );
         Setup {
             updater: SignedUpdater {
-                web: Box::new(Shared(web.clone())),
+                web: Box::new(web.clone()),
                 way: Box::new(AnyWay),
                 dir: dir.path().join("update"),
             },
@@ -319,6 +312,14 @@ pub mod tests {
         assert_eq!(*seen.lock().unwrap(), 1.0);
         assert_eq!(std::fs::read(&update.file).unwrap(), FILE);
         assert_eq!(update.sha256, sha256_hex(FILE));
+        s.updater.install(&update).unwrap();
+        // Another program had time to change it.
+        std::fs::write(&update.file, "another").unwrap();
+        assert!(matches!(
+            s.updater.install(&update),
+            Err(UpdateError::NotSigned)
+        ));
+        std::fs::write(&update.file, FILE).unwrap();
         assert!(std::fs::read(&update.list).unwrap().ends_with(b"}"));
         // One that was cancelled can't touch the files of the next.
         let next = s.fetch("99.0.0").unwrap();

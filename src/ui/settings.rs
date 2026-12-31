@@ -186,9 +186,7 @@ impl LodestoneApp {
             });
         });
         if close || page != before {
-            for client in Client::ALL {
-                self.save_launch_command(client);
-            }
+            self.save_launch_commands();
         }
         if !close {
             self.dialog = Some(Dialog::Settings(page));
@@ -210,9 +208,7 @@ impl LodestoneApp {
         if widgets::checkbox(ui, by_itself, text).clicked() {
             self.set_starts_by_itself(!by_itself);
         }
-        if cfg!(target_os = "macos") && by_itself {
-            let text =
-                "If it doesn’t start, switch it on in System Settings, General, Login Items.";
+        if let Some(text) = platform::STARTUP_HINT.filter(|_| by_itself) {
             ui.label(RichText::new(text).size(14.0).color(theme::WEAK_TEXT));
             ui.add_space(6.0);
         }
@@ -555,7 +551,7 @@ impl LodestoneApp {
                 Some(_) => ("Change", "Change your own RuneLite jar"),
                 None => ("Choose", "Choose your own RuneLite jar"),
             };
-            ui.add_enabled_ui(can_choose, |ui| {
+            widgets::only_when(ui, can_choose, |ui| {
                 if widgets::quiet_button(ui, text, name).clicked() {
                     self.pick = Some(Pick::RuneLiteJar);
                 }
@@ -643,7 +639,7 @@ impl LodestoneApp {
             folder.display()
         );
         entry(ui, "RuneLite’s settings", &about, |ui| {
-            ui.add_enabled_ui(self.can_act(), |ui| {
+            widgets::only_when(ui, self.can_act(), |ui| {
                 let configure =
                     widgets::quiet_button(ui, "Configure RuneLite", "Configure RuneLite");
                 let about = "RuneLite’s own launch options, such as memory, scale and safe mode";
@@ -674,14 +670,14 @@ impl LodestoneApp {
         let can_choose = self.can_act() && !self.is_picking();
         let is_own_choice = self.runelite_app.is_some();
         entry(ui, "RuneLite", &detail, |ui| {
-            ui.add_enabled_ui(can_choose, |ui| {
+            widgets::only_when(ui, can_choose, |ui| {
                 if widgets::button(ui, "Choose", "Choose RuneLite.app").clicked() {
                     self.pick = Some(Pick::RuneLiteApp);
                 }
             });
         });
         if is_own_choice {
-            ui.add_enabled_ui(can_choose, |ui| {
+            widgets::only_when(ui, can_choose, |ui| {
                 if widgets::button(ui, "Use official", "Use the official RuneLite").clicked() {
                     self.send(Task::Other, Command::SetRuneLiteApp { path: None });
                 }
@@ -722,7 +718,7 @@ impl LodestoneApp {
             None => format!("Install {name}"),
         };
         entry(ui, title, &detail, |ui| {
-            ui.add_enabled_ui(self.can_act(), |ui| {
+            widgets::only_when(ui, self.can_act(), |ui| {
                 if widgets::button(ui, action, &spoken).clicked() {
                     self.send(task, command);
                 }

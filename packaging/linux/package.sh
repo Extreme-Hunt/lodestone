@@ -73,7 +73,7 @@ Recommends: libasound2, pkexec | policykit-1, libvulkan1, xdg-desktop-portal, xd
 Suggests: gnome-keyring
 Description: unofficial launcher for RuneScape with several Jagex accounts
  Sign in once per account, then start any of your characters with one click.
- Starts RuneLite and RuneScape 3. Not made or endorsed by Jagex.
+ Starts RuneLite, HDOS and RuneScape 3. Not made or endorsed by Jagex.
 EOF
 dpkg-deb --build --root-owner-group -Zxz "$ROOT" "dist/lodestone-$VERSION-linux-amd64.deb"
 
@@ -99,7 +99,7 @@ Recommends: libasound.so.2()(64bit), libvulkan.so.1()(64bit), polkit, xdg-deskto
 Suggests: gnome-keyring
 %description
 Sign in once per account, then start any of your characters with one click.
-Starts RuneLite and RuneScape 3. Not made or endorsed by Jagex.
+Starts RuneLite, HDOS and RuneScape 3. Not made or endorsed by Jagex.
 %install
 mkdir -p %{buildroot}/usr/share/licenses/lodestone
 cp -a $ROOT/usr %{buildroot}/

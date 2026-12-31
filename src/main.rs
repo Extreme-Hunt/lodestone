@@ -2,10 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--login-helper") {
+    // As the system gives them: they need not be valid text.
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--login-helper") {
         lodestone::helper::run();
     }
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
     if lodestone::platform::run_helper(&args) {
         return;
     }

@@ -32,7 +32,7 @@ use crate::feeds::servers::Servers;
 use crate::feeds::update::Version;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
 use crate::platform;
-use crate::preferences::{Background, Chosen, Preferences, Saver};
+use crate::preferences::{Background, Chosen, Lost, Preferences, Saver};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
@@ -42,12 +42,18 @@ use crate::update::{Update, Updater};
 const MESSAGE_SECONDS: f64 = 7.0;
 /// For the worker and the disk, when Lodestone closes.
 pub const FINISHING: Duration = Duration::from_secs(5);
+const LOST_PREFERENCES: &str = "Your choices for this window couldn’t be read, so they are the usual ones again. The old file is kept as window.json.bad, next to log.txt";
+const UNREAD_PREFERENCES: &str = "Your choices for this window couldn’t be read. They are still there: restart Lodestone to try again. What you change until then isn’t saved";
 const OPENING: Duration = Duration::from_secs(10);
 const NOTICE_SECONDS: f64 = 5.0 * 60.0;
 const SERVERS_SECONDS: f64 = 2.0 * 60.0;
 const UPDATE_SECONDS: f64 = 24.0 * 60.0 * 60.0;
 /// Around announced work: a restart can take only a minute.
 const SOON_SECONDS: f64 = 30.0;
+/// Without an answer from the servers it asks this often in a row so soon. On
+/// some networks there never comes one.
+const SOON_TRIES: u32 = 4;
+const FAILED_NEWS_SECONDS: f64 = 60.0;
 /// The feeds ask not to be read more often.
 const NEWS_SECONDS: f64 = 30.0 * 60.0;
 /// Below this the news gets two columns and the play panel is narrower.
@@ -78,7 +84,11 @@ pub struct Parts {
     pub commands: Sender<Command>,
     pub events: Receiver<Event>,
     pub loader: Loader,
+    /// Where `prefs` is saved.
     pub preferences: PathBuf,
+    pub prefs: Preferences,
+    /// They were there, but could not be read.
+    pub lost_prefs: Option<Lost>,
     pub finish: SharedFinish,
     pub open_address: OpenAddress,
     pub startup: Box<dyn Startup>,
@@ -214,8 +224,11 @@ pub struct LodestoneApp {
     /// Looked up again each time the settings open.
     pub(super) starts_by_itself: Option<bool>,
     pub(super) prefs: Preferences,
+    /// Not while the file has choices that could not be read.
+    may_save: bool,
 
     pub(super) accounts: Vec<AccountEntry>,
+    has_accounts_list: bool,
     pub(super) runelite_app: Option<PathBuf>,
     pub(super) runelite_found: Option<PathBuf>,
     pub(super) runelite_version: Option<String>,
@@ -244,6 +257,8 @@ pub struct LodestoneApp {
     notices_asked_at: Option<f64>,
     pub(super) servers: BTreeMap<Game, Servers>,
     pub(super) servers_asked_at: BTreeMap<Game, f64>,
+    /// How often in a row they gave no answer.
+    servers_silent: BTreeMap<Game, u32>,
     restarts: BTreeMap<Game, Restart>,
     wall: Option<(Background, TextureHandle)>,
     /// The background that is being loaded, and what to go back to.
@@ -269,7 +284,6 @@ pub struct LodestoneApp {
 impl LodestoneApp {
     pub fn new(ctx: &egui::Context, parts: Parts) -> Self {
         theme::apply(ctx);
-        let prefs = Preferences::load(&parts.preferences);
         let mut app = Self {
             commands: parts.commands,
             events: parts.events,
@@ -296,6 +310,7 @@ impl LodestoneApp {
             check_clicked_at: None,
             starts_by_itself: None,
             accounts: vec![],
+            has_accounts_list: false,
             runelite_app: None,
             runelite_found: None,
             runelite_version: None,
@@ -318,6 +333,7 @@ impl LodestoneApp {
             notices_asked_at: None,
             servers: BTreeMap::new(),
             servers_asked_at: BTreeMap::new(),
+            servers_silent: BTreeMap::new(),
             restarts: BTreeMap::new(),
             wall: None,
             wall_wanted: None,
@@ -330,18 +346,31 @@ impl LodestoneApp {
             pick: None,
             picking: None,
             opening: vec![],
-            prefs,
+            prefs: parts.prefs,
+            may_save: true,
         };
         match parts.updated {
             Some(Ok(version)) => app.say(format!("Lodestone is updated to {version}")),
             Some(Err(why)) => app.stop_updating(&why),
             None => {}
         }
+        if let Some(lost) = parts.lost_prefs {
+            app.take_lost(lost);
+        }
         app.update_tray();
         app.loader.ask(Want::Wall(app.prefs.background));
         // Also shown at news without a picture.
         app.loader.ask(Want::Preview(Background::Castle));
         app
+    }
+
+    /// The choices of an earlier run couldn't be read.
+    pub(super) fn take_lost(&mut self, lost: Lost) {
+        self.may_save = lost == Lost::KeptAside;
+        self.add_error(match lost {
+            Lost::KeptAside => LOST_PREFERENCES,
+            Lost::StillThere => UNREAD_PREFERENCES,
+        });
     }
 
     // ---- What happens to the window ----
@@ -397,6 +426,19 @@ impl LodestoneApp {
             is_error: true,
             until: None,
         });
+    }
+
+    /// Below an error that is there already.
+    fn add_error(&mut self, text: &str) {
+        match &mut self.message {
+            Some(earlier) if earlier.is_error => {
+                if !earlier.text.contains(text) {
+                    earlier.text += "\n";
+                    earlier.text += text;
+                }
+            }
+            _ => self.error(text),
+        }
     }
 
     /// Also when closing leads to the tray.
@@ -489,15 +531,7 @@ impl LodestoneApp {
                     Self::message_seconds(ctx, message);
                 }
             }
-            Event::Error(text) => match &mut self.message {
-                Some(earlier) if earlier.is_error => {
-                    if !earlier.text.contains(&text) {
-                        earlier.text += "\n";
-                        earlier.text += &text;
-                    }
-                }
-                _ => self.error(text),
-            },
+            Event::Error(text) => self.add_error(&text),
             Event::GameStarted {
                 character_id,
                 id,
@@ -517,9 +551,31 @@ impl LodestoneApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
             }
-            Event::GameClosed(id) => self.running.retain(|game| game.id != id),
+            Event::GameClosed { id, failed } => {
+                let closed = self.running.iter().position(|game| game.id == id);
+                let closed = closed.map(|at| self.running.remove(at));
+                if let Some(game) = closed.filter(|_| failed) {
+                    self.add_error(&self.stopped_at_once(&game));
+                }
+            }
             Event::Idle => self.finish_task(),
         }
+    }
+
+    fn stopped_at_once(&self, game: &RunningGame) -> String {
+        let RunningGame {
+            client, character, ..
+        } = game;
+        let has_command = |c: &Client| c.name() == *client;
+        let has_own_jar = !platform::CHOOSES_RUNELITE && self.prefs.runelite_jar.is_some();
+        let advice = if self.prefs.launch_commands.keys().any(has_command) {
+            "check its launch command in Settings, and try again"
+        } else if has_own_jar && *client == Client::RuneLite.name() {
+            "check your own RuneLite jar in Settings, or use the official one"
+        } else {
+            "try again"
+        };
+        format!("{client} stopped right after it started as {character} — {advice}")
     }
 
     fn finish_task(&mut self) {
@@ -564,6 +620,11 @@ impl LodestoneApp {
                         _ => Servers::Unknown,
                     };
                     self.servers.insert(game, servers);
+                    let silent = self.servers_silent.entry(game).or_default();
+                    *silent = match servers {
+                        Servers::Unknown => *silent + 1,
+                        _ => 0,
+                    };
                     if let Some(notice) = self.notices.get(&game) {
                         let restart = self.restarts.entry(game).or_default();
                         restart.saw(notice, servers, SystemTime::now());
@@ -588,7 +649,12 @@ impl LodestoneApp {
                 Want::Wall(wall) => self.take_wall(wall, picture(got, "wall")),
                 Want::NewWall(path) => {
                     self.copying_wall = false;
-                    if let Picture::Ready(new) = picture(got, "wall") {
+                    if matches!(got, Some(Got::NotSaved)) {
+                        self.error(
+                            "Your picture couldn’t be saved — check your free disk space. \
+                             Your background hasn’t changed.",
+                        );
+                    } else if let Picture::Ready(new) = picture(got, "wall") {
                         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
                         self.prefs.own_picture = name;
                         self.loader.ask(Want::Preview(Background::Own));
@@ -613,11 +679,16 @@ impl LodestoneApp {
         }
     }
 
-    /// Nothing about a removed account stays behind.
+    /// Nothing about a removed account stays behind, also when Lodestone was
+    /// closed while it was removed.
+    /// The first list may be empty because its file was damaged. Then all is
+    /// kept for when the user adds those accounts again.
     fn forget_removed(&mut self, before: &[AccountEntry]) {
-        let has = |accounts: &[AccountEntry], sub: &str| accounts.iter().any(|a| a.sub == sub);
-        let now = &self.accounts;
-        let stays = |sub: &str| has(now, sub) || !has(before, sub);
+        let has = |list: &[AccountEntry], sub: &str| list.iter().any(|a| a.sub == sub);
+        let is_first = !std::mem::replace(&mut self.has_accounts_list, true);
+        let went_before = is_first && !self.accounts.is_empty();
+        let accounts = &self.accounts;
+        let stays = |sub: &str| has(accounts, sub) || !(went_before || has(before, sub));
         let prefs = &mut self.prefs;
         let count = |prefs: &Preferences| {
             let lists = prefs.character_order.len() + prefs.hidden_characters.len();
@@ -633,16 +704,29 @@ impl LodestoneApp {
         }
     }
 
-    fn take_news(&mut self, game: Game, got: Option<Got>) {
+    pub(super) fn take_news(&mut self, game: Game, got: Option<Got>) {
         let Some(news) = self.news.get_mut(&game) else {
             return;
         };
         match got {
-            Some(Got::News(posts)) => news.feed = Feed::Posts(posts),
+            Some(Got::News(posts)) => {
+                news.feed = Feed::Posts(posts);
+                self.forget_old_pictures();
+            }
             // Older news is better than none.
             _ if matches!(news.feed, Feed::Posts(_)) => {}
             _ => news.feed = Feed::Failed,
         }
+    }
+
+    /// Those of posts that are in no feed any more.
+    fn forget_old_pictures(&mut self) {
+        let feeds = self.news.values().filter_map(|news| match &news.feed {
+            Feed::Posts(posts) => Some(posts),
+            _ => None,
+        });
+        let used: Vec<_> = feeds.flatten().filter_map(|p| p.picture.as_ref()).collect();
+        self.pictures.retain(|url, _| used.contains(&url));
     }
 
     fn take_wall(&mut self, wall: Background, picture: Picture) {
@@ -695,7 +779,9 @@ impl LodestoneApp {
     }
 
     pub(super) fn save_preferences(&mut self) {
-        self.saver.save(self.prefs.clone());
+        if self.may_save {
+            self.saver.save(self.prefs.clone());
+        }
     }
 
     /// Which background is on screen.
@@ -716,14 +802,18 @@ impl LodestoneApp {
                 // Right after signing in to the computer there is often no
                 // internet yet.
                 let failed = matches!(news.feed, Feed::Failed);
-                let every = if failed { SOON_SECONDS } else { NEWS_SECONDS };
+                let every = if failed {
+                    FAILED_NEWS_SECONDS
+                } else {
+                    NEWS_SECONDS
+                };
                 if due(news.asked_at, every) {
                     news.asked_at = now;
                     self.loader.ask(Want::News(game));
                     self.forget_failed_pictures();
                 }
                 if failed {
-                    ctx.request_repaint_after(Duration::from_secs_f64(SOON_SECONDS));
+                    ctx.request_repaint_after(Duration::from_secs_f64(FAILED_NEWS_SECONDS));
                 }
             }
             _ => {}
@@ -734,7 +824,9 @@ impl LodestoneApp {
                 continue;
             }
             let is_unknown = self.light(game) == Light::Unknown;
-            let every = if is_unknown || self.expects_restart(game) {
+            let silent = self.servers_silent.get(&game).copied().unwrap_or_default();
+            let may_come = is_unknown && silent < SOON_TRIES;
+            let every = if may_come || self.expects_restart(game) {
                 SOON_SECONDS
             } else {
                 SERVERS_SECONDS
@@ -1056,6 +1148,14 @@ impl LodestoneApp {
         jar.filter(|_| !platform::CHOOSES_RUNELITE)
     }
 
+    /// Also of the field that is being written in: when the window goes, that
+    /// one never loses the keyboard.
+    pub(super) fn save_launch_commands(&mut self) {
+        for client in Client::ALL {
+            self.save_launch_command(client);
+        }
+    }
+
     /// Keeps what was written when it can be used. Otherwise the last one
     /// stays in use, and the draft says what is wrong with it.
     pub(super) fn save_launch_command(&mut self, client: Client) {
@@ -1301,10 +1401,7 @@ impl eframe::App for LodestoneApp {
             self.error("Couldn’t save your last choice — check your free disk space");
         }
         if ctx.input(|i| i.viewport().close_requested()) {
-            // The field that one is being written in never loses the keyboard.
-            for client in Client::ALL {
-                self.save_launch_command(client);
-            }
+            self.save_launch_commands();
             self.close(ctx);
         }
         while let Some(asked) = self.tray.as_mut().and_then(|tray| tray.asked()) {
@@ -1317,14 +1414,15 @@ impl eframe::App for LodestoneApp {
     }
 
     fn on_exit(&mut self) {
+        // Cmd-Q on a Mac comes straight here.
+        self.save_launch_commands();
         self.saver.finish(FINISHING);
         // A Lodestone that is started from now on opens its own window.
         self.tray = None;
         // The worker ends when nobody can send it anything.
         self.commands = channel().0;
-        // Cmd-Q on a Mac ends Lodestone right after this. Elsewhere the window
-        // closes first.
-        if cfg!(target_os = "macos")
+        // Elsewhere the window closes first.
+        if platform::QUITS_AT_ONCE
             && let Some(worker) = self.finish.take()
         {
             worker.wait(FINISHING);

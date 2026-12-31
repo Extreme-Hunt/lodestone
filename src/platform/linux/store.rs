@@ -16,9 +16,11 @@ pub struct PasswordStore;
 
 const NO_STORE: &str = "Lodestone keeps logins in your desktop's password store, but none is running — set up GNOME Keyring or KDE Wallet and try again";
 const LOCKED: &str = "Your password store is locked — unlock it when asked, then try again";
-const NO_ANSWER: &str = "Your password store didn't answer — try again";
+const NO_ANSWER: &str =
+    "Your password store didn't answer or couldn't save — check your free disk space and try again";
 
 fn store_error(e: Error) -> StoreError {
+    crate::log::note("asking the password store", &e);
     StoreError::Unavailable(match e {
         Error::Unavailable | Error::NoResult => NO_STORE,
         Error::Locked | Error::Prompt | Error::PromptDisconnected => LOCKED,
@@ -29,7 +31,10 @@ fn store_error(e: Error) -> StoreError {
 /// Secrets cross D-Bus encrypted, never as plain text. Failing here means that
 /// there is no D-Bus session or nothing in it that stores passwords.
 fn connect<'a>() -> Result<SecretService<'a>, StoreError> {
-    SecretService::connect(EncryptionType::Dh).map_err(|_| StoreError::Unavailable(NO_STORE))
+    SecretService::connect(EncryptionType::Dh).map_err(|e| {
+        crate::log::note("connecting to the password store", &e);
+        StoreError::Unavailable(NO_STORE)
+    })
 }
 
 fn attributes(sub: &str) -> HashMap<&str, &str> {
@@ -51,7 +56,15 @@ impl SecretStore for PasswordStore {
     fn check(&self) -> Result<(), StoreError> {
         let service = connect()?;
         let keyring = service.get_default_collection().map_err(store_error)?;
-        keyring.unlock().map_err(store_error)
+        keyring.unlock().map_err(store_error)?;
+        // Unlocking works on a full disk too, so write as much as a login takes.
+        // KDE Wallet writes later and can't tell. It stays, and the next one
+        // replaces it: KeePassXC would ask the user about every removal.
+        let (label, zeros) = ("Lodestone: empty, checks saving", [0; 16 * 1024]);
+        keyring
+            .create_item(label, attributes("check"), &zeros, true, "text/plain")
+            .map_err(store_error)?;
+        Ok(())
     }
 
     /// Something unreadable counts as missing: signing in again replaces it.
@@ -132,6 +145,9 @@ mod tests {
             session_id: Secret::new(session),
         };
         store.check().unwrap();
+        store.check().unwrap();
+        let service = connect().unwrap();
+        assert_eq!(items(&service, "check").unwrap().len(), 1);
         store.delete(sub).unwrap();
         assert_eq!(store.load(sub).unwrap(), None);
         store.save(sub, &secrets("one")).unwrap();

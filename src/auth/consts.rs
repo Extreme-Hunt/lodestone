@@ -30,7 +30,6 @@ pub const ACCOUNTS_URL: &str = "https://auth.jagex.com/game-session/v1/accounts"
 
 pub const RS3_CONFIG_URI: &str = "https://www.runescape.com/k=5/l=0/jav_config.ws";
 
-/// Lodestone's own names.
 /// The service name saved logins are kept under (macOS keychain, Linux
 /// password store).
 pub const STORE_SERVICE: &str = "local.lodestone.account";

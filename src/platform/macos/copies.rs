@@ -54,8 +54,15 @@ pub fn ready(app: &App, original: &Path, folder: &Path) -> Result<PathBuf, Launc
             Ok(()) => Ok(copy),
             Err(_) => Err(LaunchError::CopyInUse(app.name)),
         };
-    } else if (app.is_outdated)(&copy, original) || (app.check)(&copy).is_err() {
-        make(app, original, folder)?;
+    } else {
+        let is_good = (app.check)(&copy).is_ok();
+        if !is_good || (app.is_outdated)(&copy, original) {
+            match make(app, original, folder) {
+                // Such as on a full disk. The older version works too.
+                Err(e) if is_good => log::note("updating a copy of a game", &e),
+                made => made?,
+            }
+        }
     }
     (app.check)(&copy)?;
     Ok(copy)
@@ -483,7 +490,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_copy_that_cannot_be_made_leaves_the_old_one() {
+    fn an_older_copy_starts_when_no_new_one_can_be_made() {
         let s = Setup::new("1");
         let copy = s.ready("1").unwrap();
         let always = App {
@@ -491,11 +498,31 @@ pub(super) mod tests {
             ..TEST
         };
         std::fs::remove_dir_all(&s.original).unwrap();
-        let failed = ready(&always, &s.original, &s.folder("1"));
-        assert!(matches!(failed, Err(LaunchError::Copy(_))));
+        // The older one still starts.
+        assert_eq!(ready(&always, &s.original, &s.folder("1")).unwrap(), copy);
         assert_eq!(says(&copy), "1");
         signature(&copy).unwrap();
         assert_eq!(names(&s.folder("1")), ["RuneLite.app"]);
+        // But not when it is damaged.
+        std::fs::write(copy.join("Contents/Resources/text"), "x").unwrap();
+        let failed = ready(&always, &s.original, &s.folder("1"));
+        assert!(matches!(failed, Err(LaunchError::Copy(_))));
+    }
+
+    #[test]
+    fn a_copy_that_a_failed_update_damaged_does_not_start() {
+        let s = Setup::new("1");
+        s.ready("1").unwrap();
+        let damages = App {
+            is_outdated: &|copy, _| {
+                std::fs::write(copy.join("Contents/Resources/text"), "x").unwrap();
+                true
+            },
+            ..TEST
+        };
+        std::fs::remove_dir_all(&s.original).unwrap();
+        let failed = ready(&damages, &s.original, &s.folder("1"));
+        assert!(matches!(failed, Err(LaunchError::Verify(_))), "{failed:?}");
     }
 
     #[test]

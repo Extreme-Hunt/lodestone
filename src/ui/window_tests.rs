@@ -1851,6 +1851,7 @@ fn the_users_own_jar_is_used_until_they_go_back() {
     w.tell([Event::Idle]);
     open_settings(&mut w, "Old School");
     assert!(w.sees("without checking it"));
+    assert!(w.sees("Your own jar starts, under Advanced"));
     w.scroll_and_click("Use the official RuneLite");
     assert_eq!(w.preferences().runelite_jar, None);
     w.press(Key::Escape);
@@ -2450,6 +2451,33 @@ fn a_screen_reader_can_open_the_menus() {
 }
 
 #[test]
+fn texts_in_the_character_field_never_overlap() {
+    let mut w = Window::new();
+    let mut long = accounts();
+    for account in &mut long {
+        account.nickname = "Twelveletter#12345".into();
+        account.needs_sign_in = true;
+    }
+    w.tell([Event::AccountsChanged(long), Event::Idle]);
+    let field = w.harness.get_by_label_contains("Character: ").rect();
+    let mut found: Vec<eframe::egui::Rect> = vec![];
+    fn look(shape: &Shape, found: &mut Vec<eframe::egui::Rect>) {
+        match shape {
+            // A text and its shadow.
+            Shape::Vec(both) => look(both.last().unwrap(), found),
+            Shape::Text(text) => found.push(text.visual_bounding_rect()),
+            _ => {}
+        }
+    }
+    for shape in &w.harness.output().shapes {
+        look(&shape.shape, &mut found);
+    }
+    found.retain(|text| field.contains_rect(*text));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(!found[0].intersects(found[1]), "{found:?}");
+}
+
+#[test]
 fn a_running_character_is_marked_where_you_choose_it() {
     let mut w = Window::new().with_accounts();
     w.tell([Event::GameStarted {
@@ -2461,7 +2489,9 @@ fn a_running_character_is_marked_where_you_choose_it() {
     }]);
     w.click("Character: Stonecutter, Main#1234");
     w.click("Copperling, running");
-    assert!(w.sees("Character: Copperling, Main#1234, RuneLite running"));
+    // Running now says it already.
+    assert!(w.sees("Character: Copperling, Main#1234"));
+    assert!(!w.sees("RuneLite running"));
     w.tell([Event::GameClosed {
         id: 1,
         failed: false,

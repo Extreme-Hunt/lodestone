@@ -548,6 +548,7 @@ impl LodestoneApp {
             self.runelite_choice(ui);
         } else {
             let detail = match &self.runelite_version {
+                _ if self.own_jar().is_some() => "Your own jar starts, under Advanced".into(),
                 Some(v) => format!("Version {v}. Updates itself when you start it."),
                 None => "Not installed yet. The first start downloads it.".into(),
             };
@@ -938,7 +939,7 @@ fn example(ui: &mut Ui, clients: &[Client]) {
     for name in names.iter().rev() {
         let button = inside.with_min_x(inside.right() - width);
         let color = surface::button(painter, button, surface::Kind::Main, false);
-        let font = theme::semibold(15.0);
+        let font = theme::semibold(if width < 90.0 { 13.0 } else { 15.0 });
         widgets::line_in(ui, button, Align::Center, name, font, color);
         inside.max.x = button.left() - 8.0;
     }

@@ -248,7 +248,8 @@ Lodestone doesn't use those any more, but they are still there. To take a profil
 is in `.runelite/profiles2` of the old folder.
 
 Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first, with
-an internet connection: Lodestone tells you when Jagex couldn't be told. On a Mac,
+an internet connection: Lodestone tells you when Jagex couldn't be told. KeePassXC moves removed logins to its
+recycle bin, so empty that too. On a Mac,
 also switch off "Start Lodestone when you sign in to your computer" before you move Lodestone to the Bin.
 
 ## When something goes wrong

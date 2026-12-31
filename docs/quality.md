@@ -27,7 +27,7 @@ When two of these pull in different directions, the higher one wins.
 | Supply chain | No known vulnerability in a dependency that is used. No unused dependency. Licences fit GPL-3.0-or-later. Actions pinned by commit | `cargo audit`, `cargo machete`, `packaging/licences` |
 | Misuse | At most one start per click. No polling faster than once a minute, except of the servers: every 30 seconds around announced work, and for the first 2 minutes without an answer | review |
 | Speed | A frame without changes costs no redraw. Opens within 2 seconds. A start checks files in under 2 seconds | measuring |
-| Size | Program under 40 MB. Pictures and news on the disk are limited in number and age | measuring |
+| Size | Program under 40 MB per processor (on a Mac it holds two). Pictures and news on the disk are limited in number and age | measuring |
 | Readable and simple | No dead code, no option without a use, comments say why. A name says what it is | clippy, review |
 | Structure | Code per system only in `src/platform`. The window knows no files or network, only commands and events | review |
 | Tests | Every rule in this table about logins, checks and data has a test. The suite takes under a minute | `cargo test` |

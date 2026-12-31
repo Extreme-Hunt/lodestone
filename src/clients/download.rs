@@ -245,6 +245,17 @@ pub mod tests {
     }
 
     #[test]
+    fn only_the_address_asked_for_may_answer() {
+        let allowed = |web: HttpWeb| web.agent.config().max_redirects();
+        assert_eq!(allowed(HttpWeb::without_redirects()), 0);
+        assert!(allowed(HttpWeb::new()) > 0);
+        // So a redirect is an answer, and refused as one.
+        let url = Url::parse("https://a.example/x").unwrap();
+        let refused = check(&url, ureq::http::StatusCode::FOUND);
+        assert!(matches!(refused, Err(DownloadError::Http(_))));
+    }
+
+    #[test]
     fn sha256_of_known_text() {
         assert_eq!(
             sha256_hex(b"abc"),

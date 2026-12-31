@@ -17,6 +17,7 @@ use crate::store::{AccountSecrets, SecretStore, StoreError};
 pub struct PasswordStore;
 
 const NO_STORE: &str = "Lodestone keeps logins in your desktop's password store, but none is running — set up GNOME Keyring or KDE Wallet and try again";
+const NO_KEYRING: &str = "Your password store has no open keyring — make one, or open your KeePassXC database and share a group in its Secret Service settings, and try again";
 const LOCKED: &str = "Your password store is locked — unlock it when asked, then try again";
 const NO_ANSWER: &str =
     "Your password store didn't answer or couldn't save — check your free disk space and try again";
@@ -24,7 +25,8 @@ const NO_ANSWER: &str =
 fn store_error(e: Error) -> StoreError {
     crate::log::note("asking the password store", &e);
     StoreError::Unavailable(match e {
-        Error::Unavailable | Error::NoResult => NO_STORE,
+        Error::Unavailable => NO_STORE,
+        Error::NoResult => NO_KEYRING,
         Error::Locked | Error::Prompt | Error::PromptDisconnected => LOCKED,
         _ => NO_ANSWER,
     })
@@ -59,6 +61,20 @@ fn items<'a>(service: &'a SecretService<'a>, sub: &str) -> Result<Vec<Item<'a>>,
     Ok(found.unlocked.into_iter().chain(found.locked).collect())
 }
 
+/// The same, but not finding any is only an answer when the keyring that logins
+/// are saved in is open: KeePassXC doesn't tell what a closed one has.
+fn find<'a>(service: &'a SecretService<'a>, sub: &str) -> Result<Vec<Item<'a>>, StoreError> {
+    let default = service.get_default_collection();
+    if let Ok(keyring) = &default {
+        keyring.unlock().map_err(store_error)?;
+    }
+    let found = items(service, sub)?;
+    if found.is_empty() {
+        default.map_err(store_error)?;
+    }
+    Ok(found)
+}
+
 /// Does nothing if it is unlocked; else the desktop asks for the password.
 fn unlock(item: &Item<'_>) -> Result<(), StoreError> {
     item.unlock().map_err(store_error)
@@ -82,11 +98,7 @@ impl SecretStore for PasswordStore {
     /// Something unreadable counts as missing: signing in again replaces it.
     fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
         let service = connect()?;
-        // Logins are saved here. Unlocked, it comes before other keyrings.
-        if let Ok(keyring) = service.get_default_collection() {
-            keyring.unlock().map_err(store_error)?;
-        }
-        let Some(item) = items(&service, sub)?.into_iter().next() else {
+        let Some(item) = find(&service, sub)?.into_iter().next() else {
             return Ok(None);
         };
         unlock(&item)?;
@@ -121,7 +133,7 @@ impl SecretStore for PasswordStore {
 
     fn delete(&self, sub: &str) -> Result<(), StoreError> {
         let service = connect()?;
-        for item in items(&service, sub)? {
+        for item in find(&service, sub)? {
             unlock(&item)?;
             item.delete().map_err(store_error)?;
         }
@@ -145,13 +157,22 @@ mod tests {
     fn every_failure_tells_what_to_do() {
         for (error, message) in [
             (Error::Unavailable, NO_STORE),
-            (Error::NoResult, NO_STORE),
+            (Error::NoResult, NO_KEYRING),
             (Error::Locked, LOCKED),
             (Error::Prompt, LOCKED),
             (Error::Crypto("detail"), NO_ANSWER),
         ] {
             assert_eq!(store_error(error).to_string(), message);
         }
+    }
+
+    /// Such as KeePassXC without an open database. Taken for a missing login,
+    /// it would ask the user to sign in again, and a removed one would stay.
+    #[test]
+    #[ignore = "needs a running password store without a keyring"]
+    fn without_a_keyring_no_login_counts_as_missing() {
+        assert!(PasswordStore.load("test").is_err());
+        assert!(PasswordStore.delete("test").is_err());
     }
 
     #[test]

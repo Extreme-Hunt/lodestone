@@ -39,6 +39,9 @@ jobs:
       - run: cargo test --locked
       # Jagex's clients of today must still be accepted.
       - run: cargo test --locked --lib live_installs -- --ignored
+        env:
+          # This may only read. Without it GitHub sometimes refuses to answer.
+          GH_TOKEN: ${{ github.token }}
   windows:
     runs-on: windows-latest
     timeout-minutes: 40

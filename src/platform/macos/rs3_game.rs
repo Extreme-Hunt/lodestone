@@ -388,6 +388,11 @@ mod tests {
         /// Jagex's launcher: puts the game in its home folder, starts it, does
         /// `then`, and ends after the game.
         fn new(then: &str) -> Self {
+            Self::starting("rs2client", then)
+        }
+
+        /// With another name for the game's file at its start.
+        fn starting(name: &str, then: &str) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = |name: &str| dir.path().join(name);
             let (home, folder) = (path("home é"), path("characters/1"));
@@ -411,8 +416,8 @@ mod tests {
                 "#!/bin/bash\n\
                  echo \"$HOME $*\" >> '{started}'\n\
                  there=\"$HOME/Jagex/launcher\"\n\
-                 mkdir -p \"$there\"; cp '{game}' \"$there/rs2client\"\n\
-                 \"$there/rs2client\" -c '{GAME}' '{stop}' --size '' launcher 77 &\n\
+                 mkdir -p \"$there\"; cp '{game}' \"$there/{name}\"\n\
+                 \"$there/{name}\" -c '{GAME}' '{stop}' --size '' launcher 77 &\n\
                  {then}\n\
                  wait\n\
                  echo ended >> '{started}'\n",
@@ -452,7 +457,8 @@ mod tests {
     /// So nothing stays behind when a test fails.
     impl Drop for Setup {
         fn drop(&mut self) {
-            self.stop();
+            // The file that tells them to stop goes away with the folder.
+            kill_all(self.dir.path());
         }
     }
 
@@ -586,8 +592,13 @@ mod tests {
 
     #[test]
     fn a_game_that_cannot_be_taken_over_goes_on_as_it_is() {
-        // The same file can't be started a second time.
-        let s = Setup::new("chmod 000 \"$there/rs2client\"");
+        // The same file can't be started a second time. It gets its name when
+        // it runs already, so that the helper doesn't see it before that.
+        let s = Setup::starting(
+            "new",
+            r#"until [[ "$(/bin/ps -o comm= -p $!)" == */new ]]; do /bin/sleep 0.05; done
+            chmod 000 "$there/new"; mv "$there/new" "$there/rs2client""#,
+        );
         let helper = s.run();
         let (_, rest) = said(&s.folder.join(HOME));
         assert!(rest.ends_with("<launcher>\n<77>\n"));
@@ -660,7 +671,7 @@ mod tests {
     }
 
     fn kill_all(folder: &Path) {
-        for pid in programs_in(folder).unwrap() {
+        for pid in programs_in(folder).unwrap_or_default() {
             let _ = kill_process(Pid::from_raw(pid).unwrap(), Signal::KILL);
         }
     }
@@ -675,6 +686,11 @@ mod tests {
         kill_process(launcher, Signal::KILL).unwrap();
         s.stop();
         helper.join().unwrap();
+        // What was ended is gone a moment later.
+        let end = Instant::now() + Duration::from_secs(5);
+        while s.has_game() && Instant::now() < end {
+            std::thread::sleep(LOOK);
+        }
         let left = s.has_game();
         kill_all(&s.folder.join(GAME_APP));
         assert!(!left);

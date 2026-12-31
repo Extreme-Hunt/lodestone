@@ -54,7 +54,8 @@ mod tests {
         let first = claim(&home).unwrap();
         assert!(claim(&home).is_none());
         drop(first);
-        assert!(claim(&home).is_some());
+        // A program that another test starts just now can hold it for a moment.
+        assert!(claim_within(&home, Duration::from_secs(5)).is_some());
     }
 
     #[test]

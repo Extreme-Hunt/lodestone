@@ -1885,6 +1885,66 @@ fn a_closed_notice_stays_closed_until_jagex_writes_another() {
     assert!(open(&w.preferences()).sees("Old School: Back at noon."));
 }
 
+/// Jagex uses the same words every week.
+#[test]
+fn a_closed_notice_comes_back_for_the_work_of_another_week() {
+    let web = FakeWeb::default();
+    *web.notice.lock().unwrap() =
+        r#"{"psaEnabled":true,"psaMessage":"Reboot today at 11:30 UTC."}"#.into();
+    let on =
+        |day: u32| *web.written.lock().unwrap() = Some(format!("Wed, {day} Dec 2099 10:00:58 GMT"));
+    let open = |prefs: &Preferences| {
+        Window::remembering(web.clone(), web.clone(), SIZE, prefs).with_accounts()
+    };
+    on(16);
+    let mut w = open(&Preferences::default());
+    w.click("Close Old School notice");
+    let prefs = w.preferences();
+    assert!(!open(&prefs).sees("Reboot today"));
+    on(23);
+    assert!(open(&prefs).sees("Reboot today"));
+}
+
+/// The mouse draws a frame, which replaces the one that was planned.
+#[test]
+fn moving_the_mouse_does_not_put_off_a_check() {
+    let mut w = simple(FakeWeb::default());
+    w.settle();
+    let now = w.harness.ctx.input(|i| i.time);
+    // Every two minutes, so there is this much left.
+    let left = 1.5;
+    let asked = &mut w.harness.state_mut().servers_asked_at;
+    asked.values_mut().for_each(|at| *at = now - 120.0 + left);
+    w.harness.step();
+    let output = &w.harness.output().viewport_output[&ViewportId::ROOT];
+    let delay = output.repaint_delay.as_secs_f64();
+    assert!(delay <= left, "{delay}");
+}
+
+#[test]
+fn a_game_that_starts_leaves_a_window_in_the_tray_alone() {
+    let mut w = Window::new().with_accounts();
+    let prefs = &mut w.harness.state_mut().prefs;
+    (prefs.minimise_on_launch, prefs.close_to_tray) = (true, true);
+    w.harness.state_mut().update_tray();
+    let minimises = |w: &mut Window| {
+        let game = Event::GameStarted {
+            character_id: "b-Lone Pine".into(),
+            id: 1,
+            character: "Lone Pine".into(),
+            client: "RuneLite",
+            front: None,
+        };
+        w.events.send(game).unwrap();
+        w.harness.step();
+        let output = &w.harness.output().viewport_output[&ViewportId::ROOT];
+        output.commands.contains(&ViewportCommand::Minimized(true))
+    };
+    assert!(minimises(&mut w));
+    w.after(ViewportEvent::Close);
+    assert!(!minimises(&mut w));
+}
+
 #[test]
 fn a_newer_lodestone_is_told_once_and_only_when_wanted() {
     let web = FakeWeb::default();
@@ -3057,6 +3117,10 @@ fn an_update_is_downloaded_installed_and_opened() {
     assert!(!w.sees("Cancel the update"));
     // Closing halfway could leave an update that isn't whole.
     let stays = ViewportCommand::CancelClose;
+    assert!(w.after(ViewportEvent::Close).contains(&stays));
+    // Nor quitting from the tray, which closes the window too.
+    w.tray.1.lock().unwrap().push(Asked::Quit);
+    w.harness.step();
     assert!(w.after(ViewportEvent::Close).contains(&stays));
     assert!(w.reopen.borrow().is_none());
     *w.updater.installed.lock().unwrap() = Some(Ok(()));

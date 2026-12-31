@@ -38,7 +38,7 @@ impl Settings {
     }
 
     pub fn load(path: &Path) -> Result<Settings, SettingsError> {
-        match fs::read(path) {
+        match crate::files::patiently(|| fs::read(path)) {
             Ok(bytes) => {
                 serde_json::from_slice(&bytes).map_err(|_| SettingsError::Invalid(path.into()))
             }
@@ -118,5 +118,30 @@ mod tests {
         std::fs::write(&path, "{\"accounts\": \"SECRETVALUE\"}").unwrap();
         let err = Settings::load(&path).map(|_| ()).unwrap_err();
         assert!(!err.to_string().contains("SECRETVALUE"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_held_for_a_moment_is_read_after_all() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let settings = Settings {
+            accounts: vec![entry()],
+            ..Settings::default()
+        };
+        settings.save(&path).unwrap();
+        let allow = |mode| {
+            let mode = fs::Permissions::from_mode(mode);
+            fs::set_permissions(&path, mode).unwrap();
+        };
+        allow(0o000);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                allow(0o600);
+            });
+            assert_eq!(Settings::load(&path).unwrap().accounts.len(), 1);
+        });
     }
 }

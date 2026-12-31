@@ -15,7 +15,7 @@ text of its release.
 - **Dock icons:** on a Mac every character's game now keeps its own icon in the Dock, also when the Dock restarts. RuneLite no longer has to be installed: Lodestone downloads the official one, once for all characters.
 - **Two looks:** Lodestone looks new, after RuneScape's own windows. In Settings, under **General**, you can choose **Old School** instead, with the letters of that game.
 - **Flatpak:** Linux has one more download, a `.flatpak`, which runs Lodestone and its games in a sandbox. It is new: please [report](https://github.com/Extreme-Hunt/lodestone/issues) how it goes. Lodestone tells you about newer versions, but you install those yourself.
-- **A plain background:** that is what you see until you choose one. If you chose Castle wall before, choose it once more under **Background**. To take a background away again, click it once more or choose **Plain**.
+- **A plain background:** that is what you see until you choose one. If you chose Castle wall before, choose it once more under **Background**. To take a background away again, choose **Plain**, or click it once more if it isn’t your own image.
 - **One click for your client:** RuneLite, HDOS and the official client are buttons next to each other now, no longer a menu.
 - **Back to your game:** click a running game to bring its window to the front, also when it is minimised. On Home that is a line under **Running now**, in Quick launch the small text below the character. Not on Linux, where a program can’t do this everywhere.
 - **Your own list of characters:** Settings has a new page, **Characters**. Untick the characters you don’t want to see: they stay on your account, but no longer show on Home and in Quick launch. You also change the order of your accounts and characters there now. The dots for that are gone from the Accounts menu, the character menu and Quick launch; your order stays.
@@ -31,7 +31,9 @@ text of its release.
 - **Removing an account:** Lodestone tells you when Jagex couldn’t be told. When you sign in again, your older login ends.
 - **Your logins are safer:** before Lodestone renews one, it makes sure that the new one can be saved, also on a full disk. Only KDE Wallet can’t tell that in time. Quitting at that moment no longer loses it either.
 - **Your choices are safer:** when the file with them can’t be read, it is kept as `window.json.bad` and no longer replaced, and Lodestone says so.
+- **Slow connections:** a large download that keeps going may now take an hour, no longer 15 minutes.
 - **Windows with UTF-8 for all programs:** RuneLite no longer refuses to start there.
+- **Linux:** when your password store isn’t open yet, such as KeePassXC without its database, Lodestone says so. It no longer asks you to sign in again, and removing an account no longer leaves its login behind.
 - **Settings:** in a narrow window, long texts are no longer cut off. The folders of RuneLite and HDOS are written the short way, such as `~/.runelite`, on macOS and Linux.
 
 ## 0.5.0

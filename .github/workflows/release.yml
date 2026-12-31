@@ -176,6 +176,40 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           SYSTEM: ${{ matrix.system }}
+  flatpak:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-linux
+          path: dist
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder appstream xvfb x11-utils x11-apps imagemagick dbus
+      # This system doesn't let programs make a sandbox, except the ones it knows.
+      - run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+      - run: packaging/linux/flatpak.sh
+      - run: chmod +x dist/sign_in_window
+      - run: packaging/linux/test-flatpak.sh "$PWD/pictures"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-flatpak
+          path: pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak
+          path: dist/lodestone-*.flatpak
+          if-no-files-found: error
   macos:
     needs: version
     # The oldest system that the program must run on (assets/Info.plist).
@@ -231,7 +265,7 @@ jobs:
   # GitHub only gives the key to jobs in this environment, on the branch "release".
   publish:
     if: github.ref == 'refs/heads/release'
-    needs: [version, key, checks, windows, linux, linux-test, macos, macos-intel]
+    needs: [version, key, checks, windows, linux, linux-test, flatpak, macos, macos-intel]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -251,7 +285,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: files
-          pattern: "{windows,linux,macos}"
+          pattern: "{windows,linux,flatpak,macos}"
           merge-multiple: true
       # The name that Lodestone up to 0.3.1 updates itself from.
       - run: cp "files/$NAME-macos-universal.dmg" "files/$NAME-macos-arm64.dmg"
@@ -271,7 +305,8 @@ jobs:
           notes=$(packaging/signing/notes.sh "${TAG#v}")
           cd files
           files=("$NAME-windows-x64.msi" "$NAME-windows-x64.zip" "$NAME-linux-amd64.deb" "$NAME-linux-x86_64.rpm"
-            "$NAME-linux-x86_64.tar.gz" "$NAME-linux-x86_64.AppImage" "$NAME-macos-universal.dmg" "$NAME-macos-arm64.dmg")
+            "$NAME-linux-x86_64.tar.gz" "$NAME-linux-x86_64.AppImage" "$NAME-linux-x86_64.flatpak"
+            "$NAME-macos-universal.dmg" "$NAME-macos-arm64.dmg")
           [[ "$(ls | wc -l)" == "$((${#files[@]} + 1))" ]]
           sha256sum "${files[@]}" > ../sums.txt
           cat > ../notes.md <<END
@@ -287,9 +322,10 @@ jobs:
           | Fedora | \`${files[3]}\` |
           | Arch and other Linux, x86-64 | \`${files[4]}\` |
           | Any of these Linux systems, without installing | \`${files[5]}\` |
-          | Mac, macOS 15 or newer | \`${files[6]}\` |
+          | Linux with Flatpak | \`${files[6]}\` |
+          | Mac, macOS 15 or newer | \`${files[7]}\` |
 
-          \`${files[7]}\` is the same file as the one for Mac. Older versions of Lodestone need it to update themselves.
+          \`${files[8]}\` is the same file as the one for Mac. Older versions of Lodestone need it to update themselves.
 
           [How to install it](https://github.com/$GH_REPO#install). Windows and macOS warn the first time, because the files aren't signed by a company that they know. The Linux version is tried with real accounts on Kubuntu, and by automatic tests on others: please [report](https://github.com/$GH_REPO/issues) how it goes.
 

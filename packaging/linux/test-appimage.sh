@@ -8,7 +8,8 @@
 set -euo pipefail
 
 [[ -f /.dockerenv ]] || { echo "error: only run this in a container" >&2; exit 2; }
-DIST="$(realpath "$(dirname "$0")/../../dist")"
+HERE="$(realpath "$(dirname "$0")")"
+DIST="$(realpath "$HERE/../../dist")"
 PICTURES="${1:-/tmp/pictures}"
 say() { echo "ok    $*"; }
 fail() { echo "WRONG $*" >&2; exit 1; }
@@ -31,32 +32,10 @@ install -d -m777 "$PICTURES"
 APP=/home/player/lodestone.AppImage
 install -o player -m755 "$DIST"/lodestone-*.AppImage "$APP"
 
-cat > /tmp/open.sh <<'EOF'
-# <start of the title> <picture> <seconds to wait> <command...>
-title="$1" picture="$2" seconds="$3"
-shift 3
-"$@" >/tmp/window.log 2>&1 &
-for _ in $(seq 60); do
-    sleep 1
-    kill -0 $! 2>/dev/null || { echo "it ended"; break; }
-    if xwininfo -root -tree | grep -q "\"$title"; then
-        sleep "$seconds"
-        xwd -root -silent | convert xwd:- "$picture"
-        ps -eo args | grep -o '[W]ebKit[A-Za-z]*Process' | sort -u
-        kill -0 $! 2>/dev/null && echo opened
-        kill $!
-        cat /tmp/window.log
-        exit
-    fi
-done
-xwininfo -root -tree
-cat /tmp/window.log
-exit 1
-EOF
 unpacks="APPIMAGE_EXTRACT_AND_RUN=1"
 opens() {
     result="$(su player -c "export HOME=/home/player $unpacks LODESTONE_DEBUG=1; cd ~
-        dbus-run-session -- xvfb-run -a -s '-screen 0 1280x1024x24' bash /tmp/open.sh $*" 2>&1)" || fail "it doesn't open: $result"
+        dbus-run-session -- xvfb-run -a -s '-screen 0 1280x1024x24' bash $HERE/open-window.sh $*" 2>&1)" || fail "it doesn't open: $result"
     [[ "$result" == *opened* ]] || fail "it doesn't stay open: $result"
 }
 opens Lodestone "$PICTURES/window.png" 5 "$APP"

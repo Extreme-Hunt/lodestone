@@ -23,6 +23,7 @@ use crate::clients::managed::ManagedLauncher;
 use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
+use crate::update::IS_PACKAGED;
 
 pub const STORE_MESSAGE: &str = "Your password store couldn't read or save this login — unlock it (GNOME Keyring or KDE Wallet) and try again";
 /// The program in the folder of a Java.
@@ -56,9 +57,10 @@ pub fn app_id() -> String {
     flatpak::id().unwrap_or_else(|| "lodestone".into())
 }
 
-/// Whether newer versions come from the place where this one was installed.
+/// Whether newer versions come from the place where this one was installed. Not
+/// for our own `.flatpak`: that is one file, which nothing looks for updates of.
 pub fn is_updated_by_system() -> bool {
-    flatpak::id().is_some()
+    flatpak::id().is_some() && !IS_PACKAGED
 }
 
 /// What the games see as the user's home folder.

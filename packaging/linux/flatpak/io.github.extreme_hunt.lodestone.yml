@@ -1,0 +1,38 @@
+# The recipe of the Flatpak. Not used directly: packaging/linux/flatpak.sh puts
+# the program and the other files next to it, in "files".
+id: io.github.extreme_hunt.lodestone
+runtime: org.gnome.Platform
+# Has WebKitGTK 4.1 for the sign-in window, and gets security fixes until about
+# a year after it came out, in September 2026 (docs/developing.md).
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: lodestone
+finish-args:
+  - --share=network
+  - --device=dri
+  - --socket=wayland
+  # Also on Wayland: the games only know X11.
+  - --socket=x11
+  - --share=ipc
+  - --socket=pulseaudio
+  # The password store, for the logins.
+  - --talk-name=org.freedesktop.secrets
+  # RuneLite's notifications, and what it tells Discord.
+  - --talk-name=org.freedesktop.Notifications
+  - --filesystem=xdg-run/discord-ipc-0
+modules:
+  - name: lodestone
+    buildsystem: simple
+    build-options:
+      # The same program as in the other downloads, to the byte.
+      strip: false
+      no-debuginfo: true
+    build-commands:
+      - install -Dm755 lodestone /app/bin/lodestone
+      - install -Dm644 lodestone.png /app/share/icons/hicolor/512x512/apps/$FLATPAK_ID.png
+      - install -Dm644 $FLATPAK_ID.desktop -t /app/share/applications
+      - install -Dm644 $FLATPAK_ID.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 LICENSE Licences.html -t /app/share/licenses/$FLATPAK_ID
+    sources:
+      - type: dir
+        path: files

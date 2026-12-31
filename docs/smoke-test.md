@@ -23,8 +23,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P11 | Go offline and start RuneLite | "Offline — check your connection and try again"; the account is not marked | | |
 | P12 | End Lodestone in the task manager while the login window is open | the login window closes within a second | | |
 | P13 | Linux: lock the password store, start a game | the desktop asks to unlock; cancelling gives a message and doesn't mark the account | n/a | |
-| P14 | Remove an account | gone after a restart; its RuneLite folder is still there | | |
-| P15 | Accounts, an account, Change next to the RuneLite folder: choose a folder, and once cancel | the dialog opens in front and the window doesn't freeze; the choice shows; cancelling changes nothing | | |
+| P14 | Remove an account | gone after a restart; `~/.runelite` is still there | | |
 | P16 | Uninstall with the script | program and menu entry gone; it says what is kept | | |
 | P17 | Start a game and look at Lodestone again, then close the game | Lodestone stays open, or minimises when that is switched on in the settings; "Running now" lists it and stops doing so when it closes | | |
 | P18 | Dragonwilds tab, Play on Steam | Steam opens the game or offers to install it | | |
@@ -35,7 +34,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P23 | Open a newer installer while Lodestone is open | asks to close it first, then updates; accounts and settings are still there | | n/a |
 | P24 | Drag an account by its dots, in the simple view and in the Accounts menu | same new order in both, also after a restart | | |
 | P25 | During a weekly update of a game: the light above Play | orange once Jagex announces it, red while the worlds are down, green and without the red bar within a minute after they are back | | |
-| P26 | Settings, Old School: Configure RuneLite for an account; set a scale and save; start that account and another one | RuneLite's options open; only that account's game has the new scale | | |
+| P26 | Settings, Old School: Configure RuneLite; set a scale and save; start that account and another one | RuneLite's options open; both games have the new scale, because the accounts share the folder | | |
 | P27 | Choose your own RuneLite jar and press Play, then Use official and press Play | first your own RuneLite starts, logged in; then the official one | | |
 | P28 | Linux: launch command `gamemoderun mangohud %command%` for RuneLite and for RuneScape | both start with MangoHud; Running now goes away when the game closes | | |
 | P29 | Settings, Background: Official torches | the preview and the background load | | |
@@ -70,7 +69,10 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | 5 | Allowed hosts: run with `LODESTONE_DEBUG=1` (stderr) and sign in | stderr shows `allowed host:` only for `account.jagex.com` and `challenges.cloudflare.com`, and no `blocked host:` line. If a sign-in stalls, close the window: the error names the blocked host ("The sign-in page needed <host>, which Lodestone doesn't allow yet"); check what it is before adding it to `LOGIN_ALLOWED_HOSTS` | **Settled 2026-12-02:** a real sign-in navigated only to `account.jagex.com` and `challenges.cloudflare.com`; these became the allowlist |
 | 6 | `aud` values of both id_tokens | match `com_jagex_auth_desktop_launcher` and `1fddee4e-b100-4f4e-b2b0-097f9088f9d2` | **Settled 2026-12-02:** consent id_token `aud` = `["1fddee4e-b100-4f4e-b2b0-097f9088f9d2"]`, launcher id_token `aud` = `["com_jagex_auth_desktop_launcher"]`, exactly what the strict checks expect. The temporary `debug_aud` print was removed; a mismatch now shows only as a rejected sign-in |
 | 7 | Cloudflare check | completes inside the login window (about:blank / srcdoc frames allowed) | |
-| 8 | Launch RuneLite for one character per account at once | each uses its own `.runelite` (main: `~/.runelite`; alt: `<alt home>/.runelite`, where the alt home defaults to the only unused `~/Games/Jagex-Profiles/*` folder that has a `.runelite` (adding the alt then says "Using your existing RuneLite folder “alt” for …"), else `~/Games/Jagex-Profiles/<nickname>`, or is whatever folder you chose under Accounts, Change, e.g. the existing `~/Games/Jagex-Profiles/alt`). Check explicitly that the alt's `.runelite` gets new files (e.g. fresh logs/settings) and that the main's `~/.runelite` is not touched by the alt. Then put a deliberately bad `<alt home>/.runelite/launcher/settings.json` (e.g. `clientArguments` containing `--insecure-write-credentials`) in place: the alt launch must be refused. Restore it afterwards | |
+| 8 | Launch RuneLite for one character per account at once, both logged in | both use `~/.runelite`; plugins work in both, and a setting changed in one is there after both are closed and started again. Then put a deliberately bad `~/.runelite/launcher/settings.json` in place (e.g. `clientArguments` containing `--insecure-write-credentials`): the launch must be refused. Restore it afterwards | |
+| 8a | Update from 0.5.0 with an account that had its own folder in `Games/Jagex-Profiles` | RuneLite starts with the settings of `~/.runelite`, and nothing in the old folder has changed. | |
+| 8b | Start two characters right after each other when `~/.runelite` isn't there yet | both start while RuneLite still downloads its files | |
+| 8c | Two characters with their own default profile in RuneLite | each gets the right one at the login | |
 | 9 | RuneLite JVM guard | launch is refused if an unknown JVM arg is added to the RuneLite config; without `-XX:+DisableAttachMechanism` in it (a RuneLite that was never started) it launches; the message names the offending argument | |
 | 10 | RuneLite update adding a JVM option | launch is blocked until the allow-list is updated. To spot it: the refusal message names the new option; compare against `vmarg_allowed` in `src/clients/runelite/options.rs` and add it only after reading what it does | |
 | 11 | RS3: two different characters at once | both run. If it fails, record the symptom; fallback is a per-account `HOME` (new task) | |
@@ -85,7 +87,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | D2 | The same on a Mac where Lodestone never had RuneLite | it downloads RuneLite once, and macOS doesn't say that anything is damaged or ask to change other apps | |
 | D3 | Search for RuneLite in Spotlight and in the Apps view | the copies aren't there | |
 | D4 | With one client open, make the copies outdated (change `CFBundleShortVersionString` in the `Info.plist` of both to `1.0`), and start the other character | the closed one is made again and starts; the open one goes on | |
-| D5 | Remove an account with its games closed | the folders of its characters under `characters` are gone; its RuneLite folder is still there | |
+| D5 | Remove an account with its games closed | the folders of its characters under `characters` are gone; `~/.runelite` is still there | |
 | D6 | RuneScape for two logged-in characters; `killall Dock` | each keeps its own icon | |
 | D7 | In RuneScape change the size of the window, tick "don't ask me again" when closing, and start it again | the size is the same, and it closes without asking | |
 | D8 | Close RuneScape; after ten seconds `pgrep -lf 'rs2client\|RuneScape\|rs3-game'` | nothing | |

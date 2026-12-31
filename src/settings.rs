@@ -28,7 +28,6 @@ pub struct Settings {
 pub struct AccountEntry {
     pub sub: String,
     pub nickname: String,
-    pub runelite_home: PathBuf,
     pub characters: Vec<Character>,
     pub needs_sign_in: bool,
 }
@@ -66,13 +65,24 @@ mod tests {
         AccountEntry {
             sub: "sub-1".into(),
             nickname: "Main".into(),
-            runelite_home: "/tmp/home".into(),
             characters: vec![Character {
                 account_id: "a1".into(),
                 display_name: "Zezima".into(),
             }],
             needs_sign_in: false,
         }
+    }
+
+    #[test]
+    fn settings_of_0_5_0_load() {
+        // Every account had a RuneLite folder of its own.
+        let old = r#"{"accounts":[{"sub":"1","nickname":"Main","runelite_home":"/old/Alt",
+            "characters":[],"needs_sign_in":false}],"runelite_app":null,"rs3_installed_id":null,
+            "rs3_installed_version":null,"old_school_installed_id":null,"old_school_installed_version":null}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, old).unwrap();
+        assert_eq!(Settings::load(&path).unwrap().accounts[0].sub, "1");
     }
 
     #[test]

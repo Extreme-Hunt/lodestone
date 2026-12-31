@@ -3,6 +3,9 @@
 Date: 30 December 2026. Status: approved. Comes after [the Dock icons](2026-12-30-1-dock-icons-design.md),
 but doesn't need them.
 
+**Changed on 31 December 2026:** Change folder goes too, and so does the new field for a chosen folder. There is one
+place for everyone, as with HDOS, and Settings shows it once. What this design says about Change folder no longer holds.
+
 ## Why
 
 The first account uses the normal RuneLite folder, and every later one gets its own in `Games/Jagex-Profiles`. So

@@ -5,6 +5,12 @@ text of its release.
 
 ## Next version
 
+**RuneLite now has the same plugins and settings for all your accounts.** Until now only your first account used your normal RuneLite folder, and every later one had its own. Now they all use the normal one, `.runelite` in your home folder.
+
+- Your old folders are still there, in `Games/Jagex-Profiles` in your home folder or where you chose them. Lodestone doesn't change or delete them, but doesn't use them any more either. An account can no longer have a folder of its own.
+- To take a profile along, click **Import Profile** in RuneLite and pick its file in `.runelite/profiles2` of the old folder.
+- For other plugins per character, link a RuneLite profile to that character.
+
 - **Dock icons:** on a Mac every character's game now keeps its own icon in the Dock, also when the Dock restarts. RuneLite no longer has to be installed: Lodestone downloads the official one, once for all characters.
 - **Back to your game:** click a running game to bring its window to the front, also when it is minimised. In the full view that is a line under **Running now**, in the simple view the small text below the character. Not on Linux, where a program can’t do this everywhere.
 - **Hide the dots:** once your accounts and characters are in the right order, you can hide the dots for moving them, in Settings under **General**. Your order stays.

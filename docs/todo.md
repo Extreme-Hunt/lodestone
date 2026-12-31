@@ -12,7 +12,9 @@
      - Removing an account while its RuneScape is still downloading removes the folder under it
      - Who moved RuneScape's cache to another folder gets it in `~/Jagex` again
      - On Windows, clicking a minimised game that hangs can freeze Lodestone's window
-2. **One RuneLite folder**: [design](plans/2026-12-30-2-runelite-settings-design.md), approved
+2. **One RuneLite folder**: [design](plans/2026-12-30-2-runelite-settings-design.md)
+   - [x] Built
+   - [ ] Tried by hand: smoke test 8 to 8c
 3. **HDOS**: [design](plans/2026-12-30-3-hdos-design.md), approved
 4. **Asked for in between**, 30 December 2026
    - [x] Click a running game to bring it to the front: [plan](plans/2026-12-30-4-running-games-to-the-front.md)

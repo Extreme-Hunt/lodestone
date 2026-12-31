@@ -14,7 +14,7 @@ a window that Lodestone opens, and Jagex sees it as a sign-in by its own launche
 - Starts **RuneLite**, the **official Old School client** (Windows and Mac) and **RuneScape 3**, and opens
   **Dragonwilds** in Steam. It downloads them from their makers, keeps them up to date and checks them before every
   start.
-- Gives each account its own RuneLite settings.
+- Gives all your accounts the same RuneLite plugins and settings.
 - Shows whether the servers work, how many people are playing, the news, and maintenance notices.
 - Has a simple view, with only your characters and their buttons.
 
@@ -129,7 +129,7 @@ In **Settings**, under **Old School** and **RuneScape**:
 
 - **Game client** chooses between RuneLite and Jagex's official client for Old School (Windows and Mac). The same menu
   is below Play. In the simple view, the button then says Old School instead of RuneLite.
-- **Configure RuneLite** opens RuneLite's own launch options for one account, such as memory, scale and safe mode.
+- **Configure RuneLite** opens RuneLite's own launch options for all accounts, such as memory, scale and safe mode.
 - **Your own RuneLite jar** starts a RuneLite that you built yourself (Windows and Linux). Lodestone can't check
   that file, and it gets your login, so only use one that you trust.
 - **Launch command** starts a game through another program, as in Steam. `%command%` stands for the game:
@@ -173,7 +173,7 @@ news. The games connect to their own servers.
 
 Every file is checked again before each launch. RuneLite is updated at most once
 a day, Jagex's own clients at every launch. A RuneLite you installed yourself is
-left alone, but its settings in your home folder are shared with your first account.
+left alone, but its settings in your home folder are shared with your accounts.
 
 On a Mac, RuneLite and the official Old School client run from a copy for each character, in `characters` in
 Lodestone's settings folder. The Dock shows one icon for all windows of the same app, and this way each game keeps its
@@ -197,8 +197,12 @@ Small copies of news pictures are kept for 30 days: in `cache` in the settings f
 on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone` on
 macOS. You can delete them at any time.
 
-The first account uses your normal RuneLite folder. Later ones get their own in
-`Games/Jagex-Profiles` in your home folder.
+All accounts use your normal RuneLite folder, `.runelite` in your home folder, so they share plugins, settings and
+launch options. For other plugins per character, link a RuneLite profile to that character.
+
+Up to version 0.5.0 every account after the first had its own folder, in `Games/Jagex-Profiles` in your home folder.
+Lodestone doesn't use those any more, but they are still there. To take a profile along, import it in RuneLite: its file
+is in `.runelite/profiles2` of the old folder.
 
 Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first. On a Mac,
 also switch off "Start Lodestone when you sign in to your computer" before you move Lodestone to the Bin.

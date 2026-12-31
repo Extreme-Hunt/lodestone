@@ -1,11 +1,9 @@
 //! Account lifecycle: add (with re-auth subject check), validate/renew the
 //! game session, and remove. Secrets live only in the `SecretStore`.
 
-use std::path::{Path, PathBuf};
-
 use crate::auth::AuthError;
 use crate::auth::api::{AuthApi, Character};
-use crate::auth::consts::{LAUNCHER_CLIENT_ID, PROFILES_DIR};
+use crate::auth::consts::LAUNCHER_CLIENT_ID;
 use crate::auth::idtoken::{JwksSource, verify_id_token};
 use crate::auth::login::NewAccount;
 use crate::log;
@@ -51,106 +49,6 @@ pub struct Accounts<'a> {
     pub store: &'a dyn SecretStore,
     pub api: &'a dyn AuthApi,
     pub jwks: &'a dyn JwksSource,
-    /// The user's home folder: the first account's RuneLite home, and where
-    /// `PROFILES_DIR` lives. Injected so tests never look at the real one.
-    pub home: &'a Path,
-}
-
-/// Keeps `[A-Za-z0-9 _-]`.
-fn sanitise(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-'))
-        .collect()
-}
-
-/// Where a new account's RuneLite runs from.
-#[derive(Debug, PartialEq)]
-pub enum DefaultHome {
-    /// A folder chosen by the usual rules (real home, or one named after the account).
-    Fresh(PathBuf),
-    /// An existing RuneLite profile folder that no account uses yet.
-    Reused(PathBuf),
-}
-
-/// The first account uses the real home. A later one reuses the single
-/// folder in `<home>/PROFILES_DIR` that holds a `.runelite` folder and is
-/// not already an account's RuneLite home (e.g. an existing `alt` folder);
-/// with none or several such folders it gets its own folder, named after the
-/// nickname (or `sub` when the nickname sanitises to nothing). That name is
-/// valid on every system and differs from the other accounts' in more than
-/// upper and lower case.
-pub fn default_runelite_home(
-    home: &Path,
-    settings: &Settings,
-    nickname: &str,
-    sub: &str,
-) -> DefaultHome {
-    if settings.accounts.is_empty() {
-        return DefaultHome::Fresh(home.to_path_buf());
-    }
-    let profiles = home.join(PROFILES_DIR.iter().collect::<PathBuf>());
-    if let [only] = unused_profiles(&profiles, settings).as_slice() {
-        return DefaultHome::Reused(only.clone());
-    }
-    let mut name = sanitise(nickname);
-    if name.trim().is_empty() {
-        name = sanitise(&sub.chars().take(8).collect::<String>());
-    }
-    let mut name = name.trim_end().to_owned();
-    if crate::platform::is_reserved_name(&name) {
-        name.push('_');
-    }
-    let taken = |path: &Path| {
-        let same = |a: &AccountEntry| {
-            same_folder(&a.runelite_home, path)
-                || a.runelite_home.to_string_lossy().to_lowercase()
-                    == path.to_string_lossy().to_lowercase()
-        };
-        settings.accounts.iter().any(same)
-    };
-    let mut path = profiles.join(&name);
-    let mut n = 2;
-    while taken(&path) {
-        path = profiles.join(format!("{name} {n}"));
-        n += 1;
-    }
-    DefaultHome::Fresh(path)
-}
-
-/// Whether `path` is a real directory; a symlink never counts.
-fn is_real_dir(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir())
-}
-
-/// Immediate subfolders of `profiles` that contain a `.runelite` folder and
-/// are no account's RuneLite home. Only real folders count (never symlinks,
-/// for either the subfolder or its `.runelite`), so a link can't steer a new
-/// account somewhere else. A missing or unreadable `profiles` has none.
-fn unused_profiles(profiles: &Path, settings: &Settings) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(profiles) else {
-        return vec![];
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.path())
-        .filter(|p| is_real_dir(&p.join(".runelite")))
-        .filter(|p| {
-            !settings
-                .accounts
-                .iter()
-                .any(|a| same_folder(&a.runelite_home, p))
-        })
-        .collect()
-}
-
-/// Equal paths, or both resolve to the same folder (trailing slashes, `..`, symlinks).
-fn same_folder(a: &Path, b: &Path) -> bool {
-    a == b
-        || matches!(
-            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
-            (Ok(x), Ok(y)) if x == y
-        )
 }
 
 enum Renewal {
@@ -201,14 +99,13 @@ impl Renewal {
 
 impl Accounts<'_> {
     /// Saves the account's secrets and records it (or updates an existing
-    /// entry). Returns the folder when a new account reuses an existing
-    /// RuneLite profile folder, so the user can be told.
+    /// entry).
     pub fn add(
         &self,
         settings: &mut Settings,
         new: NewAccount,
         reauth_of: Option<&str>,
-    ) -> Result<Option<PathBuf>, AccountError> {
+    ) -> Result<(), AccountError> {
         if let Some(expected) = reauth_of
             && new.sub != expected
         {
@@ -233,24 +130,15 @@ impl Accounts<'_> {
                 entry.nickname = new.nickname;
                 entry.characters = new.characters;
                 entry.needs_sign_in = false;
-                Ok(None)
             }
-            None => {
-                let (runelite_home, reused) =
-                    match default_runelite_home(self.home, settings, &new.nickname, &new.sub) {
-                        DefaultHome::Fresh(p) => (p, None),
-                        DefaultHome::Reused(p) => (p.clone(), Some(p)),
-                    };
-                settings.accounts.push(AccountEntry {
-                    sub: new.sub,
-                    nickname: new.nickname,
-                    runelite_home,
-                    characters: new.characters,
-                    needs_sign_in: false,
-                });
-                Ok(reused)
-            }
+            None => settings.accounts.push(AccountEntry {
+                sub: new.sub,
+                nickname: new.nickname,
+                characters: new.characters,
+                needs_sign_in: false,
+            }),
         }
+        Ok(())
     }
 
     pub fn ensure_session(
@@ -425,20 +313,6 @@ mod tests {
 
     const NOW: i64 = 1500;
 
-    /// A fake home folder with the given profile folders under PROFILES_DIR;
-    /// those marked `true` contain a `.runelite` folder.
-    fn fake_home(profiles: &[(&str, bool)]) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        for (name, runelite) in profiles {
-            let p = dir.path().join("Games/Jagex-Profiles").join(name);
-            std::fs::create_dir_all(&p).unwrap();
-            if *runelite {
-                std::fs::create_dir(p.join(".runelite")).unwrap();
-            }
-        }
-        dir
-    }
-
     fn id_token(sub: &str) -> String {
         sign(
             json!({"sub":sub,"nickname":"Main","aud":LAUNCHER_CLIENT_ID,
@@ -475,25 +349,15 @@ mod tests {
         store: MemoryStore,
         api: FakeApi,
         jwks: StaticJwks,
-        home: tempfile::TempDir,
     }
 
     impl Fixture {
         fn new() -> Self {
-            Self::with_profiles(&[])
-        }
-
-        fn with_profiles(profiles: &[(&str, bool)]) -> Self {
             Self {
                 store: MemoryStore::new(),
                 api: FakeApi::new(None),
                 jwks: StaticJwks::fixture(),
-                home: fake_home(profiles),
             }
-        }
-
-        fn home(&self) -> &Path {
-            self.home.path()
         }
 
         fn accounts(&self) -> Accounts<'_> {
@@ -501,7 +365,6 @@ mod tests {
                 store: &self.store,
                 api: &self.api,
                 jwks: &self.jwks,
-                home: self.home(),
             }
         }
 
@@ -516,192 +379,17 @@ mod tests {
     }
 
     #[test]
-    fn add_new_account_first_gets_real_home() {
-        // Even with a single unused profile folder around.
-        let f = Fixture::with_profiles(&[("alt", true)]);
-        let mut s = Settings::default();
-        let reused = f
-            .accounts()
-            .add(&mut s, new_account("u1", "Main"), None)
-            .unwrap();
-        assert_eq!(s.accounts[0].runelite_home, f.home());
-        assert_eq!(reused, None);
-    }
-
-    #[test]
-    fn second_account_reuses_the_only_unused_profile_folder() {
-        // `empty` has no `.runelite` folder and `stray` is a file: neither counts.
-        let f = Fixture::with_profiles(&[("alt", true), ("empty", false)]);
-        std::fs::write(f.home().join("Games/Jagex-Profiles/stray"), "").unwrap();
-        let acc = f.accounts();
-        let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-        let reused = acc.add(&mut s, new_account("u2", "Second"), None).unwrap();
-        let alt = f.home().join("Games/Jagex-Profiles/alt");
-        assert_eq!(s.accounts[1].runelite_home, alt);
-        assert_eq!(reused, Some(alt));
-    }
-
-    #[test]
-    fn two_unused_profile_folders_fall_back_to_the_nickname() {
-        let f = Fixture::with_profiles(&[("alt", true), ("alt2", true)]);
-        let acc = f.accounts();
-        let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-        let reused = acc.add(&mut s, new_account("u2", "Second"), None).unwrap();
-        assert_eq!(
-            s.accounts[1].runelite_home,
-            f.home().join("Games/Jagex-Profiles/Second")
-        );
-        assert_eq!(reused, None);
-    }
-
-    #[test]
-    fn a_profile_folder_already_in_use_is_not_reused() {
-        let f = Fixture::with_profiles(&[("alt", true)]);
-        let acc = f.accounts();
-        let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-        // Recorded with a trailing slash: still the same folder.
-        let mut alt = f.home().join("Games/Jagex-Profiles/alt").into_os_string();
-        alt.push("/");
-        s.accounts[0].runelite_home = alt.into();
-        let reused = acc.add(&mut s, new_account("u2", "Second"), None).unwrap();
-        assert_eq!(
-            s.accounts[1].runelite_home,
-            f.home().join("Games/Jagex-Profiles/Second")
-        );
-        assert_eq!(reused, None);
-    }
-
-    #[cfg(unix)]
-    /// Adds `<profiles>/linked` (a symlink to a folder with `.runelite`) and
-    /// `<profiles>/fake` (a real folder whose `.runelite` is a symlink).
-    fn add_symlinked_candidates(f: &Fixture) {
-        use std::os::unix::fs::symlink;
-        let elsewhere = f.home().join("elsewhere");
-        std::fs::create_dir_all(elsewhere.join(".runelite")).unwrap();
-        let profiles = f.home().join("Games/Jagex-Profiles");
-        std::fs::create_dir_all(profiles.join("fake")).unwrap();
-        symlink(&elsewhere, profiles.join("linked")).unwrap();
-        symlink(elsewhere.join(".runelite"), profiles.join("fake/.runelite")).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlinked_profile_folders_are_never_reused() {
-        for (name, setup) in [("linked", "fake/.runelite"), ("fake", "linked")] {
-            // Only one symlinked candidate at a time: it must still not be chosen.
-            let f = Fixture::new();
-            add_symlinked_candidates(&f);
-            std::fs::remove_file(f.home().join("Games/Jagex-Profiles").join(setup)).unwrap();
-            let acc = f.accounts();
-            let mut s = Settings::default();
-            acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-            let reused = acc.add(&mut s, new_account("u2", "Second"), None).unwrap();
-            assert_eq!(reused, None, "{name}");
-            assert_eq!(
-                s.accounts[1].runelite_home,
-                f.home().join("Games/Jagex-Profiles/Second"),
-                "{name}"
-            );
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlinked_candidates_do_not_count_against_a_real_one() {
-        let f = Fixture::with_profiles(&[("alt", true)]);
-        add_symlinked_candidates(&f);
-        let acc = f.accounts();
-        let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-        let reused = acc.add(&mut s, new_account("u2", "Second"), None).unwrap();
-        assert_eq!(reused, Some(f.home().join("Games/Jagex-Profiles/alt")));
-    }
-
-    #[test]
-    fn a_reused_folder_is_taken_for_later_accounts() {
-        let f = Fixture::with_profiles(&[("alt", true)]);
-        let acc = f.accounts();
-        let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-        acc.add(&mut s, new_account("u2", "Second"), None).unwrap();
-        let reused = acc.add(&mut s, new_account("u3", "Third"), None).unwrap();
-        assert_eq!(reused, None);
-        assert_eq!(
-            s.accounts[2].runelite_home,
-            f.home().join("Games/Jagex-Profiles/Third")
-        );
-    }
-
-    #[test]
-    fn missing_profiles_folder_means_nickname_default() {
-        let home = tempfile::tempdir().unwrap();
-        let mut s = Settings::default();
-        s.accounts.push(AccountEntry {
-            sub: "u1".into(),
-            nickname: "Main".into(),
-            runelite_home: home.path().into(),
-            characters: vec![],
-            needs_sign_in: false,
-        });
-        assert_eq!(
-            default_runelite_home(home.path(), &s, "Alt", "u2"),
-            DefaultHome::Fresh(home.path().join("Games/Jagex-Profiles/Alt"))
-        );
-    }
-
-    #[test]
-    fn add_second_account_gets_profiles_dir() {
-        let f = Fixture::new();
-        let acc = f.accounts();
-        let mut s = Settings::default();
-        acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-        acc.add(&mut s, new_account("u2", "Alt Acc/../x"), None)
-            .unwrap();
-        assert_eq!(
-            s.accounts[1].runelite_home,
-            f.home().join("Games/Jagex-Profiles/Alt Accx")
-        );
-        acc.add(&mut s, new_account("abcdefghijk", "../.."), None)
-            .unwrap();
-        assert_eq!(
-            s.accounts[2].runelite_home,
-            f.home().join("Games/Jagex-Profiles/abcdefgh")
-        );
-    }
-
-    #[test]
-    fn no_two_accounts_share_a_runelite_folder() {
-        let f = Fixture::new();
-        let mut s = Settings::default();
-        let nicknames = ["Main", "Alt", "alt", "Alt ", "ALT 2", "con", "Alt"];
-        for (i, nickname) in nicknames.into_iter().enumerate() {
-            let new = new_account(&format!("u{i}"), nickname);
-            f.accounts().add(&mut s, new, None).unwrap();
-        }
-        let names: Vec<_> = s.accounts[1..]
-            .iter()
-            .map(|a| a.runelite_home.file_name().unwrap().to_str().unwrap())
-            .collect();
-        assert_eq!(names, ["Alt", "alt 2", "Alt 3", "ALT 2 2", "con_", "Alt 4"]);
-    }
-
-    #[test]
     fn add_same_sub_twice_updates_not_duplicates() {
         let f = Fixture::new();
         let acc = f.accounts();
         let mut s = Settings::default();
         acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-        s.accounts[0].runelite_home = "/custom".into();
         s.accounts[0].needs_sign_in = true;
         let mut again = new_account("u1", "Main2");
         again.characters = f.api.characters.clone();
         acc.add(&mut s, again, Some("u1")).unwrap();
         assert_eq!(s.accounts.len(), 1);
         assert_eq!(s.accounts[0].characters.len(), 2);
-        assert_eq!(s.accounts[0].runelite_home, PathBuf::from("/custom"));
         assert!(!s.accounts[0].needs_sign_in);
     }
 
@@ -816,7 +504,6 @@ mod tests {
             store: &f.store,
             api: &f.api,
             jwks: &DownJwks,
-            home: f.home(),
         };
         let st = acc.ensure_session(&mut s, "u1", NOW).unwrap();
         assert!(matches!(st, SessionStatus::Offline));
@@ -1201,12 +888,10 @@ mod tests {
             }
         }
         let (store, jwks) = (MemoryStore::new(), StaticJwks::fixture());
-        let home = tempfile::tempdir().unwrap();
         let acc = Accounts {
             store: &store,
             api: &OfflineApi,
             jwks: &jwks,
-            home: home.path(),
         };
         let mut s = Settings::default();
         acc.add(&mut s, new_account("u1", "Main"), None).unwrap();

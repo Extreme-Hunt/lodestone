@@ -465,14 +465,7 @@ impl LodestoneApp {
             let update = (Task::UpdateOldSchool, Command::UpdateOldSchool);
             self.official_client(ui, "Official client", name, version, update);
         }
-        if !self.accounts.is_empty() {
-            ui.add_space(10.0);
-            ui.label("Each account has its own RuneLite folder and launch options.");
-            ui.add_space(8.0);
-            for account in self.accounts.clone() {
-                self.runelite_folder(ui, &account, &account.nickname);
-            }
-        }
+        self.runelite_folder(ui);
         advanced(ui);
         if !platform::CHOOSES_RUNELITE {
             self.runelite_jar(ui);
@@ -576,26 +569,19 @@ impl LodestoneApp {
         ui.add_space(8.0);
     }
 
-    pub(super) fn runelite_folder(
-        &mut self,
-        ui: &mut Ui,
-        account: &crate::settings::AccountEntry,
-        title: &str,
-    ) {
-        let folder = account.runelite_home.display().to_string();
-        let can_choose = self.can_act() && !self.is_picking();
-        entry(ui, title, &folder, |ui| {
-            ui.add_enabled_ui(can_choose, |ui| {
-                let name = format!("Change the RuneLite folder of {}", account.nickname);
-                if widgets::quiet_button(ui, "Change folder", &name).clicked() {
-                    self.pick = Some(Pick::Home(account.clone()));
-                }
-                let name = format!("Configure RuneLite for {}", account.nickname);
-                let configure = widgets::quiet_button(ui, "Configure RuneLite", &name);
+    fn runelite_folder(&mut self, ui: &mut Ui) {
+        let folder = platform::games_home().join(".runelite");
+        let about = format!(
+            "{}, for all accounts. For other plugins per character, link a RuneLite profile to that character.",
+            folder.display()
+        );
+        entry(ui, "RuneLite’s settings", &about, |ui| {
+            ui.add_enabled_ui(self.can_act(), |ui| {
+                let configure =
+                    widgets::quiet_button(ui, "Configure RuneLite", "Configure RuneLite");
                 let about = "RuneLite’s own launch options, such as memory, scale and safe mode";
                 if configure.on_hover_text(about).clicked() {
-                    let sub = account.sub.clone();
-                    self.send(Task::Other, Command::ConfigureRuneLite { sub });
+                    self.send(Task::Other, Command::ConfigureRuneLite);
                 }
             });
         });

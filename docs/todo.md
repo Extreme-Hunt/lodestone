@@ -36,3 +36,11 @@
    - [x] Round 3: three reviewers, nothing critical, 1 important and 7 smaller points, all fixed
    - [x] Round 4: two reviewers, nothing critical or important, 2 small points about password stores on Linux, both fixed
    - Known and left: in a Flatpak, which isn't there yet, switching "start by itself" can hold the window for 3 seconds
+8. **Two themes**: [design](plans/2026-12-31-2-two-themes-design.md)
+   - [x] Design approved from pictures
+   - [x] Backgrounds: plain by default
+   - [x] Choices as buttons
+   - [x] Themes, and the choice in Settings
+   - [x] Pictures checked in both themes and in the smallest window
+   - [x] Review: one reviewer, 1 important and 4 small points, all fixed
+   - [ ] Tried on a Mac

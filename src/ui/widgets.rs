@@ -11,6 +11,7 @@ use eframe::egui::{
     Stroke, TextureHandle, Ui, UiBuilder, UiStackInfo, Vec2, WidgetInfo, pos2, vec2,
 };
 
+use super::surface::{self, Kind};
 use super::theme;
 
 /// The smallest thing to click.
@@ -241,37 +242,31 @@ pub fn cross(painter: &egui::Painter, center: Pos2, color: Color32) {
     }
 }
 
-/// A small gold button. `name` is what screen readers say when the text
+/// The small button for the main choice. `name` is what screen readers say when the text
 /// alone isn't clear.
 pub fn button(ui: &mut Ui, text: &str, name: &str) -> Response {
     small_button(ui, text, name, true)
 }
 
-/// Only an outline, for the choice next to the main one.
+/// For the choice next to the main one.
 pub fn quiet_button(ui: &mut Ui, text: &str, name: &str) -> Response {
     small_button(ui, text, name, false)
 }
 
-fn small_button(ui: &mut Ui, text: &str, name: &str, is_gold: bool) -> Response {
+fn small_button(ui: &mut Ui, text: &str, name: &str, is_main: bool) -> Response {
     let font = theme::semibold(16.0);
-    let galley = lines(ui, text, font, theme::DARK_TEXT, f32::INFINITY, 1);
+    let galley = lines(ui, text, font, theme::now().text, f32::INFINITY, 1);
     let size = vec2(galley.size().x + 32.0, ROW);
     let works = is_available(ui);
     let (rect, response) = ui.allocate_exact_size(size, clicks(works));
     describe(&response, Role::Button, works, name);
-    let (fill, color) = match (works, is_gold, response.hovered()) {
-        (false, ..) => (theme::FIXED_STROKE, theme::SOFT_TEXT),
-        (true, true, true) => (theme::BRIGHT_GOLD, theme::DARK_TEXT),
-        (true, true, false) => (theme::GOLD, theme::DARK_TEXT),
-        (true, false, true) => (theme::HOVER, Color32::WHITE),
-        (true, false, false) => (Color32::TRANSPARENT, theme::GOLD),
+    let kind = match (works, is_main) {
+        (false, _) => Kind::Unavailable,
+        (true, true) => Kind::Main,
+        (true, false) => Kind::Other,
     };
     let painter = ui.painter();
-    painter.rect_filled(rect, 3.0, fill);
-    if !is_gold {
-        let stroke = Stroke::new(1.0, theme::FIELD_STROKE);
-        painter.rect_stroke(rect, 3.0, stroke, StrokeKind::Inside);
-    }
+    let color = surface::button(painter, rect, kind, response.hovered());
     let at = rect.center() - galley.size() / 2.0;
     painter.galley_with_override_text_color(at, galley, color);
     focus_ring(ui, &response);
@@ -285,14 +280,14 @@ fn small_button(ui: &mut Ui, text: &str, name: &str, is_gold: bool) -> Response 
 /// Text to click that opens something.
 pub fn link(ui: &mut Ui, text: &str, name: &str) -> Response {
     let font = theme::regular(16.0);
-    let galley = lines(ui, text, font, theme::LINK, f32::INFINITY, 1);
+    let galley = lines(ui, text, font, theme::now().link, f32::INFINITY, 1);
     let size = vec2(galley.size().x + 8.0, ROW);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     describe(&response, Role::Link, true, name);
     let color = if response.hovered() {
-        theme::TEXT
+        theme::now().text
     } else {
-        theme::LINK
+        theme::now().link
     };
     let at = Align2::CENTER_CENTER.align_size_within_rect(galley.size(), rect);
     ui.painter()
@@ -325,7 +320,11 @@ pub fn menu_row(ui: &mut Ui, text: &str, right: Option<(&str, Color32)>) -> Resp
         ui.painter().galley(at, galley, color);
     }
     let font = theme::regular(16.0);
-    let color = if works { theme::TEXT } else { theme::SOFT_TEXT };
+    let color = if works {
+        theme::now().text
+    } else {
+        theme::now().soft_text
+    };
     line_in(ui, inner, egui::Align::Min, text, font, color);
     focus_ring(ui, &response);
     if response.clicked() {
@@ -339,9 +338,9 @@ pub fn menu_row(ui: &mut Ui, text: &str, right: Option<(&str, Color32)>) -> Resp
 pub fn menu_choice(ui: &mut Ui, text: &str, is_running: bool, is_chosen: bool) -> Response {
     let right = match (is_running, is_chosen) {
         // The spaces are for the tick.
-        (true, true) => Some(("Running       ", theme::GOOD)),
-        (true, false) => Some(("Running", theme::GOOD)),
-        (false, true) => Some(("   ", theme::GOLD)),
+        (true, true) => Some(("Running       ", theme::now().good)),
+        (true, false) => Some(("Running", theme::now().good)),
+        (false, true) => Some(("   ", theme::now().gold)),
         (false, false) => None,
     };
     let response = menu_row(ui, text, right);
@@ -352,7 +351,7 @@ pub fn menu_choice(ui: &mut Ui, text: &str, is_running: bool, is_chosen: bool) -
     chosen(&response, Role::MenuItemRadio, is_chosen);
     if is_chosen {
         let at = response.rect.right_center() - vec2(18.0, 0.0);
-        tick(ui.painter(), at, theme::GOLD);
+        tick(ui.painter(), at, theme::now().gold);
     }
     response
 }
@@ -360,37 +359,43 @@ pub fn menu_choice(ui: &mut Ui, text: &str, is_running: bool, is_chosen: bool) -
 pub fn checkbox(ui: &mut Ui, on: bool, text: &str) -> Response {
     // The text goes on in a second line in a narrow window.
     let width = ui.available_width();
-    let galley = lines(ui, text, theme::regular(16.0), theme::TEXT, width - 35.0, 3);
+    let galley = lines(
+        ui,
+        text,
+        theme::regular(16.0),
+        theme::now().text,
+        width - 35.0,
+        3,
+    );
     let height = (galley.size().y + 12.0).max(44.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, text));
     let square = Rect::from_center_size(rect.left_center() + vec2(12.0, 0.0), Vec2::splat(22.0));
     let edge = if response.hovered() {
-        theme::FRAME_HOVER
+        theme::now().frame_hover
     } else {
-        theme::FIELD_STROKE
+        theme::now().field_stroke
     };
+    let (fill, edge) = (theme::now().card, Stroke::new(1.5, edge));
+    ui.painter()
+        .rect(square, 2.0, fill, edge, StrokeKind::Inside);
     if on {
-        ui.painter().rect_filled(square, 3.0, theme::GOLD);
-        tick(ui.painter(), square.center(), theme::DARK_TEXT);
-    } else {
-        ui.painter()
-            .rect_stroke(square, 3.0, Stroke::new(1.5, edge), StrokeKind::Inside);
+        tick(ui.painter(), square.center(), theme::now().gold);
     }
     let at = pos2(
         square.right() + 12.0,
         rect.center().y - galley.size().y / 2.0,
     );
-    ui.painter().galley(at, galley, theme::TEXT);
+    ui.painter().galley(at, galley, theme::now().text);
     focus_ring(ui, &response);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// A plate with a gold frame, for text on the wall.
+/// A plate with a frame, for text on the wall.
 pub fn plate() -> egui::Frame {
     egui::Frame::new()
-        .fill(theme::PLATE)
-        .stroke(Stroke::new(2.0, theme::FRAME))
+        .fill(theme::now().plate)
+        .stroke(Stroke::new(2.0, theme::now().frame))
 }
 
 #[cfg(test)]

@@ -127,7 +127,7 @@ open Lodestone again, or right-click it to quit.
 In **Settings**, under **Old School** and **RuneScape**:
 
 - **Game client** chooses between RuneLite, HDOS and Jagex's official client for Old School (Windows and Mac). The same
-  menu is below Play.
+  buttons are below Play.
 - **Configure RuneLite** opens RuneLite's own launch options for all accounts, such as memory, scale and safe mode.
 - **Your own RuneLite jar** starts a RuneLite that you built yourself (Windows and Linux). Lodestone can't check
   that file, and it gets your login, so only use one that you trust.
@@ -255,9 +255,9 @@ need to include that of the loader.
 
 ## Made by others
 
-- Lettering: [Cabin](https://github.com/impallari/Cabin) and
-  [Cinzel](https://github.com/NDISCOVER/Cinzel), under the SIL Open Font License
-  (in `assets/fonts`).
+- Lettering, in `assets/fonts`: [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) and
+  [Cinzel](https://github.com/NDISCOVER/Cinzel), under the SIL Open Font License, and RuneScape Plain 12 and
+  Bold 12 by [RuneStar](https://github.com/RuneStar/fonts) (CC0), with curly quotes, an en dash and an ellipsis added.
 - Castle wall, Torchlit ruin and its other colours: made from `japanese_stone_wall` and `broken_wall` by
   [Poly Haven](https://polyhaven.com), free for any use (CC0).
 

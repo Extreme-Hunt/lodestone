@@ -11,20 +11,19 @@ use eframe::egui::{
 };
 
 use super::app::{Dialog, LodestoneApp, Task};
-use super::{settings, theme, widgets};
+use super::{settings, surface, theme, widgets};
 use crate::controller::Command;
 use crate::feeds::Game;
 
 pub const HEIGHT: f32 = 79.0;
-/// The copper line at the bottom.
+/// The line at the bottom.
 const EDGE: f32 = 3.0;
 
 impl LodestoneApp {
     pub(super) fn top_bar(&mut self, ui: &mut egui::Ui, bar: Rect) {
         let wide = bar.width() > 860.0;
         let inside = bar.with_max_y(bar.bottom() - EDGE);
-        let (top, bottom) = (Color32::from_gray(0x1D), Color32::from_gray(0x2C));
-        widgets::gradient(ui.painter(), inside, top, bottom);
+        surface::bar(ui.painter(), inside);
 
         let mut x = bar.left() + 20.0;
         cube(ui.painter(), pos2(x + 17.0, inside.center().y), 0.347);
@@ -33,9 +32,13 @@ impl LodestoneApp {
         if wide || simple {
             let at = pos2(x, inside.center().y);
             let brand = theme::bold(18.0);
-            let text = ui
-                .painter()
-                .text(at, Align2::LEFT_CENTER, "Lodestone", brand, theme::GOLD);
+            let text = ui.painter().text(
+                at,
+                Align2::LEFT_CENTER,
+                "Lodestone",
+                brand,
+                theme::now().gold,
+            );
             x = text.right() + 26.0;
         }
         let padding = if wide { 20.0 } else { 14.0 };
@@ -53,7 +56,7 @@ impl LodestoneApp {
     fn tab(&mut self, ui: &mut egui::Ui, bar: Rect, x: f32, padding: f32, game: Game) -> f32 {
         let is_open = self.prefs.game == game;
         let font = theme::semibold(17.0);
-        let text = widgets::lines(ui, game.name(), font, theme::TEXT, f32::INFINITY, 1);
+        let text = widgets::lines(ui, game.name(), font, theme::now().text, f32::INFINITY, 1);
         let width = text.size().x + padding * 2.0;
         let rect = Rect::from_min_size(pos2(x, bar.top()), vec2(width, bar.height()));
         let tab = widgets::area(ui, rect, ("tab", game), game.name());
@@ -61,13 +64,9 @@ impl LodestoneApp {
         let color = if is_open || tab.hovered() {
             Color32::WHITE
         } else {
-            theme::SOFT_TEXT
+            theme::now().soft_text
         };
-        if is_open {
-            ui.painter().rect_filled(rect, 0.0, theme::HOVER);
-            let line = rect.with_min_y(rect.bottom() - 4.0);
-            ui.painter().rect_filled(line, 0.0, theme::GOLD);
-        }
+        surface::tab(ui.painter(), rect, is_open, tab.hovered());
         let at = rect.center() - text.size() / 2.0;
         ui.painter()
             .galley_with_override_text_color(at, text, color);
@@ -106,7 +105,7 @@ impl LodestoneApp {
             "Quick launch"
         };
         let font = theme::semibold(16.0);
-        let text = widgets::lines(ui, name, font, theme::LINK, f32::INFINITY, 1);
+        let text = widgets::lines(ui, name, font, theme::now().link, f32::INFINITY, 1);
         let width = if with_text {
             text.size().x + 48.0
         } else {
@@ -139,7 +138,7 @@ impl LodestoneApp {
     /// Returns its left side.
     fn accounts_button(&mut self, ui: &mut egui::Ui, bar: Rect) -> f32 {
         let font = theme::semibold(16.0);
-        let text = widgets::lines(ui, "Accounts", font, theme::LINK, f32::INFINITY, 1);
+        let text = widgets::lines(ui, "Accounts", font, theme::now().link, f32::INFINITY, 1);
         let size = vec2(text.size().x + 42.0, 44.0);
         let right = bar.right() - 70.0;
         let rect = Rect::from_min_size(pos2(right - size.x, bar.center().y - 22.0), size);
@@ -163,9 +162,9 @@ impl LodestoneApp {
                 .show(ui, |ui| {
                     for account in self.accounts.clone() {
                         let right = if account.needs_sign_in {
-                            ("Sign-in needed", theme::WARN)
+                            ("Sign-in needed", theme::now().warn)
                         } else {
-                            ("Manage", theme::WEAK_TEXT)
+                            ("Manage", theme::now().weak_text)
                         };
                         let row = widgets::menu_row(ui, &account.nickname, Some(right));
                         widgets::role(&row, Role::MenuItem);
@@ -218,7 +217,7 @@ impl LodestoneApp {
                     ..Default::default()
                 };
                 let name = format!("{}  ", game.name());
-                job.append(&name, 0.0, format(theme::bold(16.0), theme::TITLE));
+                job.append(&name, 0.0, format(theme::bold(16.0), theme::now().title));
                 let text = Color32::from_rgb(0xFF, 0xF3, 0xDF);
                 job.append(message, 0.0, format(theme::regular(16.0), text));
                 ui.painter().layout_job(job)
@@ -231,9 +230,9 @@ impl LodestoneApp {
         let height = 38.0 + lines.iter().map(|line| row(line)).sum::<f32>();
         let mut closed = None;
         let bar = Rect::from_min_size(below.min, vec2(below.width(), height));
-        ui.painter().rect_filled(bar, 0.0, theme::NOTICE);
+        ui.painter().rect_filled(bar, 0.0, theme::now().notice);
         let edge = bar.with_min_y(bar.bottom() - 2.0);
-        ui.painter().rect_filled(edge, 0.0, theme::FRAME);
+        ui.painter().rect_filled(edge, 0.0, theme::now().frame);
         for ((game, message), line) in notices.iter().zip(lines) {
             let rect = Rect::from_min_size(at, vec2(width, row(&line)));
             let id = ui.scope_id().with(("notice", game));
@@ -246,7 +245,7 @@ impl LodestoneApp {
             }
             let top = rect.center().y - line.size().y / 2.0;
             ui.painter()
-                .galley(egui::pos2(at.x, top), line, theme::TEXT);
+                .galley(egui::pos2(at.x, top), line, theme::now().text);
             at.y = rect.bottom();
 
             let center = egui::pos2(below.right() - 36.0, rect.center().y);
@@ -281,9 +280,9 @@ impl LodestoneApp {
         // Room for the ornament above.
         let above = if is_first { 13.0 } else { 6.0 };
         let bar = below.with_max_y(below.top() + above + widgets::ROW + 8.0);
-        ui.painter().rect_filled(bar, 0.0, theme::CARD);
+        ui.painter().rect_filled(bar, 0.0, theme::now().card);
         let edge = bar.with_min_y(bar.bottom() - 2.0);
-        ui.painter().rect_filled(edge, 0.0, theme::FRAME);
+        ui.painter().rect_filled(edge, 0.0, theme::now().frame);
         let middle = bar.top() + above + widgets::ROW / 2.0;
         let row = Rect::from_center_size(
             pos2(bar.center().x, middle),
@@ -305,7 +304,7 @@ impl LodestoneApp {
         label.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, &text));
         widgets::announce(&label, Live::Polite);
         let font = theme::semibold(16.0);
-        widgets::line_in(ui, words, egui::Align::Min, &text, font, theme::TEXT);
+        widgets::line_in(ui, words, egui::Align::Min, &text, font, theme::now().text);
 
         if self.updating.is_some() {
             return bar.height();
@@ -327,17 +326,17 @@ fn link_color(response: &egui::Response) -> Color32 {
     if response.hovered() {
         Color32::WHITE
     } else {
-        theme::LINK
+        theme::now().link
     }
 }
 
-/// The copper edge, and on it the stone between two compass needles: a
+/// The edge, and on it the stone between two compass needles: a
 /// lodestone is what the first compasses were made with. They hang over what is
 /// below the bar.
 pub fn ornament(ui: &egui::Ui, bar: Rect, has_room: bool) {
     let painter = ui.painter();
     let edge = bar.with_min_y(bar.bottom() - EDGE);
-    painter.rect_filled(edge, 0.0, theme::COPPER);
+    painter.rect_filled(edge, 0.0, theme::now().frame);
     if !has_room {
         return;
     }
@@ -346,7 +345,7 @@ pub fn ornament(ui: &egui::Ui, bar: Rect, has_room: bool) {
         painter.add(Shape::convex_polygon(points, color, stroke));
     };
     for side in [-1.0, 1.0] {
-        for (half, color) in [(-4.5, theme::GOLD), (4.5, theme::SHADED_GOLD)] {
+        for (half, color) in [(-4.5, theme::now().gold), (4.5, theme::now().shaded_gold)] {
             // From under the frame.
             let needle = [(10.8, 0.0), (20.5, half), (86.0, 0.0)];
             let needle = needle.map(|(x, y)| center + vec2(x * side, y));
@@ -354,7 +353,7 @@ pub fn ornament(ui: &egui::Ui, bar: Rect, has_room: bool) {
         }
     }
     let corner = |n: i32| center + 13.5 * egui::Vec2::angled((n as f32 + 0.5) * TAU / 6.0);
-    let frame = Stroke::new(1.8, theme::GOLD);
+    let frame = Stroke::new(1.8, theme::now().gold);
     shape(
         (0..6).map(corner).collect(),
         Color32::from_gray(0x1B),

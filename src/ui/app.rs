@@ -19,7 +19,7 @@ use url::Url;
 
 use super::status::Light;
 use super::updating::Updating;
-use super::{theme, widgets};
+use super::{surface, theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::clients::launch::Front;
@@ -32,7 +32,7 @@ use crate::feeds::servers::Servers;
 use crate::feeds::update::Version;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
 use crate::platform;
-use crate::preferences::{Background, Chosen, Lost, Preferences, Saver};
+use crate::preferences::{Background, Chosen, Lost, Preferences, Saver, Theme};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
@@ -283,7 +283,7 @@ pub struct LodestoneApp {
 
 impl LodestoneApp {
     pub fn new(ctx: &egui::Context, parts: Parts) -> Self {
-        theme::apply(ctx);
+        theme::apply(ctx, parts.prefs.theme);
         let mut app = Self {
             commands: parts.commands,
             events: parts.events,
@@ -358,7 +358,9 @@ impl LodestoneApp {
             app.take_lost(lost);
         }
         app.update_tray();
-        app.loader.ask(Want::Wall(app.prefs.background));
+        if app.prefs.background != Background::Plain {
+            app.loader.ask(Want::Wall(app.prefs.background));
+        }
         // Also shown at news without a picture.
         app.loader.ask(Want::Preview(Background::Castle));
         app
@@ -735,10 +737,7 @@ impl LodestoneApp {
             self.wall_wanted = None;
         }
         match picture {
-            // Without any wall this is the one instead of what didn't load.
-            Picture::Ready(new)
-                if chosen || wall == self.prefs.background || self.wall.is_none() =>
-            {
+            Picture::Ready(new) if chosen || wall == self.prefs.background => {
                 self.wall = Some((wall, new));
                 if chosen {
                     self.prefs.background = wall;
@@ -757,9 +756,8 @@ impl LodestoneApp {
                 "Couldn’t load that background — check your connection. \
                  Your background hasn’t changed.",
             ),
-            // At start, such as when the file is gone. Not remembered: the
+            // At start, such as when the file is gone. The choice stays: the
             // next start tries again.
-            _ if wall != Background::Castle => self.loader.ask(Want::Wall(Background::Castle)),
             _ => {}
         }
     }
@@ -767,6 +765,13 @@ impl LodestoneApp {
     /// `take_wall` finishes this when the picture is there.
     pub(super) fn choose_wall(&mut self, wall: Background) {
         self.message = None;
+        if wall == Background::Plain {
+            self.wall_wanted = None;
+            self.wall = None;
+            self.prefs.background = wall;
+            self.save_preferences();
+            return;
+        }
         self.wall_wanted = Some(wall);
         self.loader.ask(Want::Wall(wall));
     }
@@ -784,7 +789,7 @@ impl LodestoneApp {
         }
     }
 
-    /// Which background is on screen.
+    /// Which picture is behind the window. `None` for the plain background.
     pub(super) fn wall_shown(&self) -> Option<Background> {
         self.wall.as_ref().map(|(name, _)| *name)
     }
@@ -1343,9 +1348,9 @@ impl LodestoneApp {
         body.min.y += self.update_bar(ui, body, is_first);
         let side = if wide { 310.0 } else { 270.0 };
         let (left, right) = body.split_left_right_at_x(body.right() - side);
-        ui.painter().rect_filled(body, 0.0, theme::NO_WALL);
-        if let Some((_, wall)) = &self.wall {
-            widgets::cover(ui.painter(), body, wall);
+        match &self.wall {
+            Some((_, wall)) => widgets::cover(ui.painter(), body, wall),
+            None => surface::plain(ui.painter(), body),
         }
         if self.prefs.simple_view {
             region(ui, "simple", body, |ui| self.simple_view(ui));
@@ -1359,6 +1364,7 @@ impl LodestoneApp {
 
         self.dialogs(&ctx);
         self.messages(&ctx);
+        surface::shadows(&ctx);
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -1482,7 +1488,7 @@ pub struct AlreadyOpen;
 
 impl AlreadyOpen {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        theme::apply(&cc.egui_ctx);
+        theme::apply(&cc.egui_ctx, Theme::default());
         Self
     }
 }
@@ -1490,7 +1496,7 @@ impl AlreadyOpen {
 impl eframe::App for AlreadyOpen {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::CARD).inner_margin(18))
+            .frame(egui::Frame::new().fill(theme::now().card).inner_margin(18))
             .show(ui, |ui| {
                 ui.label(egui::RichText::new("Lodestone is already open").font(theme::bold(18.0)));
                 ui.label("Switch to the window that is open.");

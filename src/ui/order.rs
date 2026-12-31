@@ -56,9 +56,9 @@ impl Order {
         let spoken = format!("Move {name}, {} of {count}", at + 1);
         grip.widget_info(|| WidgetInfo::labeled(Role::Button, true, &spoken));
         let color = if grip.hovered() || grip.dragged() || grip.has_focus() {
-            theme::TEXT
+            theme::now().text
         } else {
-            theme::WEAK_TEXT
+            theme::now().weak_text
         };
         for x in [-3.5, 3.5] {
             for y in [-6.0, 0.0, 6.0] {
@@ -112,7 +112,7 @@ impl Order {
             return is_let_go.then_some((key, to));
         }
         let dragged = rects[from];
-        let edge = Stroke::new(2.0, theme::BRIGHT_GOLD);
+        let edge = Stroke::new(2.0, theme::now().bright_gold);
         ui.painter()
             .rect_stroke(dragged, 0.0, edge, StrokeKind::Inside);
         if to != from {
@@ -124,7 +124,7 @@ impl Order {
             } else {
                 there.bottom() + space
             };
-            let line = Stroke::new(4.0, theme::BRIGHT_GOLD);
+            let line = Stroke::new(4.0, theme::now().bright_gold);
             ui.painter().hline(there.x_range(), y, line);
         }
         let near = pos2(dragged.center().x, pointer.y);

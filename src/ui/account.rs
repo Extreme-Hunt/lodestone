@@ -1,4 +1,4 @@
-//! The dialog for one account: sign in again, its RuneLite folder, remove.
+//! The dialog for one account: sign in again, remove.
 
 use eframe::egui::{self, vec2};
 
@@ -23,8 +23,7 @@ impl LodestoneApp {
         } else {
             nickname.clone()
         };
-        // Room for long folder names.
-        let height = if removing { 220.0 } else { 330.0 };
+        let height = if removing { 220.0 } else { 250.0 };
         let take_keyboard = std::mem::take(&mut self.focus_dialog);
         let close = dialog(
             ctx,
@@ -36,7 +35,7 @@ impl LodestoneApp {
                     if removing {
                         ui.label(
                             "Lodestone signs this account out and forgets it. The account itself, \
-                         its characters and its RuneLite folder stay as they are.",
+                         its characters and your RuneLite folder stay as they are.",
                         );
                         ui.add_space(16.0);
                         ui.horizontal(|ui| {
@@ -80,7 +79,6 @@ impl LodestoneApp {
                             }
                         });
                     });
-                    self.runelite_folder(ui, &account, "RuneLite settings folder");
                     let about = "Signs out and forgets this account on this computer";
                     entry(ui, "Remove from Lodestone", about, |ui| {
                         let name = format!("Remove {nickname}…");

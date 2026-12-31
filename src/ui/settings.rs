@@ -457,22 +457,19 @@ impl LodestoneApp {
             };
             entry(ui, "RuneLite", &detail, |_| {});
         }
+        self.runelite_folder(ui);
         if platform::OLD_SCHOOL.is_some() {
             let version = self.old_school_version.clone();
             let name = "the official Old School client";
             let update = (Task::UpdateOldSchool, Command::UpdateOldSchool);
             self.official_client(ui, "Official client", name, version, update);
         }
-        let about = "Made by others, and closed source. Lodestone checks its launcher, not the game that it downloads. For other plugins per character, make a profile in HDOS and set it as that character’s default.";
-        entry(ui, "HDOS", about, |_| {});
-        if !self.accounts.is_empty() {
-            ui.add_space(10.0);
-            ui.label("For other plugins per character, link a RuneLite profile to that character.");
-            ui.add_space(8.0);
-            for account in self.accounts.clone() {
-                self.runelite_folder(ui, &account, &account.nickname);
-            }
-        }
+        let folder = platform::games_home().join("hdos");
+        let about = format!(
+            "Made by others, and closed source. Lodestone checks its launcher, not the game that it downloads. Its settings are in {}, for all accounts. For other plugins per character, make a profile in HDOS and set it as that character’s default.",
+            folder.display()
+        );
+        entry(ui, "HDOS", &about, |_| {});
         advanced(ui);
         if !platform::CHOOSES_RUNELITE {
             self.runelite_jar(ui);
@@ -577,29 +574,19 @@ impl LodestoneApp {
         ui.add_space(8.0);
     }
 
-    pub(super) fn runelite_folder(
-        &mut self,
-        ui: &mut Ui,
-        account: &crate::settings::AccountEntry,
-        title: &str,
-    ) {
-        let folder = account
-            .runelite_home(&platform::games_home())
-            .display()
-            .to_string();
-        let can_choose = self.can_act() && !self.is_picking();
-        entry(ui, title, &folder, |ui| {
-            ui.add_enabled_ui(can_choose, |ui| {
-                let name = format!("Change the RuneLite folder of {}", account.nickname);
-                if widgets::quiet_button(ui, "Change folder", &name).clicked() {
-                    self.pick = Some(Pick::Home(account.clone()));
-                }
-                let name = format!("Configure RuneLite for {}", account.nickname);
-                let configure = widgets::quiet_button(ui, "Configure RuneLite", &name);
+    fn runelite_folder(&mut self, ui: &mut Ui) {
+        let folder = platform::games_home().join(".runelite");
+        let about = format!(
+            "{}, for all accounts. For other plugins per character, link a RuneLite profile to that character.",
+            folder.display()
+        );
+        entry(ui, "RuneLite’s settings", &about, |ui| {
+            ui.add_enabled_ui(self.can_act(), |ui| {
+                let configure =
+                    widgets::quiet_button(ui, "Configure RuneLite", "Configure RuneLite");
                 let about = "RuneLite’s own launch options, such as memory, scale and safe mode";
                 if configure.on_hover_text(about).clicked() {
-                    let sub = account.sub.clone();
-                    self.send(Task::Other, Command::ConfigureRuneLite { sub });
+                    self.send(Task::Other, Command::ConfigureRuneLite);
                 }
             });
         });

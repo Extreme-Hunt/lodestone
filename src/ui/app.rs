@@ -143,7 +143,6 @@ pub(super) struct Draft {
 /// What to choose in the system's file dialog.
 #[derive(Clone)]
 pub(super) enum Pick {
-    Home(AccountEntry),
     RuneLiteApp,
     RuneLiteJar,
     Wall,
@@ -1108,12 +1107,6 @@ impl LodestoneApp {
         // macOS wants the dialog created on the main thread, which is this one.
         let dialog = rfd::AsyncFileDialog::new().set_parent(frame);
         let choice: Pin<Box<dyn Future<Output = _> + Send>> = match &pick {
-            Pick::Home(account) => Box::pin(
-                dialog
-                    .set_title(format!("RuneLite folder for {}", account.nickname))
-                    .set_directory(account.runelite_home(&platform::games_home()))
-                    .pick_folder(),
-            ),
             Pick::RuneLiteApp => Box::pin(
                 dialog
                     .set_title("Choose RuneLite.app")
@@ -1157,10 +1150,6 @@ impl LodestoneApp {
         };
         self.picking = None;
         match picked {
-            Picked(Pick::Home(account), path) => {
-                let sub = account.sub;
-                self.send_or_queue(Command::SetRuneLiteHome { sub, path });
-            }
             Picked(Pick::RuneLiteApp, path) => {
                 let path = Some(path);
                 self.send_or_queue(Command::SetRuneLiteApp { path });

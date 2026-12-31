@@ -23,18 +23,26 @@ use crate::files::{remove, replace};
 pub const APP: &str = "HDOS.app";
 /// What starts HDOS, in the app.
 pub const PROGRAM: &str = "Contents/Home/bin/java";
-/// What then runs.
-const JAVA: &str = "Contents/MacOS/java";
+/// What then runs. The Dock shows its name.
+const JAVA: &str = "Contents/MacOS/HDOS";
 const JAVA_HOME: &str = "Contents/Home";
 const RECORD: &str = "app.json";
 
 /// The option gives the running program its icon. Without it, the Dock shows
-/// that of a loose program until it restarts.
+/// that of a loose program until it restarts. HDOS's launcher has that option
+/// too, after ours and for a file that isn't there, so that one is left out.
 const SCRIPT: &str = r#"#!/bin/sh
 contents="${0%/Home/bin/java}"
 icon="$contents/Resources/HDOS.icns"
+for arg do
+    shift
+    case "$arg" in
+        -Xdock:icon=*) ;;
+        *) set -- "$@" "$arg" ;;
+    esac
+done
 [ -f "$icon" ] && set -- "-Xdock:icon=$icon" "$@"
-exec "$contents/MacOS/java" "$@"
+exec "$contents/MacOS/HDOS" "$@"
 "#;
 
 const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -42,7 +50,7 @@ const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>java</string>
+	<string>HDOS</string>
 	<key>CFBundleIconFile</key>
 	<string>HDOS.icns</string>
 	<key>CFBundleIdentifier</key>
@@ -237,21 +245,28 @@ mod tests {
     }
 
     #[test]
-    fn it_shows_its_icon_from_the_start() {
+    fn it_shows_its_own_icon_and_name() {
         let s = Setup::new();
         // One that says what it gets.
         let echo = fs::read("/bin/echo").unwrap();
         fs::write(s.path("java-1").join(JAVA_HOME).join("bin/java"), echo).unwrap();
         let said = || {
             let made = s.original("java-1");
-            let said = Command::new(made.app.join(PROGRAM)).arg("a b").output();
+            // HDOS's launcher names an icon that isn't there.
+            let theirs = ["-cp", "a b", "-Xdock:icon=/a b/../desktop.icns", "Main", ""];
+            let said = Command::new(made.app.join(PROGRAM)).args(theirs).output();
             let icon = made.app.join("Contents/Resources/HDOS.icns");
             (String::from_utf8(said.unwrap().stdout).unwrap(), icon)
         };
-        assert_eq!(said().0, "a b\n");
+        assert_eq!(said().0, "-cp a b Main \n");
+        // The Dock shows this one until it restarts.
+        assert!(JAVA.ends_with("/HDOS") && INFO.contains("<string>HDOS</string>"));
         s.picture(128, 128);
         let (text, icon) = said();
-        assert_eq!(text, format!("-Xdock:icon={} a b\n", icon.display()));
+        assert_eq!(
+            text,
+            format!("-Xdock:icon={} -cp a b Main \n", icon.display())
+        );
     }
 
     #[test]

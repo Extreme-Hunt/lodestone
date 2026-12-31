@@ -205,7 +205,7 @@ close it. That is a mistake in the game: it happens with Jagex's own launcher to
 |---|---|---|---|
 | Settings | `%LOCALAPPDATA%\Lodestone` | `~/.config/lodestone` | `~/Library/Application Support/Lodestone` |
 | Games and Java | `%LOCALAPPDATA%\Lodestone\games` | `~/.local/share/lodestone/games` | the same folder |
-| Logins | `%LOCALAPPDATA%\Lodestone\accounts` | password store | login keychain |
+| Logins | `%LOCALAPPDATA%\Lodestone\accounts` | password store, with one empty item that checks whether it can save | login keychain |
 
 Small copies of news pictures are kept for 30 days: in `cache` in the settings folder
 on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone` on

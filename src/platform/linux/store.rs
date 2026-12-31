@@ -58,14 +58,12 @@ impl SecretStore for PasswordStore {
         let keyring = service.get_default_collection().map_err(store_error)?;
         keyring.unlock().map_err(store_error)?;
         // Unlocking works on a full disk too, so write as much as a login takes.
-        let (label, zeros) = ("Lodestone: checking", [0; 16 * 1024]);
-        let probe = keyring
+        // KDE Wallet writes later and can't tell. It stays, and the next one
+        // replaces it: KeePassXC would ask the user about every removal.
+        let (label, zeros) = ("Lodestone: empty, checks saving", [0; 16 * 1024]);
+        keyring
             .create_item(label, attributes("check"), &zeros, true, "text/plain")
             .map_err(store_error)?;
-        // The next one replaces it otherwise.
-        if let Err(e) = probe.delete() {
-            crate::log::note("removing what checked the password store", &e);
-        }
         Ok(())
     }
 
@@ -147,8 +145,9 @@ mod tests {
             session_id: Secret::new(session),
         };
         store.check().unwrap();
+        store.check().unwrap();
         let service = connect().unwrap();
-        assert!(items(&service, "check").unwrap().is_empty());
+        assert_eq!(items(&service, "check").unwrap().len(), 1);
         store.delete(sub).unwrap();
         assert_eq!(store.load(sub).unwrap(), None);
         store.save(sub, &secrets("one")).unwrap();

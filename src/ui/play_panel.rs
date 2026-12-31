@@ -7,8 +7,8 @@ use eframe::egui::{
     ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
-use super::app::{LodestoneApp, Play, Task, utc_clock};
-use super::order::Order;
+use super::app::{Dialog, LodestoneApp, Play, Task, utc_clock};
+use super::settings::Page;
 use super::status::Light;
 use super::{theme, widgets};
 use crate::clients::Client;
@@ -16,8 +16,8 @@ use crate::controller::Command;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 
 const FIELD: f32 = 58.0;
-const GRIP: f32 = 44.0;
 const OFFICIAL: &str = "Official client";
+pub(super) const ALL_HIDDEN: &str = "All characters are hidden";
 
 impl LodestoneApp {
     pub(super) fn play_panel(&mut self, ui: &mut Ui) {
@@ -143,6 +143,7 @@ impl LodestoneApp {
             paint_play(ui, rect, &text, works || ours, hot && !down, progress);
             widgets::focus_ring(ui, &response);
             let why = match play {
+                Play::NoCharacter if self.is_all_hidden() => ALL_HIDDEN,
                 Play::NoCharacter => "This account has no characters yet",
                 _ => "Lodestone is busy with something else",
             };
@@ -159,6 +160,11 @@ impl LodestoneApp {
             None => (
                 "No account yet".to_owned(),
                 "Your characters appear here".to_owned(),
+                false,
+            ),
+            Some(_) if self.is_all_hidden() => (
+                ALL_HIDDEN.to_owned(),
+                "Choose them in Settings".to_owned(),
                 false,
             ),
             Some((account, character)) => (
@@ -231,7 +237,7 @@ impl LodestoneApp {
         let width = field.rect.width();
         let just_opened =
             !Popup::is_id_open(&field.ctx, Popup::default_response_id(field)) || field.clicked();
-        // The rows close it themselves; letting go of a grip doesn't.
+        // The rows close it themselves.
         let menu = Popup::menu(field)
             .width(width - 12.0)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
@@ -245,8 +251,14 @@ impl LodestoneApp {
                 let now = self
                     .current()
                     .and_then(|(a, c)| Some((a.sub.clone(), c?.account_id.clone())));
-                let grips = self.accounts.iter().any(|a| self.characters_move(a));
-                for account in self.accounts.clone() {
+                if self.is_all_hidden() {
+                    let choose = widgets::menu_row(ui, "Choose characters", None);
+                    widgets::role(&choose, Role::MenuItem);
+                    if choose.clicked() {
+                        self.open_dialog(Dialog::Settings(Page::Characters), &choose, field.id);
+                    }
+                }
+                for account in self.shown_accounts() {
                     group(ui, &account.nickname, account.needs_sign_in);
                     if account.needs_sign_in {
                         ui.add_enabled_ui(self.can_act(), |ui| {
@@ -267,22 +279,10 @@ impl LodestoneApp {
                             ui.label(text);
                         });
                     }
-                    let mut order = Order::new(("character menu", &account.sub));
-                    for (at, character) in account.characters.iter().enumerate() {
+                    for character in &account.characters {
                         let this = (account.sub.clone(), character.account_id.clone());
                         let is_now = now.as_ref() == Some(&this);
-                        let choice = ui.scope(|ui| {
-                            let room = if grips { GRIP } else { 0.0 };
-                            ui.set_max_width(ui.available_width() - room);
-                            widgets::menu_choice(ui, character.name(), is_now)
-                        });
-                        let row = choice.inner;
-                        let line = row.rect.with_max_x(row.rect.right() + GRIP);
-                        order.add(&character.account_id, line);
-                        if self.characters_move(&account) {
-                            let grip = line.with_min_x(row.rect.right());
-                            self.character_grip(ui, &order, grip, &account, at);
-                        }
+                        let row = widgets::menu_choice(ui, character.name(), is_now);
                         if is_now && just_opened {
                             row.scroll_to_me(Some(Align::Center));
                         }
@@ -290,7 +290,6 @@ impl LodestoneApp {
                             self.choose_character(this.0, this.1);
                         }
                     }
-                    self.finish_characters(ui, &order, &account.sub);
                 }
             });
         });

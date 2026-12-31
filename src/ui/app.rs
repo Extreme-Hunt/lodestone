@@ -620,12 +620,14 @@ impl LodestoneApp {
         let stays = |sub: &str| has(now, sub) || !has(before, sub);
         let prefs = &mut self.prefs;
         let count = |prefs: &Preferences| {
-            prefs.chosen.len() + prefs.account_order.len() + prefs.character_order.len()
+            let lists = prefs.character_order.len() + prefs.hidden_characters.len();
+            prefs.chosen.len() + prefs.account_order.len() + lists
         };
         let before = count(prefs);
         prefs.chosen.retain(|_, c| stays(&c.sub));
         prefs.account_order.retain(|sub| stays(sub));
         prefs.character_order.retain(|sub, _| stays(sub));
+        prefs.hidden_characters.retain(|sub, _| stays(sub));
         if count(prefs) < before {
             self.save_preferences();
         }
@@ -875,21 +877,41 @@ impl LodestoneApp {
         }
     }
 
+    /// Without the hidden characters, and without the accounts of which all
+    /// are hidden.
+    pub(super) fn shown_accounts(&self) -> Vec<AccountEntry> {
+        let shown = self.accounts.iter().filter(|a| !self.is_hidden(a));
+        let shown = shown.cloned().map(|mut account| {
+            let sub = &account.sub;
+            let is_shown = |c: &Character| !self.prefs.is_hidden(sub, &c.account_id);
+            account.characters.retain(is_shown);
+            account
+        });
+        shown.collect()
+    }
+
+    fn is_hidden(&self, account: &AccountEntry) -> bool {
+        let is_hidden = |c: &Character| self.prefs.is_hidden(&account.sub, &c.account_id);
+        !account.characters.is_empty() && account.characters.iter().all(is_hidden)
+    }
+
+    pub(super) fn is_all_hidden(&self) -> bool {
+        !self.accounts.is_empty() && self.accounts.iter().all(|a| self.is_hidden(a))
+    }
+
     fn current_for(&self, game: Game) -> Option<(&AccountEntry, Option<&Character>)> {
         let chosen = self.prefs.chosen.get(&game);
+        let shown = || self.accounts.iter().filter(|a| !self.is_hidden(a));
         let account = chosen
-            .and_then(|c| self.accounts.iter().find(|a| a.sub == c.sub))
-            .or_else(|| {
-                let ready = |a: &&AccountEntry| !a.needs_sign_in && !a.characters.is_empty();
-                self.accounts.iter().find(ready)
-            })
+            .and_then(|c| shown().find(|a| a.sub == c.sub))
+            .or_else(|| shown().find(|a| !a.needs_sign_in && !a.characters.is_empty()))
+            .or_else(|| shown().next())
             .or_else(|| self.accounts.first())?;
-        let character = chosen
-            .and_then(|chosen| {
-                let same = |c: &&Character| c.account_id == chosen.character_id;
-                account.characters.iter().find(same)
-            })
-            .or_else(|| account.characters.first());
+        let is_shown = |c: &&Character| !self.prefs.is_hidden(&account.sub, &c.account_id);
+        let mut characters = account.characters.iter().filter(is_shown);
+        let same =
+            |c: &&Character| chosen.is_some_and(|chosen| c.account_id == chosen.character_id);
+        let character = characters.clone().find(same).or_else(|| characters.next());
         Some((account, character))
     }
 

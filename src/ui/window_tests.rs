@@ -654,18 +654,124 @@ fn drag(w: &mut Window, from: &str, to: &str, end: impl FnOnce(&mut Window)) {
     w.harness.run_steps(4);
 }
 
+/// The accounts and characters of the simple view, from top to bottom.
+fn in_simple_view(w: &Window) -> Vec<String> {
+    let names = accounts().into_iter().flat_map(|a| {
+        let characters = a.characters.into_iter().map(|c| c.display_name);
+        std::iter::once(a.nickname).chain(characters)
+    });
+    let mut found: Vec<_> = names
+        .filter_map(|name| {
+            let node = w.harness.query_by_label(&name)?;
+            Some((node.rect().top(), name))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, name)| name).collect()
+}
+
 #[test]
-fn accounts_can_be_dragged_in_both_views_and_stay_there() {
+fn characters_can_be_hidden_in_both_views() {
     let mut w = simple(FakeWeb::default());
+    open_settings(&mut w, "Characters");
+    w.click("Show Stonecutter");
+    w.click("Show Lone Pine");
+    w.press(Key::Escape);
+    // Its only one is hidden, so the account is too.
+    let shown = ["Main#1234", "Copperling", "Old one#9012"];
+    assert_eq!(in_simple_view(&w), shown);
+    // The worker still has them, and that changes nothing.
     w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
+    assert_eq!(in_simple_view(&w), shown);
+
+    // Also after a restart, and Play goes to one that is there.
+    let prefs = w.preferences();
+    let mut w = Window::remembering(w.web.clone(), w.web.clone(), SIZE, &prefs).with_accounts();
+    w.click("Full view");
+    w.click("Character: Copperling, Main#1234");
+    assert!(!w.sees("Stonecutter") && !w.sees("Lone Pine"));
+    w.press(Key::Escape);
+    w.click("Play");
+    assert_eq!(w.commands.try_recv(), Ok(start("a", "Copperling")));
+    w.tell([Event::Idle]);
+    // Every account can still be managed.
+    w.click("Accounts");
+    assert!(w.sees("Ironman#5678: Manage"));
+    w.press(Key::Escape);
+
+    open_settings(&mut w, "Characters");
+    w.click("Show Stonecutter");
+    w.press(Key::Escape);
+    w.click("Simple view");
+    let shown = ["Main#1234", "Stonecutter", "Copperling", "Old one#9012"];
+    assert_eq!(in_simple_view(&w), shown);
+
+    // Nothing of a removed account stays behind.
+    w.tell([Event::AccountsChanged(vec![accounts().remove(0)])]);
+    assert!(w.preferences().hidden_characters.is_empty());
+}
+
+#[test]
+fn a_chosen_character_that_is_hidden_comes_back_as_chosen() {
+    let mut w = Window::new().with_accounts();
+    w.click("Character: Stonecutter, Main#1234");
+    w.click("Lone Pine");
+    for field in [
+        "Character: Stonecutter, Main#1234",
+        "Character: Lone Pine, Ironman#5678",
+    ] {
+        open_settings(&mut w, "Characters");
+        w.click("Show Lone Pine");
+        w.press(Key::Escape);
+        assert!(w.sees(field), "{field}");
+    }
+}
+
+#[test]
+fn with_everything_hidden_the_way_back_is_clear() {
+    let mut all = accounts();
+    all.truncate(1);
+    let mut w = Window::new();
+    w.tell([Event::AccountsChanged(all), Event::Idle]);
+    open_settings(&mut w, "Characters");
+    w.click("Show Stonecutter");
+    w.click("Show Copperling");
+    w.press(Key::Escape);
+    w.click("Play");
+    assert!(w.commands.try_recv().is_err());
+    w.click("Character: All characters are hidden, Choose them in Settings");
+    w.click("Choose characters");
+    w.click("Show Copperling");
+    w.press(Key::Escape);
+    assert!(w.sees("Character: Copperling, Main#1234"));
+    open_settings(&mut w, "Characters");
+    w.click("Show Copperling");
+    w.press(Key::Escape);
+    w.click("Simple view");
+    assert!(w.sees("All characters are hidden"));
+    w.click("Choose characters");
+    assert!(w.sees("Show Copperling"));
+}
+
+#[test]
+fn accounts_are_moved_in_the_settings() {
+    let mut w = simple(FakeWeb::default());
+    // Nothing to move by accident in the views.
+    assert!(all_grips(&w).is_empty());
+    // Also while a game starts.
+    w.click("Play RuneLite as Stonecutter");
+    open_settings(&mut w, "Characters");
     let first = [
         "Move Main#1234, 1 of 3",
         "Move Ironman#5678, 2 of 3",
         "Move Old one#9012, 3 of 3",
     ];
     assert_eq!(grips(&w), first);
-    // Also while a game starts.
-    w.click("Play RuneLite as Stonecutter");
+    drag(&mut w, first[0], first[1], |w| w.press(Key::Escape));
+    assert!(w.preferences().account_order.is_empty());
+    if !w.sees(first[0]) {
+        open_settings(&mut w, "Characters");
+    }
     drag(&mut w, first[0], first[1], |_| {});
     let moved = [
         "Move Ironman#5678, 1 of 3",
@@ -678,50 +784,42 @@ fn accounts_can_be_dragged_in_both_views_and_stay_there() {
     // The worker's own order doesn't undo it.
     w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
     assert_eq!(grips(&w), moved);
-
-    // The menu in the full view has the same order, and stays open.
-    w.click("Full view");
-    w.click("Accounts");
-    assert_eq!(grips(&w), moved);
-    drag(&mut w, moved[2], moved[0], |_| {});
-    assert_eq!(
-        grips(&w),
-        [
-            "Move Old one#9012, 1 of 3",
-            "Move Ironman#5678, 2 of 3",
-            "Move Main#1234, 3 of 3"
-        ]
-    );
+    w.press(Key::Escape);
+    let shown = [
+        "Ironman#5678",
+        "Lone Pine",
+        "Main#1234",
+        "Stonecutter",
+        "Copperling",
+        "Old one#9012",
+    ];
+    assert_eq!(in_simple_view(&w), shown);
 
     // A removed account isn't remembered, and a single one has no grip.
     let only = vec![accounts().remove(1)];
     w.tell([Event::AccountsChanged(only)]);
     assert_eq!(w.preferences().account_order, ["b"]);
-    assert!(grips(&w).is_empty());
+    open_settings(&mut w, "Characters");
+    assert!(all_grips(&w).is_empty());
 }
 
 #[test]
-fn characters_can_be_dragged_in_both_views_and_stay_there() {
-    let mut w = simple(FakeWeb::default());
-    w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
+fn characters_are_moved_in_the_settings() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Characters");
     // An account with a single character has nothing to move.
     let first = ["Move Stonecutter, 1 of 2", "Move Copperling, 2 of 2"];
     assert_eq!(character_grips(&w), first);
-    drag(&mut w, first[0], first[1], |w| w.press(Key::Escape));
-    assert_eq!(character_grips(&w), first);
-    assert!(w.preferences().character_order.is_empty());
-
-    // Far past the last one it stays in its own account.
+    // Far past the last one it stays in its own account. A hidden one moves too.
+    w.click("Show Copperling");
     drag(&mut w, first[0], "Move Old one#9012, 3 of 3", |_| {});
     let moved = ["Move Copperling, 1 of 2", "Move Stonecutter, 2 of 2"];
     assert_eq!(character_grips(&w), moved);
     assert_eq!(grips(&w)[0], "Move Main#1234, 1 of 3");
     let order = |w: &Window| w.preferences().character_order;
     assert_eq!(order(&w)["a"], ["a-Copperling", "a-Stonecutter"]);
-    // No game started.
-    assert!(w.commands.try_recv().is_err());
 
-    // The worker's own order doesn't undo it, and a new one comes last.
+    // The worker's own order doesn't undo it, and a new one comes last, shown.
     let mut more = accounts();
     more[0].characters.insert(
         0,
@@ -737,13 +835,10 @@ fn characters_can_be_dragged_in_both_views_and_stay_there() {
         "Move Willow Bend, 3 of 3",
     ];
     assert_eq!(character_grips(&w), three);
-
-    // The menu in the full view has the same order, and stays open.
-    w.click("Full view");
+    w.press(Key::Escape);
     w.click("Character: Stonecutter, Main#1234");
-    assert_eq!(character_grips(&w), three);
-    drag(&mut w, three[2], three[0], |_| {});
-    assert_eq!(character_grips(&w)[0], "Move Willow Bend, 1 of 3");
+    assert!(w.sees("Willow Bend") && !w.sees("Copperling"));
+    assert!(all_grips(&w).is_empty());
 
     let mut fewer = accounts();
     fewer.remove(0);
@@ -755,15 +850,19 @@ fn characters_can_be_dragged_in_both_views_and_stay_there() {
 fn moving_does_not_change_who_plays() {
     // Nobody was chosen yet, so Play starts the first one.
     let mut w = Window::new().with_accounts();
-    w.click("Character: Stonecutter, Main#1234");
+    open_settings(&mut w, "Characters");
     w.click("Move Stonecutter, 1 of 2");
     w.press(Key::ArrowDown);
     assert_eq!(character_grips(&w)[1], "Move Stonecutter, 2 of 2");
-    w.press(Key::Escape);
-    w.click("Accounts");
     w.click("Move Main#1234, 1 of 3");
+    w.press(Key::ArrowUp);
+    assert_eq!(grips(&w)[0], "Move Main#1234, 1 of 3");
+    // Stays on the same account, so more presses move it further.
     w.press(Key::ArrowDown);
-    assert_eq!(grips(&w)[1], "Move Main#1234, 2 of 3");
+    w.press(Key::ArrowDown);
+    assert_eq!(grips(&w)[2], "Move Main#1234, 3 of 3");
+    w.press(Key::ArrowUp);
+    assert_eq!(w.preferences().account_order, ["b", "a", "c"]);
     w.press(Key::Escape);
     assert!(w.sees("Character: Stonecutter, Main#1234"));
     w.click("RuneScape");
@@ -772,25 +871,11 @@ fn moving_does_not_change_who_plays() {
 
 #[test]
 fn arrow_keys_walk_past_the_grips_and_move_nothing() {
-    for menu in ["Accounts", "Character: Stonecutter, Main#1234"] {
-        for key in [Key::ArrowDown, Key::ArrowUp] {
-            let mut w = Window::new().with_accounts();
-            w.click(menu);
-            let before = all_grips(&w);
-            assert!(!before.is_empty());
-            for _ in 0..8 {
-                w.press(key);
-                for grip in &before {
-                    assert!(!w.harness.get_by_label(grip).is_focused(), "{grip}");
-                }
-            }
-            assert_eq!(all_grips(&w), before);
-        }
-    }
-    let mut w = simple(FakeWeb::default());
-    w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Characters");
     let before = all_grips(&w);
-    for from in ["Accounts", "Settings", "Play RuneScape as Stonecutter"] {
+    assert_eq!(before.len(), 5);
+    for from in ["Show Stonecutter", "Show Lone Pine"] {
         w.harness.get_by_label(from).focus();
         w.harness.run_steps(2);
         for key in [Key::ArrowDown, Key::ArrowUp] {
@@ -800,16 +885,6 @@ fn arrow_keys_walk_past_the_grips_and_move_nothing() {
             }
         }
     }
-}
-
-#[test]
-fn the_grips_stay_clear_of_the_buttons() {
-    let mut w = simple(FakeWeb::default());
-    w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
-    let button = w.harness.get_by_label("Play RuneScape as Stonecutter");
-    let grip = w.harness.get_by_label("Move Stonecutter, 1 of 2");
-    assert!(button.rect().right() <= grip.rect().left());
-    assert!(grip.rect().width() >= 24.0);
 }
 
 #[test]
@@ -827,46 +902,6 @@ fn all_buttons_of_the_simple_view_end_at_the_same_line() {
         ]
         .map(|name| w.harness.get_by_label(name).rect().right());
         assert!(ends.iter().all(|end| *end == ends[0]), "{ends:?}");
-    }
-}
-
-#[test]
-fn escape_stops_moving_an_account() {
-    let mut w = simple(FakeWeb::default());
-    w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
-    drag(
-        &mut w,
-        "Move Main#1234, 1 of 3",
-        "Move Ironman#5678, 2 of 3",
-        |w| {
-            w.press(Key::Escape);
-        },
-    );
-    assert_eq!(grips(&w)[0], "Move Main#1234, 1 of 3");
-    assert!(w.preferences().account_order.is_empty());
-}
-
-#[test]
-fn accounts_move_with_the_keyboard() {
-    for in_menu in [false, true] {
-        let mut w = if in_menu {
-            Window::new()
-        } else {
-            simple(FakeWeb::default())
-        };
-        w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
-        if in_menu {
-            w.click("Accounts");
-        }
-        w.click("Move Main#1234, 1 of 3");
-        w.press(Key::ArrowUp);
-        assert_eq!(grips(&w)[0], "Move Main#1234, 1 of 3");
-        // Stays on the same account, so more presses move it further.
-        w.press(Key::ArrowDown);
-        w.press(Key::ArrowDown);
-        assert_eq!(grips(&w)[2], "Move Main#1234, 3 of 3");
-        w.press(Key::ArrowUp);
-        assert_eq!(w.preferences().account_order, ["b", "a", "c"]);
     }
 }
 
@@ -1277,6 +1312,7 @@ fn nothing_in_the_settings_is_cut_off() {
         let before = cut_off(&w);
         for page in [
             "General",
+            "Characters",
             "Simple view",
             "Startup and closing",
             "Background",
@@ -1291,36 +1327,6 @@ fn nothing_in_the_settings_is_cut_off() {
             assert!(cut.is_empty(), "{page}: {cut:?}");
             w.press(Key::Escape);
         }
-    }
-}
-
-#[test]
-fn the_dots_can_be_hidden_and_the_order_stays() {
-    let web = FakeWeb::default();
-    let prefs = Preferences {
-        account_order: vec!["a".into(), "c".into(), "b".into()],
-        ..Default::default()
-    };
-    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs).with_accounts();
-    let menus = ["Accounts", "Character: Stonecutter, Main#1234"];
-    let check = |w: &mut Window, shown: bool| {
-        for menu in menus {
-            w.click(menu);
-            assert_eq!(!all_grips(w).is_empty(), shown, "{menu}");
-            w.press(Key::Escape);
-        }
-        w.click("Simple view");
-        assert_eq!(!all_grips(w).is_empty(), shown);
-        w.click("Full view");
-    };
-    check(&mut w, true);
-    for shown in [false, true] {
-        open_settings(&mut w, "General");
-        w.click("Show the dots for changing the order of accounts and characters");
-        w.press(Key::Escape);
-        assert_eq!(w.preferences().show_dots, shown);
-        check(&mut w, shown);
-        assert_eq!(w.preferences().account_order, ["a", "c", "b"]);
     }
 }
 
@@ -2249,17 +2255,22 @@ fn pictures_of_moving_characters() {
     let mut w = Window::with(FakeWeb::default(), ExampleWeb, SIZE);
     w.tell([Event::AccountsChanged(all), Event::Idle]);
     w.settle();
-    w.click("Character: Stonecutter, Main#1234");
+    open_settings(&mut w, "Characters");
+    w.click("Show Copperling");
     w.settle();
-    shoot(&mut w, "menu");
-    drag(&mut w, last, first, |w| shoot(w, "menu-dragging"));
+    shoot(&mut w, "characters");
+    drag(&mut w, last, first, |w| shoot(w, "characters-dragging"));
+    let (first, second) = ("Move Main#1234, 1 of 3", "Move Ironman#5678, 2 of 3");
+    drag(&mut w, first, second, |w| shoot(w, "accounts-dragging"));
     w.press(Key::Escape);
     w.click("Simple view");
     w.harness.set_size(SIMPLE_SIZE);
     w.settle();
     shoot(&mut w, "simple");
-    let (first, last) = ("Move Willow Bend, 1 of 3", "Move Copperling, 3 of 3");
-    drag(&mut w, last, first, |w| shoot(w, "simple-dragging"));
+    w.harness.set_size(vec2(720.0, 560.0));
+    open_settings(&mut w, "Characters");
+    w.settle();
+    shoot(&mut w, "characters-small");
 }
 
 /// Makes the pictures in README.md. Nothing in them was made by Jagex.
@@ -2405,17 +2416,6 @@ fn pictures_of_every_state() {
     }
     w.press(Key::Escape);
     w.harness.state_mut().prefs.old_school_client = Client::RuneLite;
-    let grip = w
-        .harness
-        .get_by_label("Move Main#1234, 1 of 3")
-        .rect()
-        .center();
-    w.harness.drag_at(grip);
-    w.harness.run_steps(2);
-    w.harness.hover_at(grip + vec2(0.0, 240.0));
-    shoot(&mut w, "simple-moving");
-    w.harness.drop_at(grip);
-    w.harness.run_steps(4);
     w.click("Play RuneLite as Stonecutter");
     w.click("Play RuneLite as Lone Pine");
     w.tell([Event::Progress(0.62)]);

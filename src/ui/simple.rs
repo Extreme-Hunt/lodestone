@@ -7,9 +7,9 @@ use eframe::egui::{
     WidgetInfo, vec2,
 };
 
-use super::app::{LodestoneApp, Start, StartState, Task};
-use super::order::Order;
-use super::play_panel::show_name;
+use super::app::{Dialog, LodestoneApp, Start, StartState, Task};
+use super::play_panel::{ALL_HIDDEN, show_name};
+use super::settings::Page;
 use super::{theme, widgets};
 use crate::clients::Client;
 use crate::controller::Command;
@@ -28,9 +28,6 @@ const BEFORE_BUTTONS: f32 = 12.0;
 /// With this much, "RuneScape running" fits below a name.
 const SMALLEST_NAME: f32 = 124.0;
 const NAME_SIZE: f32 = 18.0;
-const GRIP: f32 = 44.0;
-/// What the buttons leave free for the dots.
-const DOTS: f32 = 22.0;
 
 impl LodestoneApp {
     pub(super) fn simple_view(&mut self, ui: &mut Ui) {
@@ -58,12 +55,12 @@ impl LodestoneApp {
                     if self.accounts.is_empty() {
                         self.no_accounts(ui);
                     }
-                    let mut order = Order::new("simple view");
-                    for account in self.accounts.clone() {
-                        let rect = plate(ui, |ui| self.account_rows(ui, &account, &order));
-                        order.add(&account.sub, rect);
+                    if self.is_all_hidden() {
+                        self.all_hidden(ui);
                     }
-                    self.finish_order(ui, &order);
+                    for account in self.shown_accounts() {
+                        plate(ui, |ui| self.account_rows(ui, &account));
+                    }
                     if self.prefs.show_dragonwilds {
                         plate(ui, |ui| self.dragonwilds_row(ui));
                     }
@@ -84,13 +81,23 @@ impl LodestoneApp {
         });
     }
 
-    fn account_rows(&mut self, ui: &mut Ui, account: &AccountEntry, order: &Order) {
-        let line = heading(ui, &account.nickname);
-        self.grip(ui, order, grip(line), account);
+    fn all_hidden(&mut self, ui: &mut Ui) {
+        plate(ui, |ui| {
+            row(ui, ALL_HIDDEN, None, |ui| {
+                let text = "Choose characters";
+                let choose = widgets::button(ui, text, text);
+                if choose.clicked() {
+                    self.open_dialog(Dialog::Settings(Page::Characters), &choose, choose.id);
+                }
+            });
+        });
+    }
+
+    fn account_rows(&mut self, ui: &mut Ui, account: &AccountEntry) {
+        heading(ui, &account.nickname);
         if account.needs_sign_in {
             let name = format!("Sign in to {} again", account.nickname);
             row(ui, "Sign-in needed", None, |ui| {
-                self.room_for_dots(ui);
                 ui.add_enabled_ui(self.can_act(), |ui| {
                     if widgets::button(ui, "Sign in again", &name).clicked() {
                         let sub = account.sub.clone();
@@ -104,8 +111,7 @@ impl LodestoneApp {
             row(ui, "No characters yet", None, |_| {});
         }
         let button = self.button_size(ui);
-        let mut characters = Order::new(("simple view", &account.sub));
-        for (at, character) in account.characters.iter().enumerate() {
+        for character in &account.characters {
             let name = character.name();
             // The last started one when a client runs twice.
             let running: Vec<_> = Client::ALL
@@ -120,9 +126,8 @@ impl LodestoneApp {
                 .collect();
             let names: Vec<_> = running.iter().map(|(client, _)| *client).collect();
             let detail = (!names.is_empty()).then(|| format!("{} running", names.join(", ")));
-            let (line, below) = row_with_detail(ui, name, detail.as_deref(), |ui| {
+            let below = row_with_detail(ui, name, detail.as_deref(), |ui| {
                 // From the right.
-                self.room_for_dots(ui);
                 for client in self.prefs.simple_clients().into_iter().rev() {
                     let start = Start {
                         client,
@@ -141,36 +146,20 @@ impl LodestoneApp {
                     self.show_game(client, &front);
                 }
             }
-            // Its frame stays clear of the name.
-            characters.add(&character.account_id, line.expand2(vec2(8.0, 0.0)));
-            if self.characters_move(account) {
-                // Clear of the button next to it.
-                let dots = grip(line).shrink2(vec2(GRIP / 2.0 - 14.0, 0.0));
-                self.character_grip(ui, &characters, dots, account, at);
-            }
         }
-        self.finish_characters(ui, &characters, &account.sub);
     }
 
     /// The buttons of all characters are as wide, and make room for the longest
     /// name.
     fn button_size(&self, ui: &Ui) -> Vec2 {
-        let characters = self.accounts.iter().flat_map(|a| &a.characters);
+        let accounts = self.shown_accounts();
+        let characters = accounts.iter().flat_map(|a| &a.characters);
         let names = characters.map(|c| name_width(ui, c.name()));
         let name = names.fold(SMALLEST_NAME, f32::max);
-        let dots = self.accounts.iter().any(|a| self.characters_move(a));
-        let dots = if dots { DOTS + GAP } else { 0.0 };
         let count = self.prefs.simple_clients().len().max(1) as f32;
-        let gaps = GAP * (count - 1.0) + BEFORE_BUTTONS + dots;
+        let gaps = GAP * (count - 1.0) + BEFORE_BUTTONS;
         let width = (ui.available_width() - name - gaps) / count;
         vec2(width.floor().clamp(SMALLEST_BUTTON, BUTTON.x), BUTTON.y)
-    }
-
-    /// All buttons end at the same line, also where there is nothing to move.
-    fn room_for_dots(&self, ui: &mut Ui) {
-        if self.accounts.iter().any(|a| self.characters_move(a)) {
-            ui.add_space(DOTS);
-        }
     }
 
     fn start_button(&mut self, ui: &mut Ui, start: Start, size: Vec2, character: &str) {
@@ -214,7 +203,6 @@ impl LodestoneApp {
 
     fn dragonwilds_row(&mut self, ui: &mut Ui) {
         row(ui, Game::Dragonwilds.name(), None, |ui| {
-            self.room_for_dots(ui);
             let name = "Play Dragonwilds on Steam";
             if widgets::quiet_button(ui, "Play on Steam", name).clicked() {
                 self.open_dragonwilds(ui.ctx());
@@ -223,27 +211,18 @@ impl LodestoneApp {
     }
 }
 
-fn plate(ui: &mut Ui, content: impl FnOnce(&mut Ui)) -> Rect {
+fn plate(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     let inside = Margin::symmetric(16, 6);
-    let shown = widgets::plate().inner_margin(inside).show(ui, content);
+    widgets::plate().inner_margin(inside).show(ui, content);
     ui.add_space(14.0);
-    shown.response.rect
 }
 
-fn heading(ui: &mut Ui, name: &str) -> Rect {
+fn heading(ui: &mut Ui, name: &str) {
     let size = vec2(ui.available_width(), widgets::ROW);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, name));
     let font = theme::semibold(16.0);
-    let text = rect.with_max_x(rect.right() - GRIP);
-    widgets::line_in(ui, text, Align::Min, name, font, theme::GOLD);
-    rect
-}
-
-/// The place of the grip in a line: into the edge of the plate.
-fn grip(line: Rect) -> Rect {
-    line.with_min_x(line.right() - GRIP)
-        .translate(vec2(16.0, 0.0))
+    widgets::line_in(ui, rect, Align::Min, name, font, theme::GOLD);
 }
 
 fn name_width(ui: &Ui, name: &str) -> f32 {
@@ -255,17 +234,17 @@ fn name_width(ui: &Ui, name: &str) -> f32 {
 
 /// A name, something small below it, and buttons on the right. The name gets
 /// the space that the buttons leave.
-fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut Ui)) -> Rect {
-    row_with_detail(ui, name, detail, buttons).0
+fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut Ui)) {
+    row_with_detail(ui, name, detail, buttons);
 }
 
-/// Also returns where the small text is.
+/// Returns where the small text is.
 fn row_with_detail(
     ui: &mut Ui,
     name: &str,
     detail: Option<&str>,
     buttons: impl FnOnce(&mut Ui),
-) -> (Rect, Rect) {
+) -> Rect {
     let size = vec2(ui.available_width(), ROW);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     if ui.min_rect().height() > ROW {
@@ -289,7 +268,7 @@ fn row_with_detail(
     let font = theme::regular((NAME_SIZE * fits).floor());
     let Some(detail) = detail else {
         widgets::line_in(ui, text, Align::Min, name, font, theme::TEXT);
-        return (rect, text);
+        return text;
     };
     let (above, below) = text
         .shrink2(vec2(0.0, 6.0))
@@ -297,7 +276,7 @@ fn row_with_detail(
     widgets::line_in(ui, above, Align::Min, name, font, theme::TEXT);
     let small = theme::regular(14.0);
     widgets::line_in(ui, below, Align::Min, detail, small, theme::WEAK_TEXT);
-    (rect, below)
+    below
 }
 
 /// Makes the name of a client at the left of `place` clickable. Returns how

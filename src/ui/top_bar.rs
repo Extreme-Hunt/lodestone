@@ -11,7 +11,6 @@ use eframe::egui::{
 };
 
 use super::app::{Dialog, LodestoneApp, Task};
-use super::order::Order;
 use super::{settings, theme, widgets};
 use crate::controller::Command;
 use crate::feeds::Game;
@@ -149,7 +148,7 @@ impl LodestoneApp {
         widgets::focus_ring(ui, &button);
 
         widgets::opens_menu(&button);
-        // The rows close it themselves; letting go of a grip doesn't.
+        // The rows close it themselves.
         let menu = Popup::menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
         menu.width(320.0).show(|ui| {
             ui.set_width(320.0);
@@ -157,27 +156,13 @@ impl LodestoneApp {
             egui::ScrollArea::vertical()
                 .max_height(room)
                 .show(ui, |ui| {
-                    let mut order = Order::new("menu");
-                    let grips = self.accounts_move();
                     for account in self.accounts.clone() {
                         let right = if account.needs_sign_in {
                             ("Sign-in needed", theme::WARN)
                         } else {
                             ("Manage", theme::WEAK_TEXT)
                         };
-                        let (rect, _) = ui.allocate_exact_size(
-                            vec2(ui.available_width(), widgets::ROW),
-                            egui::Sense::hover(),
-                        );
-                        order.add(&account.sub, rect);
-                        let split = rect.right() - if grips { 44.0 } else { 0.0 };
-                        let (left, grip) = rect.split_left_right_at_x(split);
-                        let left = egui::UiBuilder::new().max_rect(left);
-                        let row = ui
-                            .scope_builder(left, |ui| {
-                                widgets::menu_row(ui, &account.nickname, Some(right))
-                            })
-                            .inner;
+                        let row = widgets::menu_row(ui, &account.nickname, Some(right));
                         widgets::role(&row, Role::MenuItem);
                         let row = row.accessible_name(format!("{}: {}", account.nickname, right.0));
                         if row.clicked() {
@@ -187,9 +172,7 @@ impl LodestoneApp {
                             };
                             self.open_dialog(dialog, &row, button.id);
                         }
-                        self.grip(ui, &order, grip, &account);
                     }
-                    self.finish_order(ui, &order);
                     if !self.accounts.is_empty() {
                         ui.separator();
                     }

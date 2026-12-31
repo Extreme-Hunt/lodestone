@@ -27,6 +27,7 @@ const CHECK_SECONDS: f64 = 1.0;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Page {
     General,
+    Characters,
     SimpleView,
     StartAndClose,
     Background,
@@ -36,8 +37,9 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, &str); 8] = [
+const PAGES: [(Page, &str); 9] = [
     (Page::General, "General"),
+    (Page::Characters, "Characters"),
     (Page::SimpleView, "Simple view"),
     (Page::StartAndClose, "Startup and closing"),
     (Page::Background, "Background"),
@@ -50,6 +52,8 @@ const PAGES: [(Page, &str); 8] = [
 const GOLD_LINE: Color32 = theme::hex(0xF0CF82);
 const HEADER: f32 = 60.0;
 const SECTIONS: f32 = 200.0;
+/// For the dots.
+const GRIP: f32 = 44.0;
 
 /// A window in the middle with a title and a way out. Returns whether to
 /// close it.
@@ -155,8 +159,10 @@ impl LodestoneApp {
             ui.scope_builder(UiBuilder::new().id_salt("sections").max_rect(left), |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(12.0);
+                // All of them fit in the smallest window too.
+                let height = (ui.available_height() / PAGES.len() as f32).min(44.0);
                 for (this, name) in PAGES {
-                    if section(ui, name, this == page) {
+                    if section(ui, name, height, this == page) {
                         page = this;
                     }
                 }
@@ -166,6 +172,7 @@ impl LodestoneApp {
                 ui.add_space(8.0);
                 match page {
                     Page::General => self.general(ui),
+                    Page::Characters => self.characters(ui),
                     Page::SimpleView => self.simple_view_page(ui),
                     Page::StartAndClose => self.start_and_close(ui),
                     Page::Background => self.backgrounds(ui),
@@ -235,8 +242,67 @@ impl LodestoneApp {
         }
     }
 
+    /// Which ones the views show, and in which order.
+    fn characters(&mut self, ui: &mut Ui) {
+        let small = |text: &str| RichText::new(text).size(14.0).color(theme::WEAK_TEXT);
+        if self.accounts.is_empty() {
+            ui.label("Your characters appear here when you have signed in.");
+            return;
+        }
+        ui.label(small(
+            "Untick the characters you don’t want to see. Drag accounts and characters by their dots into the order you want.",
+        ));
+        let mut accounts = Order::new("accounts");
+        for account in self.accounts.clone() {
+            ui.add_space(10.0);
+            let shown = ui.scope(|ui| {
+                let line = account_heading(ui, &account.nickname);
+                let mut characters = Order::new(("characters", &account.sub));
+                if account.characters.is_empty() {
+                    ui.label(small("No characters yet"));
+                }
+                for at in 0..account.characters.len() {
+                    self.character_line(ui, &account, at, &mut characters);
+                }
+                self.finish_characters(ui, &characters, &account.sub);
+                line
+            });
+            accounts.add(&account.sub, shown.response.rect);
+            let line = shown.inner;
+            let grip = line.with_min_x(line.right() - GRIP);
+            self.grip(ui, &accounts, grip, &account);
+        }
+        self.finish_order(ui, &accounts);
+    }
+
+    fn character_line(
+        &mut self,
+        ui: &mut Ui,
+        account: &crate::settings::AccountEntry,
+        at: usize,
+        order: &mut Order,
+    ) {
+        let character = &account.characters[at];
+        let (sub, id) = (&account.sub, &character.account_id);
+        let is_shown = !self.prefs.is_hidden(sub, id);
+        let row = ui.scope(|ui| {
+            ui.set_max_width(ui.available_width() - GRIP);
+            widgets::checkbox(ui, is_shown, character.name())
+        });
+        let line = row.inner.rect;
+        let line = line.with_max_x(line.right() + GRIP);
+        let show = format!("Show {}", character.name());
+        let info = || WidgetInfo::selected(Role::CheckBox, true, is_shown, &show);
+        row.inner.widget_info(info);
+        if row.inner.clicked() {
+            self.prefs.toggle_character(sub, id);
+            self.save_preferences();
+        }
+        order.add(id, line);
+        self.character_grip(ui, order, line.with_min_x(line.right() - GRIP), account, at);
+    }
+
     fn simple_view_page(&mut self, ui: &mut Ui) {
-        const GRIP: f32 = 44.0;
         let before = self.prefs.clone();
         let small = |text: &str| RichText::new(text).size(14.0).color(theme::WEAK_TEXT);
         ui.label("Buttons for every character");
@@ -304,10 +370,6 @@ impl LodestoneApp {
             self.prefs.check_for_updates ^= true;
             // Whoever switches it on wants to see it.
             self.prefs.closed_update = None;
-        }
-        let dots = "Show the dots for changing the order of accounts and characters";
-        if widgets::checkbox(ui, before.show_dots, dots).clicked() {
-            self.prefs.show_dots ^= true;
         }
         ui.add_space(8.0);
         let detail = "Scroll the news to see them all";
@@ -772,8 +834,8 @@ fn advanced(ui: &mut Ui) {
     ui.add_space(8.0);
 }
 
-fn section(ui: &mut Ui, name: &str, is_open: bool) -> bool {
-    let (rect, response) = ui.allocate_exact_size(vec2(SECTIONS - 1.0, 44.0), Sense::click());
+fn section(ui: &mut Ui, name: &str, height: f32, is_open: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(SECTIONS - 1.0, height), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     widgets::chosen(&response, Role::Tab, is_open);
     if is_open {
@@ -794,6 +856,19 @@ fn section(ui: &mut Ui, name: &str, is_open: bool) -> bool {
             .rect_stroke(ring, 3.0, stroke, StrokeKind::Middle);
     }
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// The name of an account above its characters. Returns its line.
+fn account_heading(ui: &mut Ui, name: &str) -> Rect {
+    let size = vec2(ui.available_width(), 40.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, name));
+    let stroke = Stroke::new(1.0, theme::HAIRLINE);
+    ui.painter().hline(rect.x_range(), rect.bottom(), stroke);
+    let text = rect.with_max_x(rect.right() - GRIP);
+    let font = theme::semibold(16.0);
+    widgets::line_in(ui, text, Align::Min, name, font, theme::GOLD);
+    rect
 }
 
 /// How a character looks in the simple view with these buttons.

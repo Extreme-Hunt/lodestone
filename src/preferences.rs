@@ -68,8 +68,8 @@ pub struct Preferences {
     pub account_order: Vec<String>,
     /// The characters of an account from top to bottom, once the user has moved one.
     pub character_order: BTreeMap<String, Vec<String>>,
-    /// For moving accounts and characters. Without them the order stays.
-    pub show_dots: bool,
+    /// Per account, the characters that are only in the settings.
+    pub hidden_characters: BTreeMap<String, BTreeSet<String>>,
     /// Only a list of characters with buttons.
     pub simple_view: bool,
     pub minimise_on_launch: bool,
@@ -109,7 +109,7 @@ impl Default for Preferences {
             chosen: BTreeMap::new(),
             account_order: vec![],
             character_order: BTreeMap::new(),
-            show_dots: true,
+            hidden_characters: BTreeMap::new(),
             simple_view: false,
             minimise_on_launch: false,
             close_to_tray: false,
@@ -141,6 +141,21 @@ impl Preferences {
                 if fits { chosen } else { Client::RuneLite }
             }
             _ => Client::RuneScape,
+        }
+    }
+
+    pub fn is_hidden(&self, sub: &str, character_id: &str) -> bool {
+        let hidden = self.hidden_characters.get(sub);
+        hidden.is_some_and(|hidden| hidden.contains(character_id))
+    }
+
+    pub fn toggle_character(&mut self, sub: &str, character_id: &str) {
+        let hidden = self.hidden_characters.entry(sub.into()).or_default();
+        if !hidden.remove(character_id) {
+            hidden.insert(character_id.into());
+        }
+        if hidden.is_empty() {
+            self.hidden_characters.remove(sub);
         }
     }
 
@@ -337,6 +352,7 @@ mod tests {
             close_to_tray: true,
             runelite_jar: Some("/a/b.jar".into()),
             old_school_client: Client::Hdos,
+            hidden_characters: [("u1".into(), ["2".into()].into())].into(),
             launch_commands: Client::ALL.map(|c| (c, "run %command%".into())).into(),
             account_order: vec!["u2".into(), "u1".into()],
             ..Default::default()

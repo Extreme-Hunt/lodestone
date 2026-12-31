@@ -1,6 +1,5 @@
 //! Moving accounts up and down, and characters within their account: a grip to
-//! drag, or to move with the up and down keys. The full and the simple view both
-//! have it.
+//! drag, or to move with the up and down keys. The settings have them.
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::StrokeKind;
@@ -158,23 +157,13 @@ fn move_to<T>(all: &mut Vec<T>, is_it: impl Fn(&T) -> bool, to: usize) -> bool {
 }
 
 impl LodestoneApp {
-    /// Whether the accounts have a grip.
-    pub(super) fn accounts_move(&self) -> bool {
-        self.prefs.show_dots && self.accounts.len() > 1
-    }
-
-    /// Whether the characters of this account have a grip.
-    pub(super) fn characters_move(&self, account: &AccountEntry) -> bool {
-        self.prefs.show_dots && !account.needs_sign_in && account.characters.len() > 1
-    }
-
     /// The grip of one account.
     pub(super) fn grip(&mut self, ui: &mut Ui, order: &Order, rect: Rect, account: &AccountEntry) {
         let Some(at) = self.accounts.iter().position(|a| a.sub == account.sub) else {
             return;
         };
         let count = self.accounts.len();
-        if !self.accounts_move() {
+        if count < 2 {
             return;
         }
         let this = (account.sub.as_str(), account.nickname.as_str());
@@ -202,6 +191,9 @@ impl LodestoneApp {
         let character = &account.characters[at];
         let this = (character.account_id.as_str(), character.name());
         let count = account.characters.len();
+        if count < 2 {
+            return;
+        }
         if let Some(to) = order.grip(ui, rect, this, (at, count)) {
             self.move_character(&account.sub, &character.account_id, to);
         }

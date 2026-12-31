@@ -108,10 +108,9 @@ away: it starts after the one before it.
 
 <img src="docs/simple-view.png" width="480" alt="The simple view: three accounts, each character with a button for RuneLite and one for RuneScape">
 
-To change the order of your accounts, drag them by their dots, in the **Accounts** menu or in the simple view. You can
-hide the dots in Settings; the order stays.
-Characters move the same way within their account, in the character menu or in the simple view.
-The up and down keys work too, after a click on the dots.
+In **Settings**, under **Characters**, you choose which characters you see: untick the ones you don't play. They stay on
+your Jagex account, and you can show them again at any time. There you also drag your accounts and characters by their
+dots into the order you want. The up and down keys work too, after a click on the dots.
 
 In **Settings**, **Simple view**, you choose which buttons it has and in which order, for example only RuneScape, or
 RuneLite next to the official Old School client.

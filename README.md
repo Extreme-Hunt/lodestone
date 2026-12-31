@@ -181,14 +181,14 @@ Every file is checked again before each launch. RuneLite is updated at most once
 a day, Jagex's own clients at every launch. A RuneLite you installed yourself is
 left alone, but its settings in your home folder are shared with your accounts.
 
-On a Mac, RuneLite, the official Old School client and the Java of HDOS run from a copy for each character, in `characters` in
+On a Mac, RuneLite, HDOS and the official Old School client run from a copy for each character, in `characters` in
 Lodestone's settings folder. The Dock shows one icon for all windows of the same app, and this way each game keeps its
 own. The copies share their space on the disk with the original, and go away with the character.
 
 **HDOS** is made by others and is closed source. Lodestone downloads its launcher (`cdn.hdos.dev`, under 1 MB) and only
 starts it when it is exactly the one that Lodestone knows. That launcher downloads the game itself, about 420 MB, which
 Lodestone doesn't check. HDOS runs with a Java 17 (Adoptium), the same one as RuneLite on Windows and Linux, and about
-43 MB on a Mac. Lodestone doesn't put your login on HDOS's command line, where other programs could read it.
+43 MB on a Mac, where Lodestone makes an app around it, with the icon that HDOS downloaded. Lodestone doesn't put your login on HDOS's command line, where other programs could read it.
 
 RuneScape's launcher downloads the game itself, about 35 MB, and does so for each character. The data of the game,
 several GB, stays in `Jagex` in your home folder, for all characters. You can close Lodestone while you play. But

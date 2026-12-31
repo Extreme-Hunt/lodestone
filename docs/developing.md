@@ -102,6 +102,7 @@ default toolchain. GitHub runs the checks for every change (`.github/workflows/c
 | Jagex endpoints and client ids | `src/auth/consts.rs` |
 | RuneLite and Java downloads (Windows, Linux; Java also for HDOS on macOS) | `src/clients/runelite/` |
 | HDOS: its launcher and checksum, and how it gets the login | `src/clients/hdos.rs` |
+| The app around HDOS (macOS) | `src/platform/macos/hdos_app.rs` |
 | RuneLite for macOS: getting it, and the copies per character | `src/platform/macos/runelite.rs`, `copies.rs`, `disk.rs` |
 | Running RS3 from an app per character (macOS) | `src/platform/macos/rs3_game.rs` |
 | Download of Jagex's own clients: RS3 and Old School (Windows, macOS) | `src/clients/rs3/` |

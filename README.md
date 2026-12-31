@@ -93,7 +93,7 @@ needs the ALSA library (`libasound2` or `alsa-lib`).
 3. Go to System Settings, Privacy & Security, scroll down and press "Open Anyway". This is needed again when you
    install an update yourself, not when Lodestone does it.
 
-After an update, macOS also asks once per account whether Lodestone may use its saved login: choose "Always Allow".
+After an update, macOS also asks for your password, once, before Lodestone may use its saved logins: choose "Always Allow".
 Jagex only makes the official Old School client for Intel Macs. On Apple Silicon it needs Rosetta: `softwareupdate --install-rosetta` in Terminal.
 
 To build it yourself instead, see [Developing Lodestone](docs/developing.md#building).

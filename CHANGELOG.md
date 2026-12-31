@@ -17,6 +17,7 @@ text of its release.
 - **Hide the dots:** once your accounts and characters are in the right order, you can hide the dots for moving them, in Settings under **General**. Your order stays.
 - **Your own simple view:** Settings has a page for it. Choose which buttons your characters get (RuneLite, the Old School official client, RuneScape) and drag them into the order you want. You can also leave out Dragonwilds, and choose which games show their maintenance notices there.
 - **Simple view:** the names of your characters are no longer cut off when you show many buttons.
+- **One password after an update (Mac):** macOS asks for your password when a new Lodestone wants to use your saved logins. That is now one question, and no longer one for each account. After this update it still asks for each account one last time.
 - **Settings:** in a narrow window, long texts are no longer cut off.
 
 ## 0.5.0

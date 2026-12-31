@@ -27,3 +27,5 @@
    - [x] Hide the dots for moving; the order stays
    - [x] A settings page for the simple view: which buttons in which order, Dragonwilds, and whose maintenance notices
    - [x] No cut-off text in the settings
+5. **One saved login for all accounts (macOS)**
+   - [x] Built, and tried with two accounts and a new build

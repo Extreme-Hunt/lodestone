@@ -64,7 +64,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 |---|-------|----------|----------|
 | S1 | `packaging/macos/create-signing-identity.sh`, then `security find-identity -v -p codesigning \| grep "Lodestone Local Signing"` | one line; running the script again exits 0 with no duplicate | |
 | S2 | `packaging/macos/bundle.sh --install` (a "codesign wants to sign using key" prompt appears: click Allow, not Always Allow), then `codesign -dv ~/Applications/Lodestone.app 2>&1 \| grep 'Authority=Lodestone Local Signing'` | one matching line; a second `bundle.sh` asks for the key again (proves no always-allow ACL on the key) | |
-| S3 | Keychain-prompt acceptance: open the app, add an account, quit. Change a UI string, rebuild with `--install` (the signing-key prompt is expected: click Allow, not Always Allow), relaunch | no keychain prompt when the app runs after the rebuild; the account is still listed | |
+| S3 | Keychain: with two or more accounts, rebuild with `--install` and start a game for each account; choose Always Allow | macOS asks once for access to the saved logins, not for each account, and not again until the next build | |
 
 ## macOS: checklist
 
@@ -85,7 +85,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | 9 | RuneLite JVM guard | launch is refused if an unknown JVM arg is added to the RuneLite config; without `-XX:+DisableAttachMechanism` in it (a RuneLite that was never started) it launches; the message names the offending argument | |
 | 10 | RuneLite update adding a JVM option | launch is blocked until the allow-list is updated. To spot it: the refusal message names the new option; compare against `vmarg_allowed` in `src/clients/runelite/options.rs` and add it only after reading what it does | |
 | 11 | RS3: two different characters at once | both run. If it fails, record the symptom; fallback is a per-account `HOME` (new task) | |
-| 12 | Remove an account | keychain item gone: `security find-generic-password -s local.lodestone.account -a <sub>` reports not found | |
+| 12 | Remove an account, and later the last one | the other accounts still start a game; after the last one `security find-generic-password -s local.lodestone.account` reports not found | |
+| 12a | Update from 0.5.0 with two accounts and start a game for each | macOS asks for each account once more; then Keychain Access has one item of Lodestone, "all-accounts" | |
 | 13 | Renewal: after a session expires (or revoke it on another device), launch | renewal happens. Record whether the refresh-token path works or falls back to "Sign-in needed" | |
 | 14 | Search `log.txt` in the settings folder, the games' logs and the terminal output of the whole run for any session or token value | none present | |
 | 15 | Tampered copies: with every game closed, append one byte to a `RuneLite.jar` inside `~/Library/Application Support/Lodestone/characters/<id>/RuneLite.app` and launch that character. Then add `"-javaagent:/tmp/x.jar"` to `vmArgs` in its `Contents/Resources/config.json` and launch again | the first time the copy is made again and starts; the second time it is refused with a message that names the option, and the file stays as it is. Delete the copy afterwards | |

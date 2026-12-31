@@ -14,9 +14,32 @@ pub fn games_home() -> PathBuf {
     super::data_dir().with_file_name("home")
 }
 
-/// Where RuneScape unpacks itself. The sandbox has a `/tmp` of its own, which
-/// goes away with the last program in it. In a folder that stays, a Lodestone
-/// that is opened later can't see that a game still uses it.
+/// Where RuneScape unpacks itself. All sandboxes of Lodestone share one `/tmp`,
+/// but none sees the programs of another. So each has a folder of its own there:
+/// a Lodestone that is opened later must not clear away a game that still runs.
 pub fn unpack_in() -> PathBuf {
-    std::env::temp_dir()
+    let info = std::fs::read_to_string("/.flatpak-info").unwrap_or_default();
+    let sandbox = instance(&info).unwrap_or("0");
+    std::env::temp_dir().join(format!("lodestone-{sandbox}"))
+}
+
+/// The number of this sandbox.
+fn instance(info: &str) -> Option<&str> {
+    let mut lines = info.lines();
+    let id = lines.find_map(|line| line.strip_prefix("instance-id="))?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_number_of_the_sandbox_is_read() {
+        let info = "[Application]\nname=x\n\n[Instance]\ninstance-id=1234\ninstance-path=/a\n";
+        assert_eq!(instance(info), Some("1234"));
+        for wrong in ["", "instance-id=", "instance-id=../x"] {
+            assert_eq!(instance(wrong), None);
+        }
+    }
 }

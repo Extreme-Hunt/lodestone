@@ -36,7 +36,7 @@
    - [x] Round 3: three reviewers, nothing critical, 1 important and 7 smaller points, all fixed
    - [x] Round 4: two reviewers, nothing critical or important, 2 small points about password stores on Linux, both fixed
    - [x] Round 5, after the themes: three reviewers, nothing critical or important, 13 small points, all fixed
-   - Known and left: in a Flatpak, which isn't there yet, switching "start by itself" can hold the window for 3 seconds
+   - Known and left: in a Flatpak, switching "start by itself" can hold the window for 3 seconds
 8. **Two themes**: [design](plans/2026-12-31-2-two-themes-design.md)
    - [x] Design approved from pictures
    - [x] Backgrounds: plain by default
@@ -45,3 +45,8 @@
    - [x] Pictures checked in both themes and in the smallest window
    - [x] Review: one reviewer, 1 important and 4 small points, all fixed
    - [x] Tried on a Mac. Not on Windows and Linux yet (smoke test P47 to P49)
+9. **A Flatpak with every release**: [design](plans/2026-12-31-3-flatpak-design.md)
+   - [x] Recipe, build and test
+   - [ ] Review
+   - [ ] Tried by hand on Linux, with real accounts (smoke test P50 to P55)
+   - Later, if wanted: Flathub, which needs an account there, builds from source, and then updates Lodestone too

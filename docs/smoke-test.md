@@ -60,6 +60,12 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P47 | Settings, General: choose Old School and back, then restart Lodestone | the whole window changes at once, nothing moves or is cut off, and the choice stays; the letters are sharp | | |
 | P48 | Update from 0.5.0 without ever having chosen a background, and once with Teal ruin chosen | the first shows the plain background, the second keeps Teal ruin | | |
 | P49 | Settings, Background: choose your own picture, then Plain | the picture goes at once and stays away after a restart | | |
+| P50 | Flatpak: install it, sign in, and restart Lodestone | the desktop may ask to unlock its password store; the account is still there after the restart | n/a | |
+| P51 | Flatpak: start RuneLite, HDOS and RuneScape, on Wayland and on X11 | each opens, logged in as the character, with sound; RuneLite's settings are still there the next time | n/a | |
+| P52 | Flatpak: close Lodestone while a game is open, and open it again | the game goes on, and another one starts | n/a | |
+| P53 | Flatpak: a news item, Dragonwilds, and your own background | the browser, Steam and the desktop's file window open | n/a | |
+| P54 | Flatpak: start Lodestone when you sign in; restart the computer | the desktop may ask first; Lodestone opens by itself | n/a | |
+| P55 | Flatpak: install a newer file over it | the accounts and settings are still there | n/a | |
 
 ## macOS: setup checks
 

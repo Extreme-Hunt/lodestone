@@ -2,11 +2,13 @@
 //! KDE Wallet and others. There is no fallback to a plain file.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use secret_service::blocking::{Item, SecretService};
 use secret_service::{EncryptionType, Error};
 use zeroize::Zeroizing;
 
+use super::flatpak;
 use crate::auth::consts::STORE_SERVICE;
 use crate::store::{AccountSecrets, SecretStore, StoreError};
 
@@ -37,8 +39,18 @@ fn connect<'a>() -> Result<SecretService<'a>, StoreError> {
     })
 }
 
+/// A Flatpak uses the same password store as a Lodestone outside it. Each has
+/// logins of its own: removing or renewing one would end the other's.
+fn service(flatpak: Option<String>) -> String {
+    match flatpak {
+        Some(id) => format!("{STORE_SERVICE}.{id}"),
+        None => STORE_SERVICE.into(),
+    }
+}
+
 fn attributes(sub: &str) -> HashMap<&str, &str> {
-    HashMap::from([("service", STORE_SERVICE), ("account", sub)])
+    static SERVICE: LazyLock<String> = LazyLock::new(|| service(flatpak::id()));
+    HashMap::from([("service", SERVICE.as_str()), ("account", sub)])
 }
 
 /// This account's items, the ones that are already unlocked first.
@@ -121,6 +133,13 @@ impl SecretStore for PasswordStore {
 mod tests {
     use super::*;
     use crate::secret::Secret;
+
+    /// Another name would lose everyone's logins.
+    #[test]
+    fn logins_keep_their_names() {
+        assert_eq!(service(None), "local.lodestone.account");
+        assert_eq!(service(Some("a.b".into())), "local.lodestone.account.a.b");
+    }
 
     #[test]
     fn every_failure_tells_what_to_do() {

@@ -123,6 +123,9 @@ impl Hdos {
         let logins = self.dir.join(LOGINS);
         let login = PrivateFile::new(&logins, &id.session_id)?;
         let cmd = command(java, jar, &login.0, home, id)?;
+        if !home.is_dir() {
+            platform::create_private_dir(home).map_err(HdosError::from)?;
+        }
         if !home.join("hdos/code").is_dir() {
             tell(Step::Note(
                 "HDOS first downloads the game itself, in its own window".into(),
@@ -388,6 +391,21 @@ mod tests {
             Err(LaunchError::Hdos(HdosError::Home(_)))
         ));
         assert!(s.logins().is_empty());
+    }
+
+    /// In a Flatpak it is a folder of Lodestone's own, which isn't there at first.
+    #[test]
+    #[cfg(unix)]
+    fn a_home_that_is_not_there_yet_is_made() {
+        let s = Setup::new();
+        let jar = s.dir.path().join("a.jar");
+        fs::write(&jar, "jar").unwrap();
+        let home = s.dir.path().join("new/home");
+        let java = Path::new("/usr/bin/true");
+        let wrapper = Wrapper::default();
+        let started = s.hdos.start(java, &jar, &home, &id(), &wrapper, &|_| {});
+        assert!(started.is_ok(), "{:?}", started.err());
+        assert!(home.is_dir());
     }
 
     #[test]

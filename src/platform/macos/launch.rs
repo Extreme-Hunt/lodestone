@@ -7,18 +7,18 @@ use std::process::Command;
 
 use super::consts::{OLD_SCHOOL_EXE, RS3_EXE, RUNELITE_BUNDLE_ID, RUNELITE_EXE};
 use super::copies::{self, App};
-use super::rs3_game;
 use super::runelite::{self, Getting};
 use super::verify::{
-    check_runelite_vmargs, verify_java, verify_old_school, verify_rs3, verify_runelite,
-    verify_runelite_original,
+    check_runelite_vmargs, verify_old_school, verify_rs3, verify_runelite, verify_runelite_original,
 };
+use super::{hdos_app, rs3_game};
 use crate::clients::download::{HttpWeb, Web};
 use crate::clients::hdos::{Hdos, HdosError};
 use crate::clients::launch::{
     LaunchError, LaunchIdentity, Running, base_command, clean_command, spawn_detached,
 };
 use crate::clients::managed::now;
+use crate::clients::runelite::archive::hash_folder;
 use crate::clients::runelite::{RuneLiteError, install, options, release};
 use crate::clients::wrapper::Wrapper;
 use crate::clients::{Launcher, RuneLite, Step};
@@ -33,23 +33,14 @@ const ROSETTA: &str = "/Library/Apple/usr/libexec/oah/libRosettaRuntime";
 
 pub const RUNELITE: App = App {
     name: runelite::APP,
-    check: verify_runelite,
-    is_outdated: copies::older_version,
+    check: &verify_runelite,
+    is_outdated: &copies::older_version,
 };
 
 const OLD_SCHOOL: App = App {
     name: "osclient.app",
-    check: verify_old_school,
-    is_outdated: |copy, original| copies::other_program(copy, original, OLD_SCHOOL_EXE),
-};
-
-/// HDOS has no app of its own: the Dock goes by the place of its Java.
-pub const HDOS_JAVA: App = App {
-    name: "hdos-java",
-    check: verify_java,
-    is_outdated: |copy, original| {
-        copies::other_program(copy, original, "Contents/_CodeSignature/CodeResources")
-    },
+    check: &verify_old_school,
+    is_outdated: &|copy, original| copies::other_program(copy, original, OLD_SCHOOL_EXE),
 };
 
 /// The real launcher.
@@ -60,7 +51,7 @@ pub struct SystemLauncher {
     web: Box<dyn Web>,
     /// Of a RuneLite.app that was never started.
     check: fn(&Path) -> Result<(), VerifyError>,
-    app: App,
+    app: App<'static>,
     /// The RuneLite.apps that macOS knows, the preferred one first.
     installed: Box<dyn Fn() -> Vec<PathBuf> + Send>,
 }
@@ -175,12 +166,8 @@ impl Launcher for SystemLauncher {
         let dir = self.dir.join("hdos");
         let java = install::ensure_java(web, &dir, &java_url(runelite::is_arm()), now(), tell)
             .map_err(HdosError::from)?;
-        // The program is some folders below its bundle.
-        let inside = Path::new(install::JAVA_PROGRAM).components().count();
-        let original = java.ancestors().nth(inside).unwrap_or(&java);
-        let folder = self.character(&id.character_id);
-        let copy = copies::ready(&HDOS_JAVA, original, &folder)?;
-        let java = copy.join(install::JAVA_PROGRAM);
+        let copy = hdos_copy(&dir, &java, home, &self.character(&id.character_id))?;
+        let java = copy.join(hdos_app::PROGRAM);
         self.hdos.start(&java, &jar, home, id, wrapper, tell)
     }
 
@@ -255,6 +242,36 @@ fn old_school_command(app: &Path, id: &LaunchIdentity) -> Command {
     let mut cmd = base_command(app.join(OLD_SCHOOL_EXE), id);
     cmd.env_remove(HOME_OVERRIDE);
     cmd
+}
+
+/// The character's own HDOS.app, around the checked `java`.
+pub fn hdos_copy(
+    dir: &Path,
+    java: &Path,
+    home: &Path,
+    folder: &Path,
+) -> Result<PathBuf, LaunchError> {
+    // The program is some folders below the one of its Java.
+    let inside = Path::new(install::JAVA_PROGRAM).components().count();
+    let java = java.ancestors().nth(inside).unwrap_or(java);
+    let original = hdos_app::original(dir, java, home).map_err(LaunchError::Copy)?;
+    // Nobody signed the app as a whole, so every file has to be the same.
+    let check = |copy: &Path| {
+        if hash_folder(copy).is_ok_and(|files| files == original.files) {
+            return Ok(());
+        }
+        Err(VerifyError::BadSignature {
+            app: copy.into(),
+            detail: "its files were changed".into(),
+        })
+    };
+    let app = App {
+        name: hdos_app::APP,
+        check: &check,
+        // Then it is another one, which the check sees.
+        is_outdated: &|_, _| false,
+    };
+    copies::ready(&app, &original.app, folder)
 }
 
 /// Adoptium's name for a Mac with this processor.
@@ -511,7 +528,7 @@ mod tests {
                 web: Box::new(web.clone()),
                 check: signature,
                 app: App {
-                    check: signature,
+                    check: &signature,
                     ..RUNELITE
                 },
                 installed: Box::new(move || installed.clone()),
@@ -623,7 +640,7 @@ mod tests {
     fn a_forbidden_java_option_in_a_copy_is_refused_and_stays() {
         let mut s = Setup::new(vec![]);
         // RuneLite may change this file, so its signature check allows that.
-        s.launcher.app.check = |_| Ok(());
+        s.launcher.app.check = &|_| Ok(());
         publish(&s.web, "2.8.1", first());
         let config = s.app(None).unwrap().join(CONFIG_REL);
         let text = r#"{"vmArgs":["-javaagent:/tmp/x.jar"]}"#;

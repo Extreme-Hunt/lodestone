@@ -16,6 +16,7 @@ text of its release.
 - **Back to your game:** click a running game to bring its window to the front, also when it is minimised. In the full view that is a line under **Running now**, in the simple view the small text below the character. Not on Linux, where a program can’t do this everywhere.
 - **Hide the dots:** once your accounts and characters are in the right order, you can hide the dots for moving them, in Settings under **General**. Your order stays.
 - **Your own simple view:** Settings has a page for it. Choose which buttons your characters get (RuneLite, the Old School official client, RuneScape) and drag them into the order you want. You can also leave out Dragonwilds, and choose which games show their maintenance notices there.
+- **Simple view:** the names of your characters are no longer cut off when you show many buttons.
 - **Settings:** in a narrow window, long texts are no longer cut off.
 
 ## 0.5.0

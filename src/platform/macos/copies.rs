@@ -21,11 +21,12 @@ use crate::log;
 use crate::verify::VerifyError;
 
 /// A client that is started from copies.
-pub struct App {
+pub struct App<'a> {
     pub name: &'static str,
     /// Of a copy, before every start.
-    pub check: fn(&Path) -> Result<(), VerifyError>,
-    pub is_outdated: fn(copy: &Path, original: &Path) -> bool,
+    pub check: &'a (dyn Fn(&Path) -> Result<(), VerifyError> + Sync),
+    /// Of a copy and the original.
+    pub is_outdated: &'a (dyn Fn(&Path, &Path) -> bool + Sync),
 }
 
 /// Jagex's ids are numbers. Anything else is hashed, so that nothing
@@ -220,8 +221,8 @@ pub(super) mod tests {
 
     const TEST: App = App {
         name: "RuneLite.app",
-        check: signature,
-        is_outdated: older_version,
+        check: &signature,
+        is_outdated: &older_version,
     };
 
     pub fn signature(app: &Path) -> Result<(), VerifyError> {
@@ -414,7 +415,7 @@ pub(super) mod tests {
     fn another_release_of_the_old_school_client_replaces_the_copy() {
         let s = Setup::new("1");
         let app = App {
-            is_outdated: |copy, original| other_program(copy, original, "Contents/MacOS/client"),
+            is_outdated: &|copy, original| other_program(copy, original, "Contents/MacOS/client"),
             ..TEST
         };
         let go = || ready(&app, &s.original, &s.folder("1")).unwrap();
@@ -486,7 +487,7 @@ pub(super) mod tests {
         let s = Setup::new("1");
         let copy = s.ready("1").unwrap();
         let always = App {
-            is_outdated: |_, _| true,
+            is_outdated: &|_, _| true,
             ..TEST
         };
         std::fs::remove_dir_all(&s.original).unwrap();

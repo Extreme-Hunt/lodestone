@@ -14,9 +14,6 @@ pub const RUNELITE_TEAM_ID: &str = "3LYSNN53H8";
 
 /// Bundle-relative executables.
 pub const RUNELITE_EXE: &str = "Contents/MacOS/RuneLite";
-/// The Java of Eclipse Temurin.
-pub const JAVA_BUNDLE_ID: &str = "net.java.openjdk.jre";
-pub const JAVA_TEAM_ID: &str = "JCDTMS22B4";
 pub const RS3_EXE: &str = "Contents/MacOS/RuneScape";
 pub const OLD_SCHOOL_EXE: &str = "Contents/MacOS/osclient";
 

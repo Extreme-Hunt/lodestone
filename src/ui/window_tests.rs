@@ -1230,6 +1230,44 @@ fn cut_off(w: &Window) -> Vec<String> {
 }
 
 #[test]
+fn names_in_the_simple_view_are_never_cut_off() {
+    // At most 12 characters, by Jagex's rules.
+    for names in [
+        ["Swamp Walker", "Twelveletter"],
+        ["WWWWWWWWWWWW", "MMMMMMMMMMMM"],
+    ] {
+        for width in [SIMPLE_SIZE.x, 650.0] {
+            let prefs = Preferences {
+                simple_view: true,
+                buttons: Some(Client::ALL.into()),
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let size = vec2(width, SIMPLE_SIZE.y);
+            let mut w = Window::remembering(web.clone(), web, size, &prefs);
+            let mut all = accounts();
+            for (character, name) in all[0].characters.iter_mut().zip(names) {
+                character.display_name = name.into();
+            }
+            w.tell([Event::AccountsChanged(all), Event::Idle]);
+            assert!(cut_off(&w).is_empty(), "{width}: {:?}", cut_off(&w));
+            // Also while something starts.
+            w.click(&format!("Play RuneLite as {}", names[0]));
+            w.click(&format!("Play HDOS as {}", names[1]));
+            assert!(cut_off(&w).is_empty(), "{width}: {:?}", cut_off(&w));
+            // All buttons are as wide, also for the other accounts.
+            let wide = |name: &str| w.harness.get_by_label(name).rect().width();
+            let first = wide(&format!("Play RuneScape as {}", names[0]));
+            assert!((first - wide("Play RuneScape as Lone Pine")).abs() < 0.1);
+        }
+    }
+    // Where there is room, they stay as they were.
+    let w = simple(FakeWeb::default());
+    let button = w.harness.get_by_label("Play RuneLite as Stonecutter");
+    assert_eq!(button.rect().width(), 120.0);
+}
+
+#[test]
 fn nothing_in_the_settings_is_cut_off() {
     for mut w in [
         Window::new().with_accounts(),

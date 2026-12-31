@@ -4,6 +4,7 @@ mod consts;
 mod copies;
 mod disk;
 mod front;
+mod hdos_app;
 mod keychain;
 mod launch;
 pub mod login;
@@ -240,9 +241,13 @@ mod tests {
                     let web = crate::clients::download::HttpWeb::new();
                     let url = launch::java_url(is_arm);
                     let java = install::ensure_java(&web, &dir, &url, 0, &|_| {}).unwrap();
-                    let original = java.ancestors().nth(4).unwrap();
-                    let copy = copies::ready(&launch::HDOS_JAVA, original, &dir.join("1")).unwrap();
-                    assert!(copy.join(install::JAVA_PROGRAM).is_file());
+                    let copy = launch::hdos_copy(&dir, &java, &dir, &dir.join("1")).unwrap();
+                    // The other one needs Rosetta.
+                    if is_arm == runelite::is_arm() {
+                        let java = copy.join("Contents/Home/bin/java");
+                        let said = std::process::Command::new(java).arg("-version").output();
+                        assert!(said.unwrap().status.success());
+                    }
                 });
             }
         });

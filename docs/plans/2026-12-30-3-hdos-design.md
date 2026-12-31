@@ -140,8 +140,3 @@ By hand, on **each** system, as only macOS was tried:
 6. Two characters with their own default profile each get the right one.
 
 Items 1 to 3 come first in the build, as a small trial.
-
-## Before it is released
-
-The HDOS team isn't asked: that was decided on 31 December 2026. Its licence only lets Flathub and hdos.dev hand HDOS
-out, and Lodestone doesn't: every user downloads it from hdos.dev.

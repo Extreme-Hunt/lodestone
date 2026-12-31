@@ -51,8 +51,10 @@ Every build asks for permission to use the signing key ("codesign wants to
 sign using key …"). Click **Allow**, never **Always Allow**: a key that codesign
 may use without asking would let any program running as you sign itself as
 Lodestone and read Lodestone's saved logins. This prompt is about the signing
-key only. Lodestone's own keychain items are tied to the signing identity, so
-rebuilding with the same identity causes no keychain prompts when the app runs.
+key only. The saved logins are another matter: without a certificate from Apple,
+macOS remembers the very build that may read them, so it asks again after every
+build. All accounts are in one keychain item, so that is one question; there
+"Always Allow" is right, and only counts for that build.
 Without `--install` the app is left at `target/Lodestone.app`.
 `LODESTONE_SIGN_IDENTITY=-` signs ad-hoc for local validation only.
 
@@ -63,9 +65,6 @@ without asking. To remove that, delete the identity and create it again:
     packaging/macos/create-signing-identity.sh
     packaging/macos/bundle.sh --install
 
-The new identity has a different certificate, so macOS asks once per saved
-account for access to Lodestone's keychain item on the next launch (or re-add
-the accounts).
 
 Needs macOS 15 or newer, on Apple Silicon or Intel.
 

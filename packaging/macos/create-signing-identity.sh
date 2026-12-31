@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # One-time: create a self-signed code-signing identity "Lodestone Local Signing"
-# in the login keychain, so every rebuild is signed with the same identity and
-# keychain access grants survive rebuilds. Idempotent. macOS will ask for your
-# password once (to trust the certificate).
+# in the login keychain, so every rebuild is signed with the same identity, which
+# is how macOS and an update recognise Lodestone. macOS still asks after every
+# build whether that one may read the saved logins. Idempotent. macOS will ask
+# for your password once (to trust the certificate).
 #
 # The private key is imported with an empty trusted-application list, so every
 # use (each `codesign` in bundle.sh) shows a keychain prompt: click "Allow",

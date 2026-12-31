@@ -1,43 +1,73 @@
 //! Secrets in the macOS login keychain.
+//!
+//! All accounts are in one item. macOS lets a program read an item without
+//! asking only when that very build made it or was allowed to: apps without a
+//! certificate from Apple have no lasting name there. So after every update it
+//! asks, and with one item it asks once.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 
 use core_foundation::data::CFData;
 use security_framework::item::{ItemAddOptions, ItemAddValue, ItemClass};
 use security_framework::passwords::{delete_generic_password, get_generic_password};
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use crate::log;
 use crate::store::{AccountSecrets, SecretStore, StoreError};
 
 /// errSecItemNotFound
 const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 
-/// Secrets in the file-based login keychain, keyed by (service, account = sub).
+/// The item has one of these names, in turn. A new one is there before the old
+/// one goes, so nothing is lost when that fails halfway.
+const NAMES: [&str; 2] = ["all-accounts-1", "all-accounts-2"];
+
+/// Secrets in the file-based login keychain. Up to 0.5.0 every account had an
+/// item of its own, named after its `sub`; those are taken over when they are
+/// used.
 ///
 /// `kSecAttrAccessible…WhenUnlockedThisDeviceOnly` is deliberately not used: it only
 /// applies to the data-protection keychain, which requires Apple-issued entitlements
 /// that a self-signed app cannot have. In the file-based keychain the protection is
-/// the per-app access rule (ACL) tied to the app's stable signing identity.
+/// the per-app access rule (ACL).
 pub struct KeychainStore {
     service: String,
+    items: Box<dyn ItemOps>,
+    /// A change reads, adds and deletes.
+    changing: Mutex<()>,
 }
 
 impl KeychainStore {
     pub fn new(service: &str) -> Self {
+        Self::with(service, Box::new(SystemItems))
+    }
+
+    fn with(service: &str, items: Box<dyn ItemOps>) -> Self {
         Self {
             service: service.to_owned(),
+            items,
+            changing: Mutex::new(()),
         }
     }
 }
 
-fn map_err(e: security_framework::base::Error) -> StoreError {
-    refused(e.code())
+/// What is in the item.
+#[derive(Serialize, Deserialize, Default)]
+struct All {
+    /// Higher in every newer one.
+    number: u64,
+    accounts: BTreeMap<String, AccountSecrets>,
 }
 
 fn refused(code: i32) -> StoreError {
     StoreError::Refused(code.into())
 }
 
-/// The two keychain calls `save` is built from, so their order can be tested.
-trait ItemOps {
+/// The keychain calls, so their order can be tested.
+trait ItemOps: Send + Sync {
+    fn get(&self, service: &str, account: &str) -> Result<Vec<u8>, i32>;
     fn delete(&self, service: &str, account: &str) -> Result<(), i32>;
     /// Adds a new item; fails (errSecDuplicateItem) if one already exists.
     fn add(&self, service: &str, account: &str, data: &[u8]) -> Result<(), i32>;
@@ -46,6 +76,10 @@ trait ItemOps {
 struct SystemItems;
 
 impl ItemOps for SystemItems {
+    fn get(&self, service: &str, account: &str) -> Result<Vec<u8>, i32> {
+        get_generic_password(service, account).map_err(|e| e.code())
+    }
+
     fn delete(&self, service: &str, account: &str) -> Result<(), i32> {
         delete_generic_password(service, account).map_err(|e| e.code())
     }
@@ -60,49 +94,134 @@ impl ItemOps for SystemItems {
     }
 }
 
-/// Deletes any existing item, then adds a fresh one, so Lodestone always
-/// creates the item and its access rule. Updating in place would keep the
-/// rule of an item another process planted under our service and account.
-/// If the delete fails for any reason other than "not found", nothing is
-/// written; if something re-plants the item in between, the add fails.
-fn replace_item(
-    ops: &dyn ItemOps,
-    service: &str,
-    account: &str,
-    data: &[u8],
-) -> Result<(), StoreError> {
-    match ops.delete(service, account) {
-        Ok(()) => {}
-        Err(code) if code == ERR_SEC_ITEM_NOT_FOUND => {}
-        Err(code) => return Err(refused(code)),
-    }
-    ops.add(service, account, data).map_err(refused)
-}
-
-impl SecretStore for KeychainStore {
-    fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
-        match get_generic_password(&self.service, sub) {
-            Ok(bytes) => {
-                let bytes = Zeroizing::new(bytes);
-                serde_json::from_slice(&bytes)
-                    .map(Some)
-                    .map_err(|_| StoreError::Corrupt)
-            }
-            Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(None),
-            Err(e) => Err(map_err(e)),
+impl KeychainStore {
+    fn get(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
+        match self.items.get(&self.service, name) {
+            Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
+            Err(ERR_SEC_ITEM_NOT_FOUND) => Ok(None),
+            Err(code) => Err(refused(code)),
         }
     }
 
+    fn remove(&self, name: &str) -> Result<(), StoreError> {
+        match self.items.delete(&self.service, name) {
+            Ok(()) | Err(ERR_SEC_ITEM_NOT_FOUND) => Ok(()),
+            Err(code) => Err(refused(code)),
+        }
+    }
+
+    /// The newest one, and which name it has.
+    fn read(&self) -> Result<Option<(usize, All)>, StoreError> {
+        let mut newest: Option<(usize, All)> = None;
+        let mut is_corrupt = false;
+        for (at, name) in NAMES.into_iter().enumerate() {
+            let Some(bytes) = self.get(name)? else {
+                continue;
+            };
+            match serde_json::from_slice::<All>(&bytes) {
+                Ok(all) if newest.as_ref().is_none_or(|(_, n)| n.number < all.number) => {
+                    newest = Some((at, all));
+                }
+                Ok(_) => {}
+                Err(_) => is_corrupt = true,
+            }
+        }
+        if newest.is_none() && is_corrupt {
+            return Err(StoreError::Corrupt);
+        }
+        Ok(newest)
+    }
+
+    /// Always a new item, so that Lodestone creates it and its access rule.
+    /// Updating in place would keep the rule of an item that another process
+    /// planted under our name.
+    fn write(&self, old: Option<usize>, mut all: All) -> Result<(), StoreError> {
+        let new = old.map_or(0, |at| 1 - at);
+        if all.accounts.is_empty() {
+            self.remove(NAMES[new])?;
+            return self.remove(NAMES[1 - new]);
+        }
+        all.number += 1;
+        let json = Zeroizing::new(serde_json::to_vec(&all).map_err(|_| StoreError::Encode)?);
+        self.remove(NAMES[new])?;
+        let added = self.items.add(&self.service, NAMES[new], &json);
+        added.map_err(refused)?;
+        // When this fails, the higher number still tells which one counts.
+        if let Err(e) = self.remove(NAMES[1 - new]) {
+            log::note("removing the older saved logins", &e);
+        }
+        Ok(())
+    }
+
+    fn change(&self, change: impl FnOnce(&mut All)) -> Result<(), StoreError> {
+        let (old, mut all) = match self.read() {
+            Ok(Some((at, all))) => (Some(at), all),
+            // Nobody can use what is there, and signing in again must work.
+            Ok(None) | Err(StoreError::Corrupt) => (None, All::default()),
+            // Never leave out accounts that just can't be read now.
+            Err(e) => return Err(e),
+        };
+        change(&mut all);
+        self.write(old, all)
+    }
+}
+
+impl SecretStore for KeychainStore {
+    /// macOS asks for access now, and not after a sign-in.
+    fn check(&self) -> Result<(), StoreError> {
+        match self.read() {
+            Ok(_) | Err(StoreError::Corrupt) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
+        let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = self
+            .read()?
+            .and_then(|(_, mut all)| all.accounts.remove(sub))
+        {
+            return Ok(Some(found));
+        }
+        let Some(bytes) = self.get(sub)? else {
+            return Ok(None);
+        };
+        let found: AccountSecrets =
+            serde_json::from_slice(&bytes).map_err(|_| StoreError::Corrupt)?;
+        // The login works also when this fails; then the next time does it.
+        let moved = self.change(|all| {
+            all.accounts.insert(sub.to_owned(), found.clone());
+        });
+        if let Err(e) = moved.and_then(|()| self.remove(sub)) {
+            log::note("putting the saved logins together", &e);
+        }
+        Ok(Some(found))
+    }
+
     fn save(&self, sub: &str, s: &AccountSecrets) -> Result<(), StoreError> {
-        let json = Zeroizing::new(serde_json::to_vec(s).map_err(|_| StoreError::Encode)?);
-        replace_item(&SystemItems, &self.service, sub, &json)
+        let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.change(|all| {
+            all.accounts.insert(sub.to_owned(), s.clone());
+        })?;
+        // One of an older version. The new one counts, also when this fails.
+        if let Err(e) = self.remove(sub) {
+            log::note("removing an older saved login", &e);
+        }
+        Ok(())
     }
 
     fn delete(&self, sub: &str) -> Result<(), StoreError> {
-        match delete_generic_password(&self.service, sub) {
-            Ok(()) => Ok(()),
-            Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(()),
-            Err(e) => Err(map_err(e)),
+        let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.remove(sub)?;
+        match self.read() {
+            Ok(Some((at, mut all))) => match all.accounts.remove(sub) {
+                Some(_) => self.write(Some(at), all),
+                None => Ok(()),
+            },
+            Ok(None) => Ok(()),
+            // Nothing in it can be used any more.
+            Err(StoreError::Corrupt) => self.write(None, All::default()),
+            Err(e) => Err(e),
         }
     }
 }
@@ -110,137 +229,220 @@ impl SecretStore for KeychainStore {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::sync::Mutex;
+    use std::sync::Arc;
 
     use super::*;
     use crate::secret::Secret;
 
-    fn sample() -> AccountSecrets {
+    fn login(session: &str) -> AccountSecrets {
         AccountSecrets {
             refresh_token: Some(Secret::new("refresh-xyz")),
-            session_id: Secret::new("session-abc"),
+            session_id: Secret::new(session),
         }
     }
 
-    /// A keychain double: each item remembers who created it (and so whose
-    /// access rule it carries). `add` refuses duplicates like `SecItemAdd`.
-    /// (service, account) -> (creator, data).
-    type Items = HashMap<(String, String), (&'static str, Vec<u8>)>;
+    /// errSecAuthFailed
+    const REFUSED: i32 = -25293;
 
+    /// A keychain double: each item remembers who created it, and so whose
+    /// access rule it carries. `add` refuses duplicates like `SecItemAdd`.
     #[derive(Default)]
     struct FakeItems {
-        items: Mutex<Items>,
-        calls: Mutex<Vec<&'static str>>,
-        delete_fails_with: Option<i32>,
-        add_fails_with: Option<i32>,
+        items: Mutex<HashMap<String, (&'static str, Vec<u8>)>>,
+        calls: Mutex<Vec<String>>,
+        /// These calls fail.
+        fails: Mutex<Vec<String>>,
     }
 
     impl FakeItems {
-        fn plant(&self, service: &str, account: &str) {
-            self.items.lock().unwrap().insert(
-                (service.into(), account.into()),
-                ("attacker", b"planted".to_vec()),
-            );
+        fn call(&self, what: &str, account: &str) -> Result<(), i32> {
+            let call = format!("{what} {account}");
+            self.calls.lock().unwrap().push(call.clone());
+            let fails = self.fails.lock().unwrap().contains(&call);
+            if fails { Err(REFUSED) } else { Ok(()) }
         }
-        fn owner(&self, service: &str, account: &str) -> Option<&'static str> {
-            let items = self.items.lock().unwrap();
-            items.get(&(service.into(), account.into())).map(|i| i.0)
+
+        fn plant(&self, name: &str, by: &'static str, data: &[u8]) {
+            let mut items = self.items.lock().unwrap();
+            items.insert(name.into(), (by, data.to_vec()));
+        }
+
+        fn names(&self) -> Vec<String> {
+            let mut names: Vec<_> = self.items.lock().unwrap().keys().cloned().collect();
+            names.sort();
+            names
+        }
+
+        fn fail(&self, calls: &[&str]) {
+            *self.fails.lock().unwrap() = calls.iter().map(|c| (*c).to_owned()).collect();
+        }
+
+        fn take_calls(&self) -> Vec<String> {
+            std::mem::take(&mut self.calls.lock().unwrap())
         }
     }
 
-    impl ItemOps for FakeItems {
-        fn delete(&self, service: &str, account: &str) -> Result<(), i32> {
-            self.calls.lock().unwrap().push("delete");
-            if let Some(code) = self.delete_fails_with {
-                return Err(code);
-            }
-            let key = (service.to_owned(), account.to_owned());
-            match self.items.lock().unwrap().remove(&key) {
-                Some(_) => Ok(()),
-                None => Err(ERR_SEC_ITEM_NOT_FOUND),
-            }
+    impl ItemOps for Arc<FakeItems> {
+        fn get(&self, _: &str, account: &str) -> Result<Vec<u8>, i32> {
+            self.call("get", account)?;
+            let items = self.items.lock().unwrap();
+            items
+                .get(account)
+                .map(|(_, data)| data.clone())
+                .ok_or(ERR_SEC_ITEM_NOT_FOUND)
         }
-        fn add(&self, service: &str, account: &str, data: &[u8]) -> Result<(), i32> {
-            self.calls.lock().unwrap().push("add");
-            if let Some(code) = self.add_fails_with {
-                return Err(code);
-            }
-            let key = (service.to_owned(), account.to_owned());
+
+        fn delete(&self, _: &str, account: &str) -> Result<(), i32> {
+            self.call("delete", account)?;
+            let found = self.items.lock().unwrap().remove(account);
+            found.map(drop).ok_or(ERR_SEC_ITEM_NOT_FOUND)
+        }
+
+        fn add(&self, _: &str, account: &str, data: &[u8]) -> Result<(), i32> {
+            self.call("add", account)?;
             let mut items = self.items.lock().unwrap();
-            if items.contains_key(&key) {
+            if items.contains_key(account) {
                 return Err(-25299); // errSecDuplicateItem
             }
-            items.insert(key, ("lodestone", data.to_vec()));
+            items.insert(account.into(), ("lodestone", data.to_vec()));
             Ok(())
         }
     }
 
-    #[test]
-    fn replace_never_reuses_a_planted_item() {
-        let ops = FakeItems::default();
-        ops.plant("svc", "sub1");
-        replace_item(&ops, "svc", "sub1", b"new").unwrap();
-        assert_eq!(ops.owner("svc", "sub1"), Some("lodestone"));
-        assert_eq!(*ops.calls.lock().unwrap(), vec!["delete", "add"]);
+    fn store() -> (Arc<FakeItems>, KeychainStore) {
+        let items = Arc::new(FakeItems::default());
+        let store = KeychainStore::with("svc", Box::new(items.clone()));
+        (items, store)
     }
 
     #[test]
-    fn replace_adds_when_nothing_is_stored() {
-        let ops = FakeItems::default();
-        replace_item(&ops, "svc", "sub1", b"new").unwrap();
-        replace_item(&ops, "svc", "sub1", b"newer").unwrap();
-        let items = ops.items.lock().unwrap();
-        let item = &items[&("svc".to_owned(), "sub1".to_owned())];
-        assert_eq!(item, &("lodestone", b"newer".to_vec()));
+    fn all_accounts_are_in_one_item() {
+        let (items, store) = store();
+        for (sub, session) in [("a", "1"), ("b", "2"), ("a", "3")] {
+            store.save(sub, &login(session)).unwrap();
+            assert_eq!(items.names().len(), 1);
+        }
+        assert_eq!(store.load("a").unwrap(), Some(login("3")));
+        assert_eq!(store.load("b").unwrap(), Some(login("2")));
+        assert_eq!(store.load("c").unwrap(), None);
+        store.delete("a").unwrap();
+        assert_eq!(store.load("a").unwrap(), None);
+        assert_eq!(store.load("b").unwrap(), Some(login("2")));
+        store.delete("b").unwrap();
+        store.delete("b").unwrap();
+        assert!(items.names().is_empty());
     }
 
     #[test]
-    fn replace_refuses_to_write_when_delete_fails() {
-        let ops = FakeItems {
-            delete_fails_with: Some(-25293), // errSecAuthFailed
-            ..Default::default()
-        };
-        let err = replace_item(&ops, "svc", "sub1", b"new").unwrap_err();
-        assert!(matches!(err, StoreError::Refused(-25293)));
-        assert_eq!(*ops.calls.lock().unwrap(), vec!["delete"]);
+    fn logins_of_an_older_version_are_put_together_when_used() {
+        let (items, store) = store();
+        for (sub, session) in [("a", "1"), ("b", "2"), ("c", "3"), ("d", "4")] {
+            let old = serde_json::to_vec(&login(session)).unwrap();
+            items.plant(sub, "lodestone", &old);
+        }
+        assert_eq!(store.load("a").unwrap(), Some(login("1")));
+        assert_eq!(items.names(), ["all-accounts-1", "b", "c", "d"]);
+        // It works also when it can't be moved now.
+        items.fail(&["add all-accounts-2"]);
+        assert_eq!(store.load("b").unwrap(), Some(login("2")));
+        assert_eq!(items.names(), ["all-accounts-1", "b", "c", "d"]);
+        items.fail(&[]);
+        assert_eq!(store.load("b").unwrap(), Some(login("2")));
+        store.save("c", &login("new")).unwrap();
+        store.delete("d").unwrap();
+        assert_eq!(items.names().len(), 1);
+        for (sub, session) in [("a", "1"), ("b", "2"), ("c", "new")] {
+            assert_eq!(store.load(sub).unwrap(), Some(login(session)));
+        }
+        items.take_calls();
+        store.load("a").unwrap();
+        // So macOS has only one thing to ask for.
+        assert_eq!(items.take_calls().len(), 2, "one for each name");
     }
 
     #[test]
-    fn replace_reports_an_add_failure_after_a_successful_delete() {
-        let ops = FakeItems {
-            add_fails_with: Some(-25293),
-            ..Default::default()
-        };
-        ops.plant("svc", "sub1");
-        let err = replace_item(&ops, "svc", "sub1", b"new").unwrap_err();
-        assert!(matches!(err, StoreError::Refused(-25293)), "{err:?}");
-        assert_eq!(*ops.calls.lock().unwrap(), vec!["delete", "add"]);
-        // The old item is gone and nothing replaced it.
-        assert_eq!(ops.owner("svc", "sub1"), None);
+    fn a_save_that_fails_costs_nothing() {
+        for broken in ["add all-accounts-2", "delete all-accounts-2"] {
+            let (items, store) = store();
+            store.save("a", &login("1")).unwrap();
+            items.fail(&[broken]);
+            let failed = store.save("b", &login("2"));
+            assert!(
+                matches!(failed, Err(StoreError::Refused(-25293))),
+                "{broken}"
+            );
+            assert_eq!(store.load("a").unwrap(), Some(login("1")));
+        }
+        // The new one is there, and the old one can't be removed.
+        let (items, store) = store();
+        store.save("a", &login("1")).unwrap();
+        items.fail(&["delete all-accounts-1"]);
+        store.save("a", &login("2")).unwrap();
+        assert_eq!(items.names().len(), 2);
+        assert_eq!(store.load("a").unwrap(), Some(login("2")));
+        items.fail(&[]);
+        store.save("a", &login("3")).unwrap();
+        assert_eq!(items.names().len(), 1);
+        assert_eq!(store.load("a").unwrap(), Some(login("3")));
     }
 
-    struct Cleanup(KeychainStore, &'static str);
+    #[test]
+    fn without_access_nothing_is_overwritten() {
+        let (items, store) = store();
+        store.save("a", &login("1")).unwrap();
+        items.fail(&["get all-accounts-1"]);
+        for refused in [
+            store.check(),
+            store.save("b", &login("2")),
+            store.load("a").map(drop),
+            store.delete("a"),
+        ] {
+            assert!(matches!(refused, Err(StoreError::Refused(-25293))));
+        }
+        items.fail(&[]);
+        assert_eq!(store.load("a").unwrap(), Some(login("1")));
+    }
+
+    #[test]
+    fn a_planted_item_is_replaced_and_never_reused() {
+        let (items, store) = store();
+        for name in NAMES {
+            items.plant(name, "attacker", b"planted");
+        }
+        assert!(matches!(store.load("a"), Err(StoreError::Corrupt)));
+        store.check().unwrap();
+        store.save("a", &login("1")).unwrap();
+        let all = items.items.lock().unwrap();
+        assert_eq!(all.len(), 1);
+        assert!(all.values().all(|(by, _)| *by == "lodestone"));
+    }
+
+    struct Cleanup(KeychainStore);
     impl Drop for Cleanup {
         fn drop(&mut self) {
-            let _ = self.0.delete(self.1);
+            for name in NAMES.into_iter().chain(["a", "b"]) {
+                let _ = self.0.remove(name);
+            }
         }
     }
 
     #[test]
     #[ignore]
     fn keychain_roundtrip_real() {
-        let guard = Cleanup(KeychainStore::new("local.lodestone.test"), "roundtrip-sub");
+        let guard = Cleanup(KeychainStore::new("local.lodestone.test"));
         let store = &guard.0;
-        store.delete("roundtrip-sub").unwrap();
-        assert_eq!(store.load("roundtrip-sub").unwrap(), None);
-        store.save("roundtrip-sub", &sample()).unwrap();
-        assert_eq!(store.load("roundtrip-sub").unwrap(), Some(sample()));
-        // A second save replaces the item (delete + add) rather than updating it.
-        let mut other = sample();
-        other.session_id = Secret::new("session-def");
-        store.save("roundtrip-sub", &other).unwrap();
-        assert_eq!(store.load("roundtrip-sub").unwrap(), Some(other));
-        store.delete("roundtrip-sub").unwrap();
-        assert_eq!(store.load("roundtrip-sub").unwrap(), None);
+        assert_eq!(store.load("a").unwrap(), None);
+        // As an older version left it.
+        let old = serde_json::to_vec(&login("old")).unwrap();
+        SystemItems.add(&store.service, "a", &old).unwrap();
+        assert_eq!(store.load("a").unwrap(), Some(login("old")));
+        assert!(store.get("a").unwrap().is_none());
+        store.save("b", &login("b")).unwrap();
+        store.save("a", &login("new")).unwrap();
+        assert_eq!(store.load("a").unwrap(), Some(login("new")));
+        assert_eq!(store.load("b").unwrap(), Some(login("b")));
+        store.delete("a").unwrap();
+        store.delete("b").unwrap();
+        assert!(store.read().unwrap().is_none());
     }
 }

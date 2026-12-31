@@ -642,6 +642,9 @@ impl Worker {
         self.emit(Event::Busy(format!("Removing {nick}…")));
         let has_ended = self.accounts().remove(&mut settings, sub)?;
         self.save(&settings)?;
+        // Choices that were kept apart (preferences.rs) have its ids in them.
+        let damaged = self.deps.settings_path.with_file_name("window.json.bad");
+        let _ = crate::files::remove(&damaged);
         self.publish(&settings);
         self.emit(Event::Info(if has_ended {
             format!("Removed {nick}")
@@ -2137,7 +2140,11 @@ mod tests {
             Event::SettingsChanged { runelite_app: Some(p), runelite_found: Some(f), .. }
                 if p == Path::new("/Applications/RuneLite.app") && f == p
         )));
+        // Damaged choices that were kept apart have the ids of accounts in them.
+        let damaged = h.settings_path.with_file_name("window.json.bad");
+        std::fs::write(&damaged, "u1").unwrap();
         let events = h.run(Command::Remove { sub: "u1".into() });
+        assert!(!damaged.exists());
         assert_eq!(last_accounts(&events).unwrap().len(), 0);
         assert!(h.settings().accounts.is_empty());
         assert_eq!(h.api.revoked(), ["SEKRIT-refresh"]);

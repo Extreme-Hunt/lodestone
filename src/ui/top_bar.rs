@@ -2,6 +2,7 @@
 //! about maintenance, and whether there is a newer Lodestone.
 
 use std::f32::consts::TAU;
+use std::time::SystemTime;
 
 use eframe::egui::accesskit::{Live, Role};
 use eframe::egui::epaint::StrokeKind;
@@ -262,11 +263,16 @@ impl LodestoneApp {
             widgets::cross(ui.painter(), center, link_color(&shut));
             widgets::focus_ring(ui, &shut);
             if shut.clicked() {
-                closed = Some((*game, message.clone()));
+                closed = Some(*game);
             }
         }
-        if let Some((game, message)) = closed {
-            self.prefs.closed_notices.insert(game, message);
+        if let Some(game) = closed
+            && let Some(mark) = self
+                .notices
+                .get(&game)
+                .and_then(|n| n.mark(SystemTime::now()))
+        {
+            self.prefs.closed_notices.insert(game, mark);
             self.save_preferences();
         }
         height

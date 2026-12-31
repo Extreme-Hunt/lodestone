@@ -38,7 +38,7 @@ impl Startup for PortalStartup {
             });
             let done = answer.and_then(|is_allowed| {
                 if !is_allowed {
-                    let why = "your desktop didn’t allow it — look in its settings for apps";
+                    let why = "your desktop didn’t allow it — let Lodestone run in the background in its settings for apps, then try again";
                     return Err(io::Error::other(why));
                 }
                 if !on {
@@ -60,7 +60,8 @@ impl Startup for PortalStartup {
     }
 }
 
-/// Returns whether it was allowed. If not, nothing changed.
+/// Returns whether it was allowed. If not, Lodestone may still be on the list, also
+/// after switching it off: some desktops leave it there, and all say the same.
 async fn request(on: bool) -> zbus::Result<bool> {
     let bus = Connection::session().await?;
     // The answer comes as a signal from an object that is named after us and

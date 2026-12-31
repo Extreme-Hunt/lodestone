@@ -48,6 +48,17 @@ impl Notice {
         self.message.as_deref().filter(|_| !is_over)
     }
 
+    /// To remember that the user closed what [`Self::text`] says. Jagex uses the
+    /// same words every week, so the time of the work is in it.
+    pub fn mark(&self, now: SystemTime) -> Option<String> {
+        let text = self.text(now)?;
+        let at = self.work.and_then(|w| w.at.duration_since(UNIX_EPOCH).ok());
+        Some(match at {
+            Some(at) => format!("{text}\n{}", at.as_secs()),
+            None => text.to_owned(),
+        })
+    }
+
     /// Whether announced work is still to come or going on.
     pub fn is_announcement(&self, now: SystemTime) -> bool {
         self.message.is_some()
@@ -66,15 +77,18 @@ impl Notice {
 #[derive(Debug, Default)]
 pub struct Restart {
     message: Option<String>,
+    /// The same words can announce other work a week later.
+    work: Option<Work>,
     were_down: bool,
     are_back: bool,
 }
 
 impl Restart {
     pub fn saw(&mut self, notice: &Notice, servers: Servers, now: SystemTime) {
-        if self.message != notice.message {
+        if !self.is_about(notice) {
             *self = Self {
                 message: notice.message.clone(),
+                work: notice.work,
                 ..Self::default()
             };
         }
@@ -89,7 +103,11 @@ impl Restart {
 
     /// Whether the servers went down and came back, so the notice is history.
     pub fn is_over(&self, notice: &Notice) -> bool {
-        self.are_back && self.message == notice.message && !notice.offline
+        self.are_back && self.is_about(notice) && !notice.offline
+    }
+
+    fn is_about(&self, notice: &Notice) -> bool {
+        self.message == notice.message && self.work == notice.work
     }
 }
 
@@ -383,6 +401,10 @@ mod tests {
             ..notice.clone()
         };
         assert!(!restart.is_over(&still_off));
+        // The same words a week later.
+        let next = parse(json, Some("Wed, 30 Dec 2026 10:00:58 GMT")).unwrap();
+        assert_eq!(next.message, notice.message);
+        assert!(!restart.is_over(&next));
         let mut another = notice.clone();
         another.message = Some("Another at 11:30 UTC".into());
         assert!(!restart.is_over(&another));

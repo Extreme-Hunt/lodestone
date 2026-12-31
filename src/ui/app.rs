@@ -451,8 +451,9 @@ impl LodestoneApp {
 
     /// The user closes the window: into the tray, if that is what they chose.
     fn close(&mut self, ctx: &egui::Context) {
-        // It closes by itself in a moment.
+        // It closes by itself in a moment, unless it is told to quit already.
         if self.is_installing() {
+            self.quitting = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             return;
         }
@@ -548,8 +549,10 @@ impl LodestoneApp {
                     client,
                     front,
                 });
-                // Quick launch is for starting the next one.
-                if self.prefs.minimise_on_launch && !self.prefs.simple_view {
+                // Quick launch is for starting the next one. A window in the
+                // tray would come back to the taskbar.
+                let is_home = !self.prefs.simple_view && !self.in_tray;
+                if self.prefs.minimise_on_launch && is_home {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
             }
@@ -608,8 +611,7 @@ impl LodestoneApp {
                     if let Some(Got::Notice(notice)) = got {
                         // The same words can come back another week.
                         let closed = self.prefs.closed_notices.get(&game);
-                        let text = notice.text(SystemTime::now());
-                        if closed.is_some() && closed.map(String::as_str) != text {
+                        if closed.is_some() && closed != notice.mark(SystemTime::now()).as_ref() {
                             self.prefs.closed_notices.remove(&game);
                             self.save_preferences();
                         }
@@ -801,6 +803,11 @@ impl LodestoneApp {
         let game = self.prefs.game;
         let with_news = !self.prefs.simple_view;
         let due = |asked: f64, every: f64| now - asked >= every;
+        // Not `every` from now: each frame, such as for the mouse, would put it off.
+        let look_again = |asked: f64, every: f64| {
+            let left = (asked + every - now).max(0.0);
+            ctx.request_repaint_after(Duration::from_secs_f64(left));
+        };
         match self.news.get_mut(&game) {
             None if with_news => self.load_news(ctx, game),
             Some(news) if with_news => {
@@ -812,13 +819,16 @@ impl LodestoneApp {
                 } else {
                     NEWS_SECONDS
                 };
-                if due(news.asked_at, every) {
+                let is_due = due(news.asked_at, every);
+                if is_due {
                     news.asked_at = now;
-                    self.loader.ask(Want::News(game));
-                    self.forget_failed_pictures();
                 }
                 if failed {
-                    ctx.request_repaint_after(Duration::from_secs_f64(FAILED_NEWS_SECONDS));
+                    look_again(news.asked_at, every);
+                }
+                if is_due {
+                    self.loader.ask(Want::News(game));
+                    self.forget_failed_pictures();
                 }
             }
             _ => {}
@@ -836,12 +846,12 @@ impl LodestoneApp {
             } else {
                 SERVERS_SECONDS
             };
-            let asked_at = self.servers_asked_at.get(&game);
-            if asked_at.is_none_or(|t| due(*t, every)) {
-                self.servers_asked_at.insert(game, now);
+            let asked_at = self.servers_asked_at.entry(game).or_insert(-every);
+            if due(*asked_at, every) {
+                *asked_at = now;
                 self.loader.ask(Want::Servers(game));
             }
-            ctx.request_repaint_after(Duration::from_secs_f64(every));
+            look_again(*asked_at, every);
         }
         if self.prefs.show_notices {
             if self.notices_asked_at.is_none_or(|t| due(t, NOTICE_SECONDS)) {
@@ -850,7 +860,7 @@ impl LodestoneApp {
                     self.loader.ask(Want::Notice(game));
                 }
             }
-            ctx.request_repaint_after(Duration::from_secs_f64(NOTICE_SECONDS));
+            look_again(self.notices_asked_at.unwrap_or(now), NOTICE_SECONDS);
         } else {
             self.notices.clear();
             self.notices_asked_at = None;
@@ -864,7 +874,7 @@ impl LodestoneApp {
             if self.newest_asked_at.is_none_or(|t| due(t, every)) {
                 self.check_for_update(ctx);
             }
-            ctx.request_repaint_after(Duration::from_secs_f64(every));
+            look_again(self.newest_asked_at.unwrap_or(now), every);
         } else {
             self.newest_asked_at = None;
         }
@@ -947,8 +957,11 @@ impl LodestoneApp {
                 }
             })
             .filter(|(game, notice)| !self.is_restarted(**game, notice))
+            .filter(|(game, notice)| {
+                let closed = self.prefs.closed_notices.get(game);
+                closed.is_none() || closed != notice.mark(now).as_ref()
+            })
             .filter_map(|(game, notice)| Some((*game, notice.text(now)?.to_owned())))
-            .filter(|(game, text)| self.prefs.closed_notices.get(game) != Some(text))
             .collect()
     }
 

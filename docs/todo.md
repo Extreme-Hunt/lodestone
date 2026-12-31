@@ -36,7 +36,9 @@
    - [x] Round 3: three reviewers, nothing critical, 1 important and 7 smaller points, all fixed
    - [x] Round 4: two reviewers, nothing critical or important, 2 small points about password stores on Linux, both fixed
    - [x] Round 5, after the themes: three reviewers, nothing critical or important, 13 small points, all fixed
-   - Known and left: in a Flatpak, switching "start by itself" can hold the window for 3 seconds
+   - Known and left: in a Flatpak, switching "start by itself" can hold the window for 3 seconds,
+     and RuneScape's unpacked files stay in memory until Lodestone and all its games are closed, when Lodestone was
+     closed and opened again while RuneScape ran
 8. **Two themes**: [design](plans/2026-12-31-2-two-themes-design.md)
    - [x] Design approved from pictures
    - [x] Backgrounds: plain by default

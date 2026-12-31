@@ -35,7 +35,7 @@ When two of these pull in different directions, the higher one wins.
 | Recovery | When a game's maker can't be reached, the installed one still starts; only signing in to Jagex needs the internet. A failed update leaves the old version | tests |
 | Systems | Windows 10, Ubuntu 22.04 and macOS 15, or newer. Clippy without warnings on all three | CI |
 | Using it | Everything works with only the keyboard, and has a name for a screen reader. Text has a contrast of 4.5:1. Nothing is cut off at 720 by 560 | tests; `pictures_of_every_state` to look at |
-| Language | English only. Names with any letters show and work. Times say their time zone | by looking, as other alphabets come from the system's fonts |
+| Language | English only. Names with any letters show and work, and a folder whose name Java can’t read is refused with a message that says so. Times say their time zone | by looking, as other alphabets come from the system's fonts |
 | Law | GPL notice and licences of everything that is shipped. Says that it isn't Jagex's | release |
 
 Not a goal: many users at once, a server, translations, touch screens.

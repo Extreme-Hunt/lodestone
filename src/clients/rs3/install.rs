@@ -19,7 +19,7 @@ use super::manifest::{
 };
 use crate::clients::Rs3Installer;
 use crate::clients::download::{HttpWeb, Web};
-use crate::files::remove;
+use crate::files::{patiently, remove};
 use crate::platform;
 use crate::verify::VerifyError;
 
@@ -344,7 +344,8 @@ fn swap_with(
     // From here on `recover_interrupted_swap` knows what was going on.
     let swapping = install_dir.join(SWAPPING);
     remove(&swapping)?;
-    fs::rename(staging, &swapping)?;
+    // Windows refuses while a virus scanner reads what was just written.
+    patiently(|| fs::rename(staging, &swapping))?;
     let mut undo = vec![];
     let result = layout.parts.iter().try_for_each(|part| {
         let current = install_dir.join(part.name);
@@ -388,7 +389,11 @@ fn swap_with(
 fn recover_interrupted_swap(layout: &Layout, install_dir: &Path) {
     let swapping = install_dir.join(SWAPPING);
     let waits = |part: &Part| swapping.join(part.name).exists();
-    let is_halfway = layout.parts.iter().any(waits);
+    // When everything is back after a failure, a file that was in use can
+    // still wait there.
+    let has_moved =
+        |part: &Part| part.old(install_dir).exists() || !install_dir.join(part.name).exists();
+    let is_halfway = layout.parts.iter().any(waits) && layout.parts.iter().any(has_moved);
     for part in layout.parts {
         let current = install_dir.join(part.name);
         let old = part.old(install_dir);
@@ -1062,7 +1067,7 @@ pub mod tests {
         };
         // What there is after every step, as (name, what it says).
         type Files = &'static [(&'static str, &'static str)];
-        let steps: [(Files, &str); 6] = [
+        let steps: [(Files, &str); 7] = [
             (
                 &[
                     ("a", "1"),
@@ -1098,6 +1103,8 @@ pub mod tests {
                 &[("a.old", "1"), ("a", "2"), ("b.old", "1"), ("b", "2")],
                 "2",
             ),
+            // Everything is back after a failure, but one file was in use.
+            (&[("a", "1"), ("b", "1"), (".swapping/b", "2")], "1"),
             // Done; a game that still runs keeps one of the old ones.
             (&[("a", "2"), ("b.old", "1"), ("b", "2")], "2"),
         ];

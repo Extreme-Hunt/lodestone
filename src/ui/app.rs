@@ -42,6 +42,7 @@ use crate::update::{Update, Updater};
 const MESSAGE_SECONDS: f64 = 7.0;
 /// For the worker and the disk, when Lodestone closes.
 pub const FINISHING: Duration = Duration::from_secs(5);
+const LOST_PREFERENCES: &str = "Your choices for this window couldn’t be read, so they are the usual ones again. The old file is kept as window.json.bad, next to log.txt";
 const OPENING: Duration = Duration::from_secs(10);
 const NOTICE_SECONDS: f64 = 5.0 * 60.0;
 const SERVERS_SECONDS: f64 = 2.0 * 60.0;
@@ -82,7 +83,11 @@ pub struct Parts {
     pub commands: Sender<Command>,
     pub events: Receiver<Event>,
     pub loader: Loader,
+    /// Where `prefs` is saved.
     pub preferences: PathBuf,
+    pub prefs: Preferences,
+    /// They were there, but could not be read.
+    pub lost_prefs: bool,
     pub finish: SharedFinish,
     pub open_address: OpenAddress,
     pub startup: Box<dyn Startup>,
@@ -220,6 +225,7 @@ pub struct LodestoneApp {
     pub(super) prefs: Preferences,
 
     pub(super) accounts: Vec<AccountEntry>,
+    has_accounts_list: bool,
     pub(super) runelite_app: Option<PathBuf>,
     pub(super) runelite_found: Option<PathBuf>,
     pub(super) runelite_version: Option<String>,
@@ -275,7 +281,6 @@ pub struct LodestoneApp {
 impl LodestoneApp {
     pub fn new(ctx: &egui::Context, parts: Parts) -> Self {
         theme::apply(ctx);
-        let prefs = Preferences::load(&parts.preferences);
         let mut app = Self {
             commands: parts.commands,
             events: parts.events,
@@ -302,6 +307,7 @@ impl LodestoneApp {
             check_clicked_at: None,
             starts_by_itself: None,
             accounts: vec![],
+            has_accounts_list: false,
             runelite_app: None,
             runelite_found: None,
             runelite_version: None,
@@ -337,8 +343,11 @@ impl LodestoneApp {
             pick: None,
             picking: None,
             opening: vec![],
-            prefs,
+            prefs: parts.prefs,
         };
+        if parts.lost_prefs {
+            app.error(LOST_PREFERENCES);
+        }
         match parts.updated {
             Some(Ok(version)) => app.say(format!("Lodestone is updated to {version}")),
             Some(Err(why)) => app.stop_updating(&why),
@@ -464,8 +473,8 @@ impl LodestoneApp {
     fn apply(&mut self, ctx: &egui::Context, event: Event) {
         match event {
             Event::AccountsChanged(accounts) => {
-                self.accounts = accounts;
-                self.forget_removed();
+                let before = std::mem::replace(&mut self.accounts, accounts);
+                self.forget_removed(&before);
                 self.sort_accounts();
             }
             Event::SettingsChanged {
@@ -524,9 +533,27 @@ impl LodestoneApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
             }
-            Event::GameClosed(id) => self.running.retain(|game| game.id != id),
+            Event::GameClosed { id, failed } => {
+                let closed = self.running.iter().position(|game| game.id == id);
+                let closed = closed.map(|at| self.running.remove(at));
+                if let Some(game) = closed.filter(|_| failed) {
+                    self.error(self.stopped_at_once(&game));
+                }
+            }
             Event::Idle => self.finish_task(),
         }
+    }
+
+    fn stopped_at_once(&self, game: &RunningGame) -> String {
+        let RunningGame {
+            client, character, ..
+        } = game;
+        let advice = if self.prefs.launch_commands.is_empty() {
+            "try again"
+        } else {
+            "check its launch command in Settings, and try again"
+        };
+        format!("{client} stopped right after it started as {character} — {advice}")
     }
 
     fn finish_task(&mut self) {
@@ -632,9 +659,14 @@ impl LodestoneApp {
 
     /// Nothing about a removed account stays behind, also when Lodestone was
     /// closed while it was removed.
-    fn forget_removed(&mut self) {
+    /// The first list may be empty because its file was damaged. Then all is
+    /// kept for when the user adds those accounts again.
+    fn forget_removed(&mut self, before: &[AccountEntry]) {
+        let has = |list: &[AccountEntry], sub: &str| list.iter().any(|a| a.sub == sub);
+        let is_first = !std::mem::replace(&mut self.has_accounts_list, true);
+        let went_before = is_first && !self.accounts.is_empty();
         let accounts = &self.accounts;
-        let stays = |sub: &str| accounts.iter().any(|a| a.sub == sub);
+        let stays = |sub: &str| has(accounts, sub) || !(went_before || has(before, sub));
         let prefs = &mut self.prefs;
         let count = |prefs: &Preferences| {
             let lists = prefs.character_order.len() + prefs.hidden_characters.len();
@@ -650,7 +682,7 @@ impl LodestoneApp {
         }
     }
 
-    fn take_news(&mut self, game: Game, got: Option<Got>) {
+    pub(super) fn take_news(&mut self, game: Game, got: Option<Got>) {
         let Some(news) = self.news.get_mut(&game) else {
             return;
         };

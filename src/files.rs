@@ -3,6 +3,7 @@
 use std::fs::{self, File};
 use std::io::{ErrorKind, Result, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Replaces `path` in one step, so a crash or a full disk leaves either the
 /// old or the new contents.
@@ -38,9 +39,44 @@ pub fn remove(path: &Path) -> Result<()> {
     }
 }
 
+/// Another program, such as a virus scanner, may hold a file for a moment.
+/// What isn't there won't come by waiting.
+pub fn patiently<T>(mut action: impl FnMut() -> Result<T>) -> Result<T> {
+    for _ in 0..PATIENCE {
+        match action() {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            done => return done,
+        }
+    }
+    action()
+}
+
+const PATIENCE: usize = 20;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_is_held_for_a_moment_is_tried_again() {
+        let tries = |fails: usize, kind: ErrorKind| {
+            let mut count = 0;
+            let result = patiently(|| {
+                count += 1;
+                if count > fails {
+                    return Ok(());
+                }
+                Err(kind.into())
+            });
+            (result.is_ok(), count)
+        };
+        assert_eq!(tries(2, ErrorKind::PermissionDenied), (true, 3));
+        let end = PATIENCE + 1;
+        assert_eq!(tries(99, ErrorKind::PermissionDenied), (false, end));
+        assert_eq!(tries(2, ErrorKind::NotFound), (false, 1));
+    }
 
     #[test]
     fn replace_leaves_only_the_new_file() {

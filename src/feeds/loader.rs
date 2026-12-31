@@ -193,16 +193,20 @@ impl Failing {
     }
 }
 
+const UNEXPECTED: &str = "it is not the answer that was expected";
+
 impl Sources {
     fn get(&self, want: &Want) -> Option<Got> {
         match want {
             Want::News(game) => {
-                let feed = self.download(game.news_feed(), news::MAX_BYTES)?;
-                news::parse(&feed).map(Got::News)
+                let parse = |reply: Reply| news::parse(&reply.body);
+                self.read(game.news_feed(), news::MAX_BYTES, parse)
+                    .map(Got::News)
             }
             Want::Notice(game) => {
-                let file = self.reply(game.notice(), notice::MAX_BYTES)?;
-                notice::parse(&file.body, file.last_modified.as_deref()).map(Got::Notice)
+                let parse = |file: Reply| notice::parse(&file.body, file.last_modified.as_deref());
+                self.read(game.notice(), notice::MAX_BYTES, parse)
+                    .map(Got::Notice)
             }
             Want::Servers(game) => {
                 let get = |url| self.download(url, servers::MAX_BYTES);
@@ -213,8 +217,9 @@ impl Sources {
                 Some(Got::Servers(servers))
             }
             Want::Update => {
-                let release = self.download(update::LATEST, update::MAX_BYTES)?;
-                update::parse(&release).map(Got::Update)
+                let parse = |release: Reply| update::parse(&release.body);
+                self.read(update::LATEST, update::MAX_BYTES, parse)
+                    .map(Got::Update)
             }
             Want::Picture(url) => self.news_picture(url).map(Got::Picture),
             Want::Wall(wall) => self.wall(*wall, WALL_WIDTH).map(Got::Picture),
@@ -224,15 +229,19 @@ impl Sources {
     }
 
     fn download(&self, url: &str, limit: u64) -> Option<Vec<u8>> {
-        Some(self.reply(url, limit)?.body)
+        self.read(url, limit, |reply| Some(reply.body))
     }
 
-    fn reply(&self, url: &str, limit: u64) -> Option<Reply> {
+    /// `parse` gives nothing for an answer that isn't what it should be, such
+    /// as the login page of a hotel's network.
+    fn read<T>(&self, url: &str, limit: u64, parse: impl FnOnce(Reply) -> Option<T>) -> Option<T> {
         let address = Url::parse(url).ok()?;
         let reply = self.web.get(&address, limit, &|_| {});
-        let why = reply.as_ref().err().map(ToString::to_string);
-        self.failing.note(url, why);
-        reply.ok()
+        let read = reply
+            .map_err(|e| e.to_string())
+            .and_then(|reply| parse(reply).ok_or_else(|| UNEXPECTED.to_owned()));
+        self.failing.note(url, read.as_ref().err().cloned());
+        read.ok()
     }
 
     /// The pictures can be megabytes each, so a small copy is kept.
@@ -372,6 +381,21 @@ mod tests {
         assert!(failing.note("a", Some("HTTP 500".into())));
         failing.note("a", None);
         assert!(failing.note("a", Some("HTTP 500".into())));
+    }
+
+    #[test]
+    fn an_answer_that_makes_no_sense_goes_to_the_log_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sources, _) = sources(dir.path(), b"<html>please log in to this wifi");
+        let game = Game::OldSchool;
+        for _ in 0..2 {
+            for want in [Want::News(game), Want::Notice(game), Want::Update] {
+                assert!(sources.get(&want).is_none());
+            }
+            for url in [game.news_feed(), game.notice(), update::LATEST] {
+                assert!(!sources.failing.note(url, Some(UNEXPECTED.into())), "{url}");
+            }
+        }
     }
 
     #[test]

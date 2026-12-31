@@ -84,7 +84,8 @@ pub fn run() {
     log::start(&dir);
     platform::login::remove_leftovers();
     let preferences = platform::settings_dir().join("window.json");
-    let size = if Preferences::load(&preferences).simple_view {
+    let (prefs, lost_prefs) = Preferences::load(&preferences);
+    let size = if prefs.simple_view {
         app::SIMPLE_SIZE
     } else {
         app::START_SIZE
@@ -108,6 +109,8 @@ pub fn run() {
             events,
             loader: Loader::new(sources(), wake()),
             preferences,
+            prefs,
+            lost_prefs,
             finish: worker.clone(),
             open_address: std::sync::Arc::new(platform::open_address),
             startup: platform::startup(&exe),

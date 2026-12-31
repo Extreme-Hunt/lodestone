@@ -293,8 +293,9 @@ impl Accounts<'_> {
         if let Err(e) = &saved {
             log::note("reading a login to end it", e);
         }
-        let has_ended = saved.is_ok_and(|saved| {
-            let token = saved.and_then(|s| s.refresh_token);
+        // Without a token there is nothing to end; without a login nobody knows.
+        let has_ended = saved.ok().flatten().is_some_and(|saved| {
+            let token = saved.refresh_token;
             token.is_none_or(|token| self.api.revoke(&token).is_ok())
         });
         self.store.delete(sub).map_err(AccountError::Store)?;
@@ -924,6 +925,22 @@ mod tests {
             f.accounts().add(&mut s, new_account("u1", "Main")).unwrap();
             assert_eq!(f.accounts().remove(&mut s, "u1").unwrap(), !offline);
         }
+    }
+
+    #[test]
+    fn a_login_that_is_not_here_cannot_be_ended() {
+        let f = Fixture::new();
+        let mut s = Settings::default();
+        // One without a token has nothing to end.
+        let mut new = new_account("u1", "Main");
+        new.refresh_token = None;
+        f.accounts().add(&mut s, new).unwrap();
+        assert!(f.accounts().remove(&mut s, "u1").unwrap());
+
+        f.accounts().add(&mut s, new_account("u1", "Main")).unwrap();
+        f.store.delete("u1").unwrap();
+        assert!(!f.accounts().remove(&mut s, "u1").unwrap());
+        assert!(s.accounts.is_empty());
     }
 
     #[test]

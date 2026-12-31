@@ -21,7 +21,8 @@ use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
 use crate::clients::launch::Front;
 use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
-use crate::feeds::loader::{Loader, Sources};
+use crate::feeds::loader::{Got, Loader, Sources};
+use crate::feeds::news::Post;
 use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
@@ -202,8 +203,15 @@ impl Window {
         size: Vec2,
         prefs: &Preferences,
     ) -> Self {
+        Self::finding(web, source, size, &serde_json::to_vec(prefs).unwrap())
+    }
+
+    /// Opened with this in the file of an earlier run.
+    fn finding(web: FakeWeb, source: impl Web + 'static, size: Vec2, saved: &[u8]) -> Self {
         let dir = TempDir::new().unwrap();
-        prefs.save(&dir.path().join("window.json")).unwrap();
+        let path = dir.path().join("window.json");
+        std::fs::write(&path, saved).unwrap();
+        let (prefs, lost_prefs) = Preferences::load(&path);
         let (command_sender, commands) = channel();
         let (events, event_receiver) = channel();
         let opened: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -233,7 +241,9 @@ impl Window {
             events: event_receiver,
             loader: Loader::new(sources, || {}),
             finish: Default::default(),
-            preferences: dir.path().join("window.json"),
+            preferences: path,
+            prefs,
+            lost_prefs,
             open_address: {
                 let opened = opened.clone();
                 Arc::new(move |address| {
@@ -332,7 +342,7 @@ impl Window {
 
     fn preferences(&self) -> Preferences {
         self.harness.state().saver.finish(Duration::from_secs(20));
-        Preferences::load(&self.dir.path().join("window.json"))
+        Preferences::load(&self.dir.path().join("window.json")).0
     }
 }
 
@@ -354,6 +364,10 @@ fn accounts() -> Vec<AccountEntry> {
         account("b", "Ironman#5678", &["Lone Pine"], false),
         account("c", "Old one#9012", &["Rusty Nail"], true),
     ]
+}
+
+fn closed(id: u64) -> Event {
+    Event::GameClosed { id, failed: false }
 }
 
 fn start(sub: &str, character: &str) -> Command {
@@ -735,6 +749,102 @@ fn an_account_that_went_while_lodestone_closed_is_forgotten_at_the_next_start() 
 }
 
 #[test]
+fn choices_that_cannot_be_read_are_not_lost_in_silence() {
+    let web = FakeWeb::default();
+    let w = Window::finding(web.clone(), web, SIZE, b"{\"news_count\":");
+    assert!(w.sees("The old file is kept as window.json.bad"));
+    assert!(!Window::new().sees("window.json.bad"));
+}
+
+#[test]
+fn choices_survive_a_lost_list_of_accounts() {
+    let prefs = Preferences {
+        account_order: vec!["b".into(), "a".into()],
+        hidden_characters: [("b".into(), ["1".into()].into())].into(),
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs);
+    // The file with the accounts was damaged, so they are added again.
+    w.tell([Event::AccountsChanged(vec![]), Event::Idle]);
+    assert_eq!(w.preferences(), prefs);
+    let one_by_one = accounts();
+    w.tell([Event::AccountsChanged(one_by_one[..1].to_vec())]);
+    assert_eq!(w.preferences(), prefs);
+    w.tell([Event::AccountsChanged(one_by_one[..2].to_vec())]);
+    assert_eq!(w.preferences(), prefs);
+    // One that is removed now is forgotten.
+    w.tell([Event::AccountsChanged(one_by_one[..1].to_vec())]);
+    assert_eq!(w.preferences().account_order, ["a"]);
+    assert!(w.preferences().hidden_characters.is_empty());
+}
+
+#[test]
+fn a_game_that_stops_at_once_is_not_silent() {
+    let mut w = Window::new().with_accounts();
+    let game = |id| Event::GameStarted {
+        character_id: "b-Lone Pine".into(),
+        id,
+        character: "Lone Pine".into(),
+        client: "RuneLite",
+        front: None,
+    };
+    let failed = |id| Event::GameClosed { id, failed: true };
+    w.tell([game(1), failed(1)]);
+    assert!(w.sees("RuneLite stopped right after it started as Lone Pine — try again"));
+    let commands = &mut w.harness.state_mut().prefs.launch_commands;
+    commands.insert(Client::RuneLite, "run %command%".into());
+    w.tell([game(2), failed(2)]);
+    assert!(w.sees("check its launch command in Settings"));
+}
+
+#[test]
+fn silent_servers_are_soon_asked_less_often() {
+    let web = FakeWeb::default();
+    *web.silent.lock().unwrap() = vec![""];
+    let mut w = simple(web);
+    let mut wait = |seconds: f64| {
+        let asked = |w: &Window| w.harness.state().servers_asked_at[&Game::OldSchool];
+        let before = asked(&w);
+        let time = w.harness.ctx.input(|i| i.time);
+        w.harness.input_mut().time = Some(time + seconds);
+        w.harness.run_steps(1);
+        w.settle();
+        asked(&w) > before
+    };
+    // How often it asked while the window opened depends on the computer.
+    let soon = (0..10).take_while(|_| wait(31.0)).count();
+    assert!((1..4).contains(&soon), "{soon}");
+    assert!(!wait(31.0));
+    assert!(wait(60.0));
+}
+
+#[test]
+fn only_pictures_of_the_news_that_is_shown_are_kept() {
+    let mut w = Window::new();
+    let ctx = w.harness.ctx.clone();
+    let url = |name: &str| Url::parse(&format!("https://example.com/{name}.jpg")).unwrap();
+    let app = w.harness.state_mut();
+    for name in ["old", "new"] {
+        let picture = ctx.load_texture(
+            name,
+            eframe::egui::ColorImage::example(),
+            Default::default(),
+        );
+        app.pictures.insert(url(name), Picture::Ready(picture));
+    }
+    let post = Post {
+        title: "Post".into(),
+        date: String::new(),
+        link: url("post"),
+        picture: Some(url("new")),
+    };
+    app.take_news(Game::OldSchool, Some(Got::News(vec![post])));
+    assert!(app.pictures.contains_key(&url("new")));
+    assert!(!app.pictures.contains_key(&url("old")));
+}
+
+#[test]
 fn a_launch_command_is_saved_when_lodestone_ends_at_once() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "Old School");
@@ -949,7 +1059,7 @@ fn the_simple_view_shows_who_plays_and_who_must_sign_in() {
         front: None,
     }]);
     assert!(w.sees("Lone Pine, RuneLite running"));
-    w.tell([Event::GameClosed(1)]);
+    w.tell([closed(1)]);
     assert!(!w.sees("running"));
     assert!(!w.sees("Rusty Nail"));
     w.click("Sign in to Old one#9012 again");
@@ -1011,9 +1121,9 @@ fn running_games_are_listed_until_they_close() {
     };
     w.tell([started(1, "Stonecutter"), started(2, "Lone Pine")]);
     assert!(w.sees("Stonecutter, RuneLite") && w.sees("Lone Pine, RuneLite"));
-    w.tell([Event::GameClosed(1)]);
+    w.tell([closed(1)]);
     assert!(!w.sees("Stonecutter, RuneLite") && w.sees("Lone Pine, RuneLite"));
-    w.tell([Event::GameClosed(2)]);
+    w.tell([closed(2)]);
     assert!(!w.sees("Running now"));
 }
 
@@ -1045,7 +1155,7 @@ fn a_click_on_a_running_game_brings_it_to_the_front() {
         assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["RuneLite"]);
         // Clicking never starts another one.
         assert!(w.commands.try_recv().is_err());
-        w.tell([Event::GameClosed(2)]);
+        w.tell([closed(2)]);
         assert!(!w.sees("Show RuneScape") && w.sees("Show RuneLite"));
     }
 }

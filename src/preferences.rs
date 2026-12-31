@@ -2,6 +2,7 @@
 //! `settings.json` belongs to the worker.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -190,17 +191,17 @@ impl Preferences {
     }
 
     /// Nothing here is worth an error at start: a file that can't be read
-    /// gives the defaults.
-    pub fn load(path: &Path) -> Self {
-        let found = match read(path) {
-            Ok(None) => Some(Self::default()),
-            Ok(Some(bytes)) => Self::parse(&bytes),
-            Err(e) => {
-                log::note("reading the choices of the window", &e);
-                None
-            }
+    /// gives the defaults, and whether that happened.
+    pub fn load(path: &Path) -> (Self, bool) {
+        let found = match files::patiently(|| std::fs::read(path)) {
+            Ok(bytes) => Self::parse(&bytes),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e.into()),
         };
-        let mut found = found.unwrap_or_else(|| {
+        let is_lost = found.is_err();
+        let mut found = found.unwrap_or_else(|e| {
+            // Says at most which character of the file is wrong.
+            log::note("reading the choices of the window", &e);
             // The next choice would overwrite it.
             let _ = std::fs::rename(path, path.with_extension("json.bad"));
             Self::default()
@@ -208,15 +209,15 @@ impl Preferences {
         if !NEWS_COUNTS.contains(&found.news_count) {
             found.news_count = Self::default().news_count;
         }
-        found
+        (found, is_lost)
     }
 
     /// Leaves out only what this version doesn't know, such as a background
     /// from a newer one.
-    fn parse(json: &[u8]) -> Option<Self> {
-        let mut fields: Map<String, Value> = serde_json::from_slice(json).ok()?;
+    fn parse(json: &[u8]) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut fields: Map<String, Value> = serde_json::from_slice(json)?;
         if fields.get("official_old_school") == Some(&true.into()) {
-            let official = serde_json::to_value(Client::OldSchool).ok()?;
+            let official = serde_json::to_value(Client::OldSchool)?;
             fields.entry("old_school_client").or_insert(official);
         }
         let fits = |name: &str, value: Value| {
@@ -232,7 +233,7 @@ impl Preferences {
             }
             fits(name, value.clone())
         });
-        serde_json::from_value(fields.into()).ok()
+        Ok(serde_json::from_value(fields.into())?)
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -240,21 +241,6 @@ impl Preferences {
             platform::create_private_dir(dir)?;
         }
         files::replace(path, &serde_json::to_vec_pretty(self)?)
-    }
-}
-
-/// `None` when it isn't there. Another program, such as a virus scanner, may
-/// hold the file for a moment.
-fn read(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
-    let mut tries = 10;
-    loop {
-        match std::fs::read(path) {
-            Ok(bytes) => return Ok(Some(bytes)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) if tries == 0 => return Err(e),
-            Err(_) => std::thread::sleep(Duration::from_millis(50)),
-        }
-        tries -= 1;
     }
 }
 
@@ -372,7 +358,7 @@ mod tests {
         };
         p.chosen.insert(Game::OldSchool, chosen);
         p.save(&path).unwrap();
-        assert_eq!(Preferences::load(&path), p);
+        assert_eq!(load(&path), p);
         // As 0.5.0 wrote it.
         for (old, client) in [
             (r#"{"official_old_school":true}"#, Client::OldSchool),
@@ -391,12 +377,12 @@ mod tests {
             } else {
                 Client::RuneLite
             };
-            assert_eq!(
-                Preferences::load(&path).client(Game::OldSchool),
-                client,
-                "{old}"
-            );
+            assert_eq!(load(&path).client(Game::OldSchool), client, "{old}");
         }
+    }
+
+    fn load(path: &Path) -> Preferences {
+        Preferences::load(path).0
     }
 
     #[test]
@@ -405,7 +391,7 @@ mod tests {
         let path = dir.path().join("window.json");
         let text = r#"{"launch_commands":{"old_school":"a %command%","rune_scape":"b %command%"}}"#;
         std::fs::write(&path, text).unwrap();
-        let commands = Preferences::load(&path).launch_commands;
+        let commands = load(&path).launch_commands;
         assert_eq!(commands[&Client::RuneLite], "a %command%");
         assert_eq!(commands[&Client::RuneScape], "b %command%");
     }
@@ -416,7 +402,7 @@ mod tests {
         let path = dir.path().join("window.json");
         // Reading a folder fails too, on every system.
         std::fs::create_dir(&path).unwrap();
-        assert_eq!(Preferences::load(&path), Preferences::default());
+        assert_eq!(load(&path), Preferences::default());
         Preferences::default().save(&path).unwrap();
         assert!(dir.path().join("window.json.bad").is_dir());
     }
@@ -437,7 +423,7 @@ mod tests {
             launch_commands: [(Client::RuneLite, "a %command%".into())].into(),
             ..Default::default()
         };
-        assert_eq!(Preferences::load(&path), expected);
+        assert_eq!(load(&path), expected);
     }
 
     #[test]
@@ -445,7 +431,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("window.json");
         std::fs::write(&path, "{\"news_count\":").unwrap();
-        Preferences::load(&path).save(&path).unwrap();
+        let (prefs, is_lost) = Preferences::load(&path);
+        assert!(is_lost);
+        prefs.save(&path).unwrap();
+        assert!(!Preferences::load(&path).1);
         let kept = std::fs::read_to_string(dir.path().join("window.json.bad")).unwrap();
         assert_eq!(kept, "{\"news_count\":");
     }
@@ -464,7 +453,7 @@ mod tests {
             });
         }
         saver.finish(long);
-        assert_eq!(Preferences::load(&path).account_order, ["49"]);
+        assert_eq!(load(&path).account_order, ["49"]);
         assert!(!saver.take_failure());
 
         std::fs::create_dir(dir.path().join("window.json.tmp")).unwrap();
@@ -478,7 +467,7 @@ mod tests {
     fn missing_damaged_and_older_files_give_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("window.json");
-        assert_eq!(Preferences::load(&path), Preferences::default());
+        assert_eq!(load(&path), Preferences::default());
         for text in [
             "",
             "{",
@@ -488,7 +477,7 @@ mod tests {
             "{}",
         ] {
             std::fs::write(&path, text).unwrap();
-            assert_eq!(Preferences::load(&path), Preferences::default(), "{text}");
+            assert_eq!(load(&path), Preferences::default(), "{text}");
         }
     }
 }

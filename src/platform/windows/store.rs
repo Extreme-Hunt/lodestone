@@ -206,8 +206,11 @@ mod tests {
         assert_eq!(store.load("sub1").unwrap(), Some(other));
         // The temporary file is gone.
         assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 1);
+        // Left behind when the computer stopped in the middle of saving.
+        fs::write(crate::files::unfinished(&store.path("sub1")), "login").unwrap();
         store.delete("sub1").unwrap();
         assert_eq!(store.load("sub1").unwrap(), None);
+        assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 0);
     }
 
     #[test]

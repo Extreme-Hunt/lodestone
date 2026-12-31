@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Globalization::{CP_ACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte};
+use windows_sys::Win32::Globalization::{
+    CP_ACP, CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte,
+};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     JobObjectBasicAccountingInformation, QueryInformationJobObject,
@@ -237,7 +239,9 @@ fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
 /// Java reads its options in the ANSI code page. Anything that page can't
 /// hold would silently turn into another path.
 pub fn java_can_read(text: &str) -> bool {
-    if text.is_empty() {
+    // UTF-8 holds every letter, and Windows refuses the question below for it.
+    // SAFETY: takes no arguments and only returns a number.
+    if text.is_empty() || unsafe { GetACP() } == CP_UTF8 {
         return true;
     }
     let text: Vec<u16> = text.encode_utf16().collect();
@@ -303,7 +307,7 @@ mod tests {
         assert!(java_can_read(""));
         // No ANSI code page holds both of these (UTF-8 does).
         // SAFETY: takes no arguments and only returns a number.
-        let utf8 = unsafe { windows_sys::Win32::Globalization::GetACP() } == 65001;
+        let utf8 = unsafe { GetACP() } == CP_UTF8;
         assert_eq!(java_can_read("C:\\Users\\Жук\\日本"), utf8);
     }
 

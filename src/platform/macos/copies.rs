@@ -59,10 +59,7 @@ pub fn ready(app: &App, original: &Path, folder: &Path) -> Result<PathBuf, Launc
         if !is_good || (app.is_outdated)(&copy, original) {
             match make(app, original, folder) {
                 // Such as on a full disk. The older version works too.
-                Err(e) if is_good => {
-                    log::note("updating a copy of a game", &e);
-                    return Ok(copy);
-                }
+                Err(e) if is_good => log::note("updating a copy of a game", &e),
                 made => made?,
             }
         }
@@ -510,6 +507,22 @@ pub(super) mod tests {
         std::fs::write(copy.join("Contents/Resources/text"), "x").unwrap();
         let failed = ready(&always, &s.original, &s.folder("1"));
         assert!(matches!(failed, Err(LaunchError::Copy(_))));
+    }
+
+    #[test]
+    fn a_copy_that_a_failed_update_damaged_does_not_start() {
+        let s = Setup::new("1");
+        s.ready("1").unwrap();
+        let damages = App {
+            is_outdated: &|copy, _| {
+                std::fs::write(copy.join("Contents/Resources/text"), "x").unwrap();
+                true
+            },
+            ..TEST
+        };
+        std::fs::remove_dir_all(&s.original).unwrap();
+        let failed = ready(&damages, &s.original, &s.folder("1"));
+        assert!(matches!(failed, Err(LaunchError::Verify(_))), "{failed:?}");
     }
 
     #[test]

@@ -16,7 +16,7 @@ use std::fs::File;
 use std::io::Result;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, SystemTime};
 
 use rustix::fs::{FlockOperation, flock};
@@ -84,26 +84,35 @@ pub fn run_helper(args: &[OsString]) -> bool {
     log::start(&super::settings_dir());
     if let Err(e) = run(app.as_ref(), folder.as_ref(), &super::games_home(), rest) {
         log::note("running RuneScape", &e);
+        // Lodestone tells the user when that is right after the start.
+        std::process::exit(1);
     }
     true
 }
 
-/// Returns when the game has ended.
+fn well(status: ExitStatus) -> Result<()> {
+    if status.success() {
+        return Ok(());
+    }
+    Err(std::io::Error::other(status.to_string()))
+}
+
+/// Returns when the game has ended, with an error if it didn't end well.
 fn run(app: &Path, folder: &Path, user_home: &Path, args: &[OsString]) -> Result<()> {
     let start = |home: &Path| start(&app.join(RS3_EXE), args, home);
     // Held until the end, so that a second game doesn't replace the first one.
     let _only = match prepare(app, folder, user_home).and_then(|()| only_one(folder)) {
         Ok(Some(lock)) => lock,
-        Ok(None) => return start(user_home)?.wait().map(drop),
+        Ok(None) => return start(user_home)?.wait().and_then(well),
         Err(e) => {
             log::note("preparing an app for RuneScape", &e);
-            return start(user_home)?.wait().map(drop);
+            return start(user_home)?.wait().and_then(well);
         }
     };
     let file = std::fs::canonicalize(folder)?.join(GAME_APP).join(GAME_EXE);
     let mut launcher = start(&folder.join(HOME))?;
     let Some((held, game_args)) = wait_for_game(&mut launcher, &file)? else {
-        return Ok(());
+        return launcher.wait().and_then(well);
     };
     kill_process(held.pid, Signal::STOP)?;
     let mut game = match self::start(&file, &game_args, user_home) {
@@ -112,7 +121,7 @@ fn run(app: &Path, folder: &Path, user_home: &Path, args: &[OsString]) -> Result
             log::note("starting RuneScape from its own app", &e);
             // Then that one is the game.
             kill_process(held.pid, Signal::CONT)?;
-            return launcher.wait().map(drop);
+            return launcher.wait().and_then(well);
         }
     };
     let ended = game.wait();
@@ -120,7 +129,7 @@ fn run(app: &Path, folder: &Path, user_home: &Path, args: &[OsString]) -> Result
     std::thread::sleep(Duration::from_secs(1));
     held.end();
     end(&mut launcher)?;
-    ended.map(drop)
+    ended.and_then(well)
 }
 
 /// The launcher or the game, with only its home folder changed.
@@ -594,6 +603,20 @@ mod tests {
         std::fs::write(s.app.join(RS3_EXE), "#!/bin/bash\nexit 0\n").unwrap();
         s.run().join().unwrap();
         assert!(!s.has_game());
+    }
+
+    #[test]
+    fn a_launcher_that_fails_is_told_to_lodestone() {
+        let s = Setup::new("");
+        let run = || run(&s.app, &s.folder, &s.home, &[]);
+        std::fs::write(s.app.join(RS3_EXE), "#!/bin/bash\nexit 7\n").unwrap();
+        assert!(run().unwrap_err().to_string().ends_with(": 7"));
+        // Also when no app can be made for the game.
+        std::fs::remove_dir_all(&s.folder).unwrap();
+        std::fs::write(&s.folder, "").unwrap();
+        assert!(run().unwrap_err().to_string().ends_with(": 7"));
+        std::fs::remove_file(s.app.join(RS3_EXE)).unwrap();
+        assert!(run().is_err());
     }
 
     /// Not a test by itself: a program that starts the helper, or the helper.

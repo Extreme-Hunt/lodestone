@@ -24,6 +24,10 @@ const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 /// one goes, so nothing is lost when that fails halfway.
 const NAMES: [&str; 2] = ["all-accounts-1", "all-accounts-2"];
 
+/// No account is called this: theirs are made by Jagex and longer.
+const PROBE: &str = "check";
+const CANNOT_SAVE: &str = "Lodestone can't save logins right now — allow it when macOS asks, check your free disk space and try again";
+
 /// Secrets in the file-based login keychain. Up to 0.5.0 every account had an
 /// item of its own, named after its `sub`; those are taken over when they are
 /// used.
@@ -167,12 +171,27 @@ impl KeychainStore {
 }
 
 impl SecretStore for KeychainStore {
-    /// macOS asks for access now, and not after a sign-in.
+    /// macOS asks for access now, and not after a sign-in. Reading works on a
+    /// full disk too, so this also writes as much as many logins take.
     fn check(&self) -> Result<(), StoreError> {
+        let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         match self.read() {
-            Ok(_) | Err(StoreError::Corrupt) => Ok(()),
-            Err(e) => Err(e),
+            Ok(_) | Err(StoreError::Corrupt) => {}
+            Err(e) => return Err(e),
         }
+        let written = self.remove(PROBE).and_then(|()| {
+            let added = self.items.add(&self.service, PROBE, &[0; 16 * 1024]);
+            added.map_err(refused)
+        });
+        written.map_err(|e| {
+            log::note("checking whether a login can be saved", &e);
+            StoreError::Unavailable(CANNOT_SAVE)
+        })?;
+        // The next time removes it otherwise.
+        if let Err(e) = self.remove(PROBE) {
+            log::note("removing what checked the keychain", &e);
+        }
+        Ok(())
     }
 
     fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
@@ -443,6 +462,24 @@ mod tests {
         let all = items.items.lock().unwrap();
         assert_eq!(all.len(), 1);
         assert!(all.values().all(|(by, _)| *by == "lodestone"));
+    }
+
+    #[test]
+    fn check_tells_when_saving_would_fail_and_leaves_nothing() {
+        let (items, store) = store();
+        store.save("a", &login("1")).unwrap();
+        let before = items.names();
+        store.check().unwrap();
+        assert_eq!(items.names(), before);
+        // Such as on a full disk.
+        items.fail(&["add check"]);
+        assert!(matches!(store.check(), Err(StoreError::Unavailable(_))));
+        assert_eq!(store.load("a").unwrap(), Some(login("1")));
+        // One that stayed behind is no problem.
+        items.fail(&[]);
+        items.plant("check", "an older lodestone", b"");
+        store.check().unwrap();
+        assert_eq!(items.names(), before);
     }
 
     struct Cleanup(KeychainStore);

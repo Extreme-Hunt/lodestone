@@ -16,7 +16,8 @@ pub struct PasswordStore;
 
 const NO_STORE: &str = "Lodestone keeps logins in your desktop's password store, but none is running — set up GNOME Keyring or KDE Wallet and try again";
 const LOCKED: &str = "Your password store is locked — unlock it when asked, then try again";
-const NO_ANSWER: &str = "Your password store didn't answer — try again";
+const NO_ANSWER: &str =
+    "Your password store didn't answer or couldn't save — check your free disk space and try again";
 
 fn store_error(e: Error) -> StoreError {
     crate::log::note("asking the password store", &e);
@@ -55,7 +56,17 @@ impl SecretStore for PasswordStore {
     fn check(&self) -> Result<(), StoreError> {
         let service = connect()?;
         let keyring = service.get_default_collection().map_err(store_error)?;
-        keyring.unlock().map_err(store_error)
+        keyring.unlock().map_err(store_error)?;
+        // Unlocking works on a full disk too, so write as much as a login takes.
+        let (label, zeros) = ("Lodestone: checking", [0; 16 * 1024]);
+        let probe = keyring
+            .create_item(label, attributes("check"), &zeros, true, "text/plain")
+            .map_err(store_error)?;
+        // The next one replaces it otherwise.
+        if let Err(e) = probe.delete() {
+            crate::log::note("removing what checked the password store", &e);
+        }
+        Ok(())
     }
 
     /// Something unreadable counts as missing: signing in again replaces it.
@@ -136,6 +147,8 @@ mod tests {
             session_id: Secret::new(session),
         };
         store.check().unwrap();
+        let service = connect().unwrap();
+        assert!(items(&service, "check").unwrap().is_empty());
         store.delete(sub).unwrap();
         assert_eq!(store.load(sub).unwrap(), None);
         store.save(sub, &secrets("one")).unwrap();

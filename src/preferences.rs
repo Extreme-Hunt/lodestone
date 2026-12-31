@@ -191,25 +191,32 @@ impl Preferences {
     }
 
     /// Nothing here is worth an error at start: a file that can't be read
-    /// gives the defaults, and whether that happened.
-    pub fn load(path: &Path) -> (Self, bool) {
+    /// gives the defaults, and what happened to it.
+    pub fn load(path: &Path) -> (Self, Option<Lost>) {
         let found = match files::patiently(|| std::fs::read(path)) {
             Ok(bytes) => Self::parse(&bytes),
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e.into()),
         };
-        let is_lost = found.is_err();
+        let mut lost = None;
         let mut found = found.unwrap_or_else(|e| {
             // Says at most which character of the file is wrong.
             log::note("reading the choices of the window", &e);
             // The next choice would overwrite it.
-            let _ = std::fs::rename(path, path.with_extension("json.bad"));
+            let kept = std::fs::rename(path, path.with_extension("json.bad"));
+            lost = Some(match kept {
+                Ok(()) => Lost::KeptAside,
+                Err(e) => {
+                    log::note("keeping the old choices", &e);
+                    Lost::StillThere
+                }
+            });
             Self::default()
         });
         if !NEWS_COUNTS.contains(&found.news_count) {
             found.news_count = Self::default().news_count;
         }
-        (found, is_lost)
+        (found, lost)
     }
 
     /// Leaves out only what this version doesn't know, such as a background
@@ -242,6 +249,15 @@ impl Preferences {
         }
         files::replace(path, &serde_json::to_vec_pretty(self)?)
     }
+}
+
+/// A file with choices that couldn't be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lost {
+    /// Now it is `window.json.bad`.
+    KeptAside,
+    /// Such as when another program holds it. Saving would overwrite it.
+    StillThere,
 }
 
 /// Saves on a thread of its own, so the window never waits for the disk.
@@ -427,14 +443,25 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_cannot_be_kept_aside_is_not_called_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        std::fs::write(&path, "{").unwrap();
+        // A file can't take the place of a folder.
+        std::fs::create_dir(dir.path().join("window.json.bad")).unwrap();
+        assert_eq!(Preferences::load(&path).1, Some(Lost::StillThere));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
+    }
+
+    #[test]
     fn a_damaged_file_is_kept_apart() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("window.json");
         std::fs::write(&path, "{\"news_count\":").unwrap();
-        let (prefs, is_lost) = Preferences::load(&path);
-        assert!(is_lost);
+        let (prefs, lost) = Preferences::load(&path);
+        assert_eq!(lost, Some(Lost::KeptAside));
         prefs.save(&path).unwrap();
-        assert!(!Preferences::load(&path).1);
+        assert_eq!(Preferences::load(&path).1, None);
         let kept = std::fs::read_to_string(dir.path().join("window.json.bad")).unwrap();
         assert_eq!(kept, "{\"news_count\":");
     }

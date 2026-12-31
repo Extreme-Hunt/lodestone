@@ -13,7 +13,8 @@ pub fn replace(path: &Path, data: &[u8]) -> Result<()> {
         let mut file = File::create(&tmp)?;
         file.write_all(data)?;
         file.sync_all()?;
-        fs::rename(&tmp, path)
+        drop(file);
+        patiently(|| fs::rename(&tmp, path))
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -87,6 +88,22 @@ mod tests {
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn replace_waits_for_a_program_that_holds_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.json");
+        // A folder can't be replaced by a file, until it is gone.
+        fs::create_dir(&path).unwrap();
+        let held = path.clone();
+        let other = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            fs::remove_dir(held).unwrap();
+        });
+        replace(&path, b"new").unwrap();
+        other.join().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     }
 
     #[test]

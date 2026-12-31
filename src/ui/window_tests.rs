@@ -26,7 +26,7 @@ use crate::feeds::news::Post;
 use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
-use crate::preferences::{Background, Chosen, Preferences};
+use crate::preferences::{Background, Chosen, Lost, Preferences};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
@@ -792,17 +792,61 @@ fn a_game_that_stops_at_once_is_not_silent() {
     let failed = |id| Event::GameClosed { id, failed: true };
     w.tell([game(1), failed(1)]);
     assert!(w.sees("RuneLite stopped right after it started as Lone Pine — try again"));
-    let commands = &mut w.harness.state_mut().prefs.launch_commands;
-    commands.insert(Client::RuneLite, "run %command%".into());
+    // A second one doesn't hide the first.
+    w.tell([Event::Error("Main needs to sign in again".into())]);
     w.tell([game(2), failed(2)]);
-    assert!(w.sees("check its launch command in Settings"));
+    assert!(w.sees("Main needs to sign in again") && w.sees("RuneLite stopped"));
+
+    let mut advice = |change: &dyn Fn(&mut Preferences), text: &str| {
+        w.harness.state_mut().message = None;
+        change(&mut w.harness.state_mut().prefs);
+        w.tell([game(3), failed(3)]);
+        assert!(w.sees(text), "{text}");
+    };
+    let command = |client: Client| {
+        move |prefs: &mut Preferences| {
+            let commands = [(client, "run %command%".into())];
+            prefs.launch_commands = commands.into();
+        }
+    };
+    advice(&command(Client::RuneScape), "as Lone Pine — try again");
+    advice(
+        &command(Client::RuneLite),
+        "check its launch command in Settings",
+    );
+    if crate::platform::CHOOSES_RUNELITE {
+        return;
+    }
+    advice(
+        &|prefs| {
+            prefs.launch_commands.clear();
+            prefs.runelite_jar = Some("my.jar".into());
+        },
+        "check your own RuneLite jar in Settings",
+    );
+}
+
+#[test]
+fn choices_that_are_still_there_are_not_overwritten() {
+    let web = FakeWeb::default();
+    let mut w = Window::finding(web.clone(), web, SIZE, b"{");
+    let path = w.dir.path().join("window.json");
+    std::fs::rename(w.dir.path().join("window.json.bad"), &path).unwrap();
+    w.harness.state_mut().take_lost(Lost::StillThere);
+    w.harness.run_steps(3);
+    assert!(w.sees("restart Lodestone") && w.sees("isn’t saved"));
+    w.click("Simple view");
+    w.harness.state().saver.finish(Duration::from_secs(20));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
 }
 
 #[test]
 fn silent_servers_are_soon_asked_less_often() {
     let web = FakeWeb::default();
+    let mut w = simple(web.clone());
+    // Only now, as how often it asks while it opens depends on the computer.
     *web.silent.lock().unwrap() = vec![""];
-    let mut w = simple(web);
+    // From the first of these on, time only goes by here.
     let mut wait = |seconds: f64| {
         let asked = |w: &Window| w.harness.state().servers_asked_at[&Game::OldSchool];
         let before = asked(&w);
@@ -812,11 +856,10 @@ fn silent_servers_are_soon_asked_less_often() {
         w.settle();
         asked(&w) > before
     };
-    // How often it asked while the window opened depends on the computer.
-    let soon = (0..10).take_while(|_| wait(31.0)).count();
-    assert!((1..4).contains(&soon), "{soon}");
-    assert!(!wait(31.0));
-    assert!(wait(60.0));
+    assert!(wait(121.0));
+    let asked = [31.0; 6].map(&mut wait);
+    assert_eq!(asked, [true, true, true, false, false, false]);
+    assert!(wait(31.0));
 }
 
 #[test]

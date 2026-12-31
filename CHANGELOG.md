@@ -21,6 +21,7 @@ text of its release.
 - **Without a mouse:** the keyboard stays on a button after you used it, and goes back to it when its menu closes. Before, you started at the top of the window again.
 - **When something goes wrong:** `log.txt` now also says why Jagex refused a login and why an update of Lodestone or the news failed. A full disk is named as such, a game that stops right after its start is no longer silent, and without internet no empty sign-in window opens.
 - **Removing an account:** Lodestone tells you when Jagex couldn’t be told. When you sign in again, your older login ends.
+- **Your logins are safer:** before Lodestone renews one, it makes sure that the new one can be saved, also on a full disk.
 - **Your choices are safer:** when the file with them can’t be read, it is kept as `window.json.bad` and no longer replaced, and Lodestone says so.
 - **Windows with UTF-8 for all programs:** RuneLite no longer refuses to start there.
 - **Settings:** in a narrow window, long texts are no longer cut off.

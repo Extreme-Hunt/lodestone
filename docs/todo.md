@@ -33,4 +33,5 @@
 7. **Full review**: compared with [what is good enough](quality.md)
    - [x] Round 1: five reviewers, about 35 points, all fixed
    - [x] Round 2: three reviewers, 4 important and 14 smaller points, all fixed. One was a mistake in a fix of round 1
+   - [x] Round 3: three reviewers, nothing critical, 1 important and 7 smaller points, all fixed
    - Known and left: in a Flatpak, which isn't there yet, switching "start by itself" can hold the window for 3 seconds

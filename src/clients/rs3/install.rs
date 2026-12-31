@@ -220,7 +220,7 @@ pub fn ensure_installed(
     installed_id: Option<&str>,
     progress: &dyn Fn(f32),
 ) -> Result<InstallOutcome, Rs3Error> {
-    recover_interrupted_swap(layout, install_dir);
+    recover_interrupted_swap(layout, install_dir, &|a, b| fs::rename(a, b));
     let manifest_url = https_url(layout.manifest_url)?;
     let manifest = fetch_doc(fetch, &manifest_url)?;
     let prod = parse_production(
@@ -386,7 +386,11 @@ fn swap_with(
 
 /// After a crash, all parts are those of one version again, and nothing stays
 /// behind.
-fn recover_interrupted_swap(layout: &Layout, install_dir: &Path) {
+fn recover_interrupted_swap(
+    layout: &Layout,
+    install_dir: &Path,
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) {
     let swapping = install_dir.join(SWAPPING);
     let waits = |part: &Part| swapping.join(part.name).exists();
     // When everything is back after a failure, a file that was in use can
@@ -394,7 +398,9 @@ fn recover_interrupted_swap(layout: &Layout, install_dir: &Path) {
     let has_moved =
         |part: &Part| part.old(install_dir).exists() || !install_dir.join(part.name).exists();
     let is_halfway = layout.parts.iter().any(waits) && layout.parts.iter().any(has_moved);
-    for part in layout.parts {
+    // In the reverse order, so that a stop halfway here looks like an earlier
+    // one in the swap itself.
+    for part in layout.parts.iter().rev() {
         let current = install_dir.join(part.name);
         let old = part.old(install_dir);
         // A new part without an old one was moved in already.
@@ -402,7 +408,7 @@ fn recover_interrupted_swap(layout: &Layout, install_dir: &Path) {
             let _ = remove(&current);
         }
         if !current.exists() && old.exists() {
-            let _ = fs::rename(&old, &current);
+            let _ = rename(&old, &current);
         }
     }
     let _ = remove(&swapping);
@@ -416,7 +422,9 @@ fn recover_interrupted_swap(layout: &Layout, install_dir: &Path) {
 
 #[cfg(test)]
 pub mod tests {
+    use std::cell::Cell;
     use std::collections::HashMap;
+    use std::panic::AssertUnwindSafe;
     use std::sync::Mutex;
 
     use base64::Engine;
@@ -1116,7 +1124,17 @@ pub mod tests {
             for (name, text) in files {
                 fs::write(path(name), text).unwrap();
             }
-            recover_interrupted_swap(&PARTS, dir.path());
+            // The first time, the computer stops again halfway.
+            let renamed = Cell::new(false);
+            let stops = |from: &Path, to: &Path| {
+                if renamed.replace(true) {
+                    std::panic::resume_unwind(Box::new("stop"));
+                }
+                fs::rename(from, to)
+            };
+            let recover = || recover_interrupted_swap(&PARTS, dir.path(), &stops);
+            let _ = std::panic::catch_unwind(AssertUnwindSafe(recover));
+            recover_interrupted_swap(&PARTS, dir.path(), &|a, b| fs::rename(a, b));
             for part in ["a", "b"] {
                 let says = fs::read_to_string(path(part)).unwrap();
                 assert_eq!(says, version, "{part} of {files:?}");
@@ -1128,7 +1146,7 @@ pub mod tests {
         fs::create_dir(dir.path().join(SWAPPING)).unwrap();
         fs::write(dir.path().join(".swapping/b"), "1").unwrap();
         fs::write(dir.path().join("a"), "1").unwrap();
-        recover_interrupted_swap(&PARTS, dir.path());
+        recover_interrupted_swap(&PARTS, dir.path(), &|a, b| fs::rename(a, b));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 

@@ -96,6 +96,8 @@ The pictures in the README, with made-up accounts and news:
 
 On Windows add `+stable-x86_64-pc-windows-gnu` after `cargo` if that isn't your
 default toolchain. GitHub runs the checks for every change (`.github/workflows/ci.yml`).
+Those on a Mac only run for a release, with `[mac]` in the commit message, or with
+`gh workflow run ci.yml --ref <branch>`; without them they count as passed.
 
 | To change | Edit |
 |-----------|------|

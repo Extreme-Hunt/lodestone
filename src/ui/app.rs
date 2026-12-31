@@ -32,7 +32,7 @@ use crate::feeds::servers::Servers;
 use crate::feeds::update::Version;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
 use crate::platform;
-use crate::preferences::{Background, Chosen, Preferences, Saver};
+use crate::preferences::{Background, Chosen, Lost, Preferences, Saver};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
@@ -43,6 +43,7 @@ const MESSAGE_SECONDS: f64 = 7.0;
 /// For the worker and the disk, when Lodestone closes.
 pub const FINISHING: Duration = Duration::from_secs(5);
 const LOST_PREFERENCES: &str = "Your choices for this window couldn’t be read, so they are the usual ones again. The old file is kept as window.json.bad, next to log.txt";
+const UNREAD_PREFERENCES: &str = "Your choices for this window couldn’t be read. They are still there: restart Lodestone to try again. What you change until then isn’t saved";
 const OPENING: Duration = Duration::from_secs(10);
 const NOTICE_SECONDS: f64 = 5.0 * 60.0;
 const SERVERS_SECONDS: f64 = 2.0 * 60.0;
@@ -87,7 +88,7 @@ pub struct Parts {
     pub preferences: PathBuf,
     pub prefs: Preferences,
     /// They were there, but could not be read.
-    pub lost_prefs: bool,
+    pub lost_prefs: Option<Lost>,
     pub finish: SharedFinish,
     pub open_address: OpenAddress,
     pub startup: Box<dyn Startup>,
@@ -223,6 +224,8 @@ pub struct LodestoneApp {
     /// Looked up again each time the settings open.
     pub(super) starts_by_itself: Option<bool>,
     pub(super) prefs: Preferences,
+    /// Not while the file has choices that could not be read.
+    may_save: bool,
 
     pub(super) accounts: Vec<AccountEntry>,
     has_accounts_list: bool,
@@ -344,20 +347,30 @@ impl LodestoneApp {
             picking: None,
             opening: vec![],
             prefs: parts.prefs,
+            may_save: true,
         };
-        if parts.lost_prefs {
-            app.error(LOST_PREFERENCES);
-        }
         match parts.updated {
             Some(Ok(version)) => app.say(format!("Lodestone is updated to {version}")),
             Some(Err(why)) => app.stop_updating(&why),
             None => {}
+        }
+        if let Some(lost) = parts.lost_prefs {
+            app.take_lost(lost);
         }
         app.update_tray();
         app.loader.ask(Want::Wall(app.prefs.background));
         // Also shown at news without a picture.
         app.loader.ask(Want::Preview(Background::Castle));
         app
+    }
+
+    /// The choices of an earlier run couldn't be read.
+    pub(super) fn take_lost(&mut self, lost: Lost) {
+        self.may_save = lost == Lost::KeptAside;
+        self.add_error(match lost {
+            Lost::KeptAside => LOST_PREFERENCES,
+            Lost::StillThere => UNREAD_PREFERENCES,
+        });
     }
 
     // ---- What happens to the window ----
@@ -413,6 +426,19 @@ impl LodestoneApp {
             is_error: true,
             until: None,
         });
+    }
+
+    /// Below an error that is there already.
+    fn add_error(&mut self, text: &str) {
+        match &mut self.message {
+            Some(earlier) if earlier.is_error => {
+                if !earlier.text.contains(text) {
+                    earlier.text += "\n";
+                    earlier.text += text;
+                }
+            }
+            _ => self.error(text),
+        }
     }
 
     /// Also when closing leads to the tray.
@@ -505,15 +531,7 @@ impl LodestoneApp {
                     Self::message_seconds(ctx, message);
                 }
             }
-            Event::Error(text) => match &mut self.message {
-                Some(earlier) if earlier.is_error => {
-                    if !earlier.text.contains(&text) {
-                        earlier.text += "\n";
-                        earlier.text += &text;
-                    }
-                }
-                _ => self.error(text),
-            },
+            Event::Error(text) => self.add_error(&text),
             Event::GameStarted {
                 character_id,
                 id,
@@ -537,7 +555,7 @@ impl LodestoneApp {
                 let closed = self.running.iter().position(|game| game.id == id);
                 let closed = closed.map(|at| self.running.remove(at));
                 if let Some(game) = closed.filter(|_| failed) {
-                    self.error(self.stopped_at_once(&game));
+                    self.add_error(&self.stopped_at_once(&game));
                 }
             }
             Event::Idle => self.finish_task(),
@@ -548,10 +566,14 @@ impl LodestoneApp {
         let RunningGame {
             client, character, ..
         } = game;
-        let advice = if self.prefs.launch_commands.is_empty() {
-            "try again"
-        } else {
+        let has_command = |c: &Client| c.name() == *client;
+        let has_own_jar = !platform::CHOOSES_RUNELITE && self.prefs.runelite_jar.is_some();
+        let advice = if self.prefs.launch_commands.keys().any(has_command) {
             "check its launch command in Settings, and try again"
+        } else if has_own_jar && *client == Client::RuneLite.name() {
+            "check your own RuneLite jar in Settings, or use the official one"
+        } else {
+            "try again"
         };
         format!("{client} stopped right after it started as {character} — {advice}")
     }
@@ -757,7 +779,9 @@ impl LodestoneApp {
     }
 
     pub(super) fn save_preferences(&mut self) {
-        self.saver.save(self.prefs.clone());
+        if self.may_save {
+            self.saver.save(self.prefs.clone());
+        }
     }
 
     /// Which background is on screen.

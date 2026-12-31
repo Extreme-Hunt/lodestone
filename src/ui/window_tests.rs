@@ -15,7 +15,7 @@ use tempfile::TempDir;
 use url::Url;
 
 use super::app::{Feed, LodestoneApp, Parts, Picture, Reopen, SIMPLE_SIZE, START_SIZE as SIZE};
-use super::theme;
+use super::{surface, theme};
 use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
@@ -1475,6 +1475,68 @@ fn cut_off(w: &Window) -> Vec<String> {
         look(&shape.shape, &mut cut);
     }
     cut
+}
+
+#[test]
+fn nothing_beside_the_news_is_cut_off() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for size in [SIZE, vec2(720.0, 560.0)] {
+            let prefs = Preferences {
+                theme,
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let mut w = Window::remembering(web.clone(), web, size, &prefs);
+            w.tell([Event::AccountsChanged(vec![]), Event::Idle]);
+            assert!(w.sees("Sign in to Jagex"));
+            let check = |w: &Window, when: &str| {
+                let cut = cut_off(w);
+                assert!(cut.is_empty(), "{theme:?}, {size}, {when}: {cut:?}");
+            };
+            check(&w, "without an account");
+            w = w.with_accounts();
+            check(&w, "with accounts");
+            w.click("Dragonwilds");
+            check(&w, "Dragonwilds");
+            w.click("Old School");
+            w.click("Play");
+            check(&w, "starting");
+            for done in [0.05, 0.62, 1.0] {
+                w.tell([Event::Progress(done)]);
+                check(&w, "downloading");
+            }
+        }
+    }
+}
+
+#[test]
+fn shadows_fade_with_their_text() {
+    use eframe::egui::{Align2, Color32, Context, FontId, RawInput};
+    let shadows = |color: Color32| {
+        let ctx = Context::default();
+        theme::apply(&ctx, Theme::RuneScape);
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            let font = FontId::proportional(16.0);
+            ui.painter()
+                .text(Default::default(), Align2::LEFT_TOP, "Play", font, color);
+            surface::shadows(ui.ctx());
+        });
+        output.textures_delta.clear();
+        let mut found = vec![];
+        for clipped in output.shapes {
+            if let Shape::Vec(both) = clipped.shape {
+                for shape in both {
+                    if let Shape::Text(text) = shape {
+                        found.extend(text.override_text_color);
+                    }
+                }
+            }
+        }
+        found
+    };
+    assert_eq!(shadows(Color32::WHITE), [Color32::BLACK]);
+    let faded = Color32::from_white_alpha(100);
+    assert_eq!(shadows(faded), [Color32::from_black_alpha(100)]);
 }
 
 #[test]

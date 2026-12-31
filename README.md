@@ -127,7 +127,7 @@ open Lodestone again, or right-click it to quit.
 In **Settings**, under **Old School** and **RuneScape**:
 
 - **Game client** chooses between RuneLite, HDOS and Jagex's official client for Old School (Windows and Mac). The same
-  menu is below Play.
+  buttons are below Play.
 - **Configure RuneLite** opens RuneLite's own launch options for all accounts, such as memory, scale and safe mode.
 - **Your own RuneLite jar** starts a RuneLite that you built yourself (Windows and Linux). Lodestone can't check
   that file, and it gets your login, so only use one that you trust.

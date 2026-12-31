@@ -42,5 +42,5 @@
    - [x] Choices as buttons
    - [x] Themes, and the choice in Settings
    - [x] Pictures checked in both themes and in the smallest window
-   - [ ] Review
+   - [x] Review: one reviewer, 1 important and 4 small points, all fixed
    - [ ] Tried on a Mac

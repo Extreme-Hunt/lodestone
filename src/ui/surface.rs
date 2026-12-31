@@ -247,16 +247,20 @@ pub fn shadows(ctx: &egui::Context) {
             for n in 0..count {
                 list.mutate_shape(ShapeIdx(n), |clipped| {
                     if let Shape::Text(text) = &clipped.shape {
-                        let color = text.override_text_color.or_else(|| {
-                            let first = text.galley.job.sections.first()?;
-                            Some(first.format.color)
-                        });
-                        if color == Some(theme::DARK_TEXT) {
+                        let first = text.galley.job.sections.first();
+                        let color = text
+                            .override_text_color
+                            .or(first.map(|section| section.format.color))
+                            .filter(|&color| color != Color32::PLACEHOLDER)
+                            .unwrap_or(text.fallback_color);
+                        // An emoji keeps its colours, so its shadow would be a second one.
+                        let mut glyphs = text.galley.rows.iter().flat_map(|row| &row.glyphs);
+                        if color == theme::DARK_TEXT || glyphs.any(|glyph| glyph.is_color) {
                             return;
                         }
                         let mut shadow = text.clone();
                         shadow.pos += vec2(1.0, 1.0);
-                        shadow.override_text_color = Some(Color32::BLACK);
+                        shadow.override_text_color = Some(Color32::from_black_alpha(color.a()));
                         let both = vec![shadow.into(), clipped.shape.clone()];
                         clipped.shape = Shape::Vec(both);
                     }

@@ -163,6 +163,16 @@ pub fn carved(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("carved".into()))
 }
 
+/// The same, and then smaller and smaller ones for a text that doesn't fit.
+pub fn carved_or_smaller(size: f32) -> impl Iterator<Item = FontId> {
+    let sizes = match current() {
+        Theme::RuneScape => (14..=size as u32).rev().map(|size| size as f32).collect(),
+        Theme::OldSchool => vec![2.0 * PIXELS, PIXELS],
+    };
+    let carved = |size| FontId::new(size, FontFamily::Name("carved".into()));
+    sizes.into_iter().map(carved)
+}
+
 /// The theme's fonts first, egui's own behind them for letters they don't have.
 fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();

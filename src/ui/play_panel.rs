@@ -172,7 +172,7 @@ impl LodestoneApp {
         let (name, account, warn) = match self.current() {
             None => (
                 "No account yet".to_owned(),
-                "Your characters appear here".to_owned(),
+                "Characters appear here".to_owned(),
                 false,
             ),
             Some(_) if self.is_all_hidden() => (
@@ -521,8 +521,13 @@ fn paint_play(ui: &Ui, rect: Rect, text: &str, lit: bool, hot: bool, progress: O
     let painter = ui.painter();
     let color = surface::play(painter, rect, lit, hot, progress);
     let face = rect.shrink(4.0);
-    let font = theme::carved(22.0);
-    let galley = widgets::lines(ui, text, font, color, face.width() - 8.0, 1);
+    let width = face.width() - 8.0;
+    let line = |text: &str, font| widgets::lines(ui, text, font, color, width, 1);
+    // A download keeps the size that also fits its end.
+    let longest = progress.map_or(text, |_| "Downloading 100%");
+    let mut fonts = theme::carved_or_smaller(22.0);
+    let font = fonts.find(|font| !line(longest, font.clone()).elided);
+    let galley = line(text, font.unwrap_or_else(|| theme::semibold(14.0)));
     let at = face.center() - galley.size() / 2.0;
     painter.galley(at, galley, color);
 }

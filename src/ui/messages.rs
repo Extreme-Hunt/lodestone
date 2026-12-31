@@ -37,9 +37,13 @@ impl LodestoneApp {
                     ui.horizontal(|ui| {
                         ui.set_min_height(28.0);
                         if is_busy {
-                            ui.add(egui::Spinner::new().color(theme::GOLD));
+                            ui.add(egui::Spinner::new().color(theme::now().gold));
                         }
-                        let color = if is_error { theme::ERROR } else { theme::TEXT };
+                        let color = if is_error {
+                            theme::now().error
+                        } else {
+                            theme::now().text
+                        };
                         let room = (ctx.content_rect().width() - 140.0).min(620.0);
                         let font = theme::regular(16.0);
                         let galley = ui.painter().layout(text.clone(), font, color, room);
@@ -61,7 +65,7 @@ impl LodestoneApp {
                             let color = if shut.hovered() {
                                 Color32::WHITE
                             } else {
-                                theme::GOLD
+                                theme::now().gold
                             };
                             widgets::cross(ui.painter(), rect.center(), color);
                             widgets::focus_ring(ui, &shut);

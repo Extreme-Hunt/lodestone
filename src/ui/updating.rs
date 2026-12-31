@@ -69,7 +69,7 @@ impl LodestoneApp {
             }
             // Too late to stop.
             Some(Stage::Installing(..) | Stage::Installed(_)) => {
-                ui.add(egui::Spinner::new().size(20.0).color(theme::GOLD));
+                ui.add(egui::Spinner::new().size(20.0).color(theme::now().gold));
             }
             None if self.can_update() => {
                 let name = "Update Lodestone and open it again";

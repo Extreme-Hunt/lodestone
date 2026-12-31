@@ -13,14 +13,14 @@ use eframe::egui::{
 
 use super::app::{Check, Dialog, Draft, LodestoneApp, Pick, Picture, Task};
 use super::order::Order;
-use super::play_panel::{STEAM, choice_field};
-use super::{theme, widgets};
+use super::play_panel::{STEAM, choices};
+use super::{surface, theme, widgets};
 use crate::clients::{Client, wrapper};
 use crate::controller::Command;
 use crate::feeds::Game;
 use crate::feeds::loader::Want;
 use crate::platform;
-use crate::preferences::{Background, NEWS_COUNTS};
+use crate::preferences::{Background, NEWS_COUNTS, Theme};
 
 /// Long enough to see that something happened.
 const CHECK_SECONDS: f64 = 1.0;
@@ -50,7 +50,6 @@ const PAGES: [(Page, &str); 9] = [
     (Page::About, "About"),
 ];
 
-const GOLD_LINE: Color32 = theme::hex(0xF0CF82);
 const HEADER: f32 = 60.0;
 const SECTIONS: f32 = 200.0;
 /// For the dots.
@@ -68,24 +67,28 @@ pub(super) fn dialog(
     let room = ctx.content_rect().size() - vec2(24.0, 24.0);
     let size = size.min(room);
     let frame = egui::Frame::new()
-        .fill(theme::hex(0x1F1F1F))
-        .stroke(Stroke::new(1.0, GOLD_LINE))
-        .corner_radius(8);
+        .fill(theme::now().plate)
+        .stroke(Stroke::new(1.0, theme::now().field_stroke))
+        .corner_radius(2);
     let shown = Modal::new(egui::Id::unique(title))
         .frame(frame)
         .backdrop_color(Color32::from_black_alpha(187))
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             let header = rect.with_max_y(rect.top() + HEADER);
-            ui.painter()
-                .hline(rect.x_range(), header.bottom(), Stroke::new(1.0, GOLD_LINE));
+            surface::bar(ui.painter(), header);
+            ui.painter().hline(
+                rect.x_range(),
+                header.bottom(),
+                Stroke::new(1.0, theme::now().field_stroke),
+            );
             let text = header
                 .shrink2(vec2(20.0, 0.0))
                 .with_max_x(header.right() - 60.0);
             let label = ui.interact(text, ui.scope_id().with("title"), Sense::hover());
             label.widget_info(|| WidgetInfo::labeled(Role::Heading, true, title));
             let font = theme::carved(23.0);
-            widgets::line_in(ui, text, Align::Min, title, font, theme::hex(0xE8BD7C));
+            widgets::line_in(ui, text, Align::Min, title, font, theme::now().title);
             let corner = pos2(header.right() - 30.0, header.center().y);
             let corner = Rect::from_center_size(corner, vec2(44.0, 44.0));
             let name_it = |node: &mut Node| {
@@ -97,10 +100,12 @@ pub(super) fn dialog(
             }
             content(ui, rect.with_min_y(header.bottom() + 1.0));
             let shut = widgets::area(ui, corner, "close", &format!("Close {title}"));
+            let button = Rect::from_center_size(corner.center(), vec2(30.0, 30.0));
+            surface::close(ui.painter(), button, shut.hovered());
             let color = if shut.hovered() {
                 Color32::WHITE
             } else {
-                theme::GOLD
+                theme::now().gold
             };
             widgets::cross(ui.painter(), corner.center(), color);
             widgets::focus_ring(ui, &shut);
@@ -124,22 +129,28 @@ pub(super) fn pane(ui: &mut Ui, rect: Rect, name: &str, content: impl FnOnce(&mu
     });
 }
 
-/// A name with an explanation, and room for a button on the right.
-pub(super) fn entry(ui: &mut Ui, title: &str, detail: &str, action: impl FnOnce(&mut Ui)) {
-    // A line between this and what is above it.
+/// A line between what comes next and what is above it, if anything is.
+fn line_above(ui: &mut Ui) {
     if ui.min_rect().height() > 0.0 {
         let line = ui.available_rect_before_wrap();
         let stroke = Stroke::new(1.0, theme::HAIRLINE);
         ui.painter().hline(line.x_range(), line.top(), stroke);
         ui.add_space(10.0);
     }
+}
+
+/// A name with an explanation, and room for a button on the right.
+pub(super) fn entry(ui: &mut Ui, title: &str, detail: &str, action: impl FnOnce(&mut Ui)) {
+    line_above(ui);
     egui::Sides::new().height(44.0).shrink_left().show(
         ui,
         |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(title);
-                let detail = RichText::new(detail).size(14.0).color(theme::WEAK_TEXT);
+                let detail = RichText::new(detail)
+                    .font(theme::regular(14.0))
+                    .color(theme::now().weak_text);
                 ui.add(egui::Label::new(detail).wrap());
             });
         },
@@ -155,8 +166,11 @@ impl LodestoneApp {
         let take_keyboard = std::mem::take(&mut self.focus_dialog);
         let close = dialog(ctx, "Launcher settings", size, take_keyboard, |ui, rect| {
             let (left, right) = rect.split_left_right_at_x(rect.left() + SECTIONS);
-            ui.painter()
-                .vline(left.right(), rect.y_range(), Stroke::new(1.0, GOLD_LINE));
+            ui.painter().vline(
+                left.right(),
+                rect.y_range(),
+                Stroke::new(1.0, theme::now().field_stroke),
+            );
             ui.scope_builder(UiBuilder::new().id_salt("sections").max_rect(left), |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(12.0);
@@ -168,22 +182,18 @@ impl LodestoneApp {
                     }
                 }
             });
-            pane(ui, right, PAGES[page as usize].1, |ui| {
-                ui.label(RichText::new(PAGES[page as usize].1).font(theme::semibold(19.0)));
-                ui.add_space(8.0);
-                match page {
-                    Page::General => self.general(ui),
-                    Page::Characters => self.characters(ui),
-                    Page::SimpleView => self.simple_view_page(ui),
-                    Page::StartAndClose => self.start_and_close(ui),
-                    Page::Background => self.backgrounds(ui),
-                    Page::OldSchool => self.old_school(ui),
-                    Page::RuneScape => self.runescape(ui),
-                    Page::Dragonwilds => {
-                        ui.label(STEAM);
-                    }
-                    Page::About => self.about(ui),
+            pane(ui, right, PAGES[page as usize].1, |ui| match page {
+                Page::General => self.general(ui),
+                Page::Characters => self.characters(ui),
+                Page::SimpleView => self.simple_view_page(ui),
+                Page::StartAndClose => self.start_and_close(ui),
+                Page::Background => self.backgrounds(ui),
+                Page::OldSchool => self.old_school(ui),
+                Page::RuneScape => self.runescape(ui),
+                Page::Dragonwilds => {
+                    ui.label(STEAM);
                 }
+                Page::About => self.about(ui),
             });
         });
         if close || page != before {
@@ -210,7 +220,11 @@ impl LodestoneApp {
             self.set_starts_by_itself(!by_itself);
         }
         if let Some(text) = platform::STARTUP_HINT.filter(|_| by_itself) {
-            ui.label(RichText::new(text).size(14.0).color(theme::WEAK_TEXT));
+            ui.label(
+                RichText::new(text)
+                    .font(theme::regular(14.0))
+                    .color(theme::now().weak_text),
+            );
             ui.add_space(6.0);
         }
         let minimise = "Minimise Lodestone when a game starts (not in Quick launch)";
@@ -225,9 +239,9 @@ impl LodestoneApp {
         let label = "When you close Lodestone";
         ui.label(label);
         ui.add_space(6.0);
-        let all = ["Quit", "Keep it in the system tray"];
+        let all = ["Quit", "Keep it in the system tray"].map(|text| (text, text));
         let now = self.prefs.close_to_tray.into();
-        if let Some(chosen) = choice_field(ui, label, &all, now) {
+        if let Some(chosen) = choices(ui, label, &all, now) {
             self.prefs.close_to_tray = chosen == 1;
             self.save_preferences();
             self.update_tray();
@@ -235,13 +249,21 @@ impl LodestoneApp {
         if self.prefs.close_to_tray {
             ui.add_space(8.0);
             let text = "Click the icon next to the clock to open Lodestone again, or right-click it to quit.";
-            ui.label(RichText::new(text).size(14.0).color(theme::WEAK_TEXT));
+            ui.label(
+                RichText::new(text)
+                    .font(theme::regular(14.0))
+                    .color(theme::now().weak_text),
+            );
         }
     }
 
     /// Which ones the views show, and in which order.
     fn characters(&mut self, ui: &mut Ui) {
-        let small = |text: &str| RichText::new(text).size(14.0).color(theme::WEAK_TEXT);
+        let small = |text: &str| {
+            RichText::new(text)
+                .font(theme::regular(14.0))
+                .color(theme::now().weak_text)
+        };
         if self.accounts.is_empty() {
             ui.label("Your characters appear here when you have signed in.");
             return;
@@ -301,7 +323,11 @@ impl LodestoneApp {
 
     fn simple_view_page(&mut self, ui: &mut Ui) {
         let before = self.prefs.clone();
-        let small = |text: &str| RichText::new(text).size(14.0).color(theme::WEAK_TEXT);
+        let small = |text: &str| {
+            RichText::new(text)
+                .font(theme::regular(14.0))
+                .color(theme::now().weak_text)
+        };
         ui.label("Buttons for every character");
         ui.label(small(
             "Tick the ones you use, and drag them by their dots into the order you want.",
@@ -356,6 +382,17 @@ impl LodestoneApp {
 
     fn general(&mut self, ui: &mut Ui) {
         let before = self.prefs.clone();
+        ui.label("Theme");
+        ui.add_space(6.0);
+        let all = [Theme::RuneScape, Theme::OldSchool];
+        let names = ["RuneScape", "Old School"].map(|name| (name, name));
+        let now = all.iter().position(|t| *t == before.theme).unwrap_or(0);
+        if let Some(chosen) = choices(ui, "Theme", &names, now) {
+            self.prefs.theme = all[chosen];
+            theme::apply(ui.ctx(), all[chosen]);
+            ui.ctx().request_repaint();
+        }
+        ui.add_space(8.0);
         let notices = "Show maintenance notices";
         if widgets::checkbox(ui, before.show_notices, notices).clicked() {
             self.prefs.show_notices ^= true;
@@ -402,13 +439,14 @@ impl LodestoneApp {
         } else {
             ""
         };
-        ui.label(RichText::new(text).color(theme::SOFT_TEXT));
+        ui.label(RichText::new(text).color(theme::now().soft_text));
     }
 
     fn tile(&mut self, ui: &mut Ui, wall: Background, width: f32) {
         let is_chosen = self.prefs.background == wall;
         let own = self.prefs.own_picture.clone();
         let (name, detail) = match wall {
+            Background::Plain => ("Plain", String::new()),
             Background::Castle => ("Castle wall", String::new()),
             Background::Ruin => ("Torchlit ruin", String::new()),
             Background::GreenRuin => ("Green ruin", String::new()),
@@ -416,8 +454,8 @@ impl LodestoneApp {
             Background::BlueRuin => ("Blue ruin", String::new()),
             Background::PurpleRuin => ("Purple ruin", String::new()),
             Background::PinkRuin => ("Pink ruin", String::new()),
-            Background::Official => ("Official wall", "From Jagex’s website".into()),
-            Background::OfficialTorches => ("Official torches", "From Jagex’s website".into()),
+            Background::Official => ("Official wall", "From Jagex’s site".into()),
+            Background::OfficialTorches => ("Official torches", "From Jagex’s site".into()),
             Background::Own if is_chosen => ("Your own image", "Click to change".into()),
             Background::Own => (
                 "Your own image",
@@ -430,7 +468,7 @@ impl LodestoneApp {
         let spoken = format!("{name} {detail}");
         response.widget_info(|| WidgetInfo::labeled(Role::RadioButton, true, spoken.trim_end()));
         widgets::chosen(&response, Role::RadioButton, is_chosen);
-        ui.painter().rect_filled(rect, 0.0, theme::PLATE);
+        ui.painter().rect_filled(rect, 0.0, theme::now().plate);
         let picture = rect.with_max_y(rect.top() + picture_height).shrink(2.0);
         self.preview(ui, wall, picture, own.is_some());
 
@@ -438,17 +476,24 @@ impl LodestoneApp {
         let text = text.shrink2(vec2(9.0, 5.0));
         let (first, second) = text.split_top_bottom_at_fraction(0.5);
         let title = theme::semibold(16.0);
-        widgets::line_in(ui, first, Align::Min, name, title, theme::TEXT);
+        widgets::line_in(ui, first, Align::Min, name, title, theme::now().text);
         let small = theme::regular(14.0);
-        widgets::line_in(ui, second, Align::Min, &detail, small, theme::WEAK_TEXT);
+        widgets::line_in(
+            ui,
+            second,
+            Align::Min,
+            &detail,
+            small,
+            theme::now().weak_text,
+        );
         let (thick, color) = match (is_chosen, response.hovered()) {
-            (true, _) => (3.0, theme::LINK),
-            (false, true) => (2.0, theme::FRAME_HOVER),
-            (false, false) => (2.0, theme::INNER_FRAME),
+            (true, _) => (3.0, theme::now().link),
+            (false, true) => (2.0, theme::now().frame_hover),
+            (false, false) => (2.0, theme::now().inner_frame),
         };
         if is_chosen {
             let at = pos2(text.right() - 6.0, first.center().y);
-            widgets::tick(ui.painter(), at, theme::GOLD);
+            widgets::tick(ui.painter(), at, theme::now().gold);
         }
         let stroke = Stroke::new(thick, color);
         ui.painter()
@@ -465,15 +510,21 @@ impl LodestoneApp {
             if !self.is_picking() {
                 self.pick = Some(Pick::Wall);
             }
-        } else if !is_chosen || self.wall_wanted.is_some() || self.wall_shown() != Some(wall) {
+        } else if is_settled && self.wall_shown() == Some(wall) {
+            self.choose_wall(Background::Plain);
+        } else {
             self.choose_wall(wall);
         }
     }
 
     fn preview(&mut self, ui: &Ui, wall: Background, rect: Rect, have_own: bool) {
-        ui.painter().rect_filled(rect, 0.0, theme::MENU);
+        if wall == Background::Plain {
+            surface::plain(ui.painter(), rect);
+            return;
+        }
+        ui.painter().rect_filled(rect, 0.0, theme::now().menu);
         if wall == Background::Own && !have_own {
-            let stroke = Stroke::new(2.5, theme::GOLD);
+            let stroke = Stroke::new(2.5, theme::now().gold);
             let (center, arm) = (rect.center(), 11.0);
             ui.painter()
                 .hline(center.x - arm..=center.x + arm, center.y, stroke);
@@ -496,7 +547,7 @@ impl LodestoneApp {
                     Align::Center,
                     "No preview",
                     font,
-                    theme::SOFT_TEXT,
+                    theme::now().soft_text,
                 );
             }
         }
@@ -529,15 +580,16 @@ impl LodestoneApp {
             short_path(&folder)
         );
         entry(ui, "HDOS", &about, |_| {});
-        advanced(ui);
-        if !platform::CHOOSES_RUNELITE {
-            self.runelite_jar(ui);
-        }
-        self.launch_command_field(ui, Client::RuneLite, "RuneLite");
-        self.launch_command_field(ui, Client::Hdos, "HDOS");
-        if platform::OLD_SCHOOL.is_some() {
-            self.launch_command_field(ui, Client::OldSchool, "Official client");
-        }
+        advanced(ui, |ui| {
+            if !platform::CHOOSES_RUNELITE {
+                self.runelite_jar(ui);
+            }
+            self.launch_command_field(ui, Client::RuneLite, "RuneLite");
+            self.launch_command_field(ui, Client::Hdos, "HDOS");
+            if platform::OLD_SCHOOL.is_some() {
+                self.launch_command_field(ui, Client::OldSchool, "Official client");
+            }
+        });
     }
 
     fn runelite_jar(&mut self, ui: &mut Ui) {
@@ -567,28 +619,25 @@ impl LodestoneApp {
         let (text, color) = match self.prefs.runelite_jar {
             Some(_) => (
                 "Lodestone starts this file without checking it, and it gets your login.",
-                theme::WARN,
+                theme::now().warn,
             ),
             None => (
                 "Lodestone can’t check such a file, and it gets your login. Only use one that you trust.",
-                theme::WEAK_TEXT,
+                theme::now().weak_text,
             ),
         };
-        ui.label(RichText::new(text).size(14.0).color(color));
+        ui.label(RichText::new(text).font(theme::regular(14.0)).color(color));
         ui.add_space(12.0);
     }
 
     fn launch_command_field(&mut self, ui: &mut Ui, client: Client, name: &str) {
-        let line = ui.available_rect_before_wrap();
-        let stroke = Stroke::new(1.0, theme::HAIRLINE);
-        ui.painter().hline(line.x_range(), line.top(), stroke);
-        ui.add_space(10.0);
+        line_above(ui);
         ui.spacing_mut().item_spacing.y = 4.0;
         let label = ui.label(format!("{name} launch command"));
-        let small = |text: &str| RichText::new(text).size(14.0);
+        let small = |text: &str| RichText::new(text).font(theme::regular(14.0));
         let detail = "Starts the game through another program. %command% stands for the game. \
                       That program can use your login, so only add one that you trust.";
-        ui.label(small(detail).color(theme::WEAK_TEXT));
+        ui.label(small(detail).color(theme::now().weak_text));
         ui.add_space(4.0);
 
         let mut text = match self.drafts.get(&client) {
@@ -597,11 +646,11 @@ impl LodestoneApp {
         };
         let has_error = |app: &Self| app.drafts.get(&client).is_some_and(|d| d.error.is_some());
         let stroke = if has_error(self) {
-            theme::ERROR
+            theme::now().error
         } else {
-            theme::FIELD_STROKE
+            theme::now().field_stroke
         };
-        let hint = RichText::new(wrapper::GAME).color(theme::WEAK_TEXT);
+        let hint = RichText::new(wrapper::GAME).color(theme::now().weak_text);
         let edit = egui::TextEdit::singleline(&mut text)
             .id_salt(("launch command", client))
             .hint_text(hint)
@@ -609,7 +658,7 @@ impl LodestoneApp {
             .desired_width(f32::INFINITY)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::MENU)
+                    .fill(theme::now().menu)
                     .stroke(Stroke::new(1.0, stroke))
                     .corner_radius(2)
                     .inner_margin(egui::Margin::symmetric(12, 10)),
@@ -627,7 +676,7 @@ impl LodestoneApp {
         }
         if let Some(error) = self.drafts.get(&client).and_then(|d| d.error.as_ref()) {
             let text = format!("Not saved. {error}.");
-            let shown = ui.label(small(&text).color(theme::ERROR));
+            let shown = ui.label(small(&text).color(theme::now().error));
             widgets::announce(&shown, Live::Polite);
         }
         ui.add_space(8.0);
@@ -691,8 +740,9 @@ impl LodestoneApp {
         let version = self.rs3_version.clone();
         let update = (Task::UpdateRs3, Command::UpdateRs3);
         self.official_client(ui, "RuneScape client", "RuneScape", version, update);
-        advanced(ui);
-        self.launch_command_field(ui, Client::RuneScape, "RuneScape");
+        advanced(ui, |ui| {
+            self.launch_command_field(ui, Client::RuneScape, "RuneScape");
+        });
     }
 
     /// One that Jagex makes: its version, and a button to get the newest.
@@ -733,7 +783,11 @@ impl LodestoneApp {
         ui.add_space(4.0);
         if self.updated_by_system {
             let text = "New versions come with the updates of your other apps";
-            ui.label(RichText::new(text).size(14.0).color(theme::WEAK_TEXT));
+            ui.label(
+                RichText::new(text)
+                    .font(theme::regular(14.0))
+                    .color(theme::now().weak_text),
+            );
         } else {
             self.newest_version(ui);
         }
@@ -741,8 +795,13 @@ impl LodestoneApp {
         ui.label("An unofficial launcher. Not made or endorsed by Jagex.");
         ui.add_space(8.0);
         let credits = "Castle wall and Torchlit ruin are made from free textures by Poly Haven. \
-                       The lettering is Cabin and Cinzel, under the SIL Open Font License.";
-        ui.label(RichText::new(credits).size(14.0).color(theme::WEAK_TEXT));
+                       The lettering is Noto Sans and Cinzel, under the SIL Open Font License, and \
+                       the free RuneScape fonts by RuneStar.";
+        ui.label(
+            RichText::new(credits)
+                .font(theme::regular(14.0))
+                .color(theme::now().weak_text),
+        );
     }
 
     /// Also after the notice in the window was closed. Its lines keep their
@@ -788,10 +847,14 @@ impl LodestoneApp {
             ui.set_min_height(24.0);
             widgets::announce(&ui.label(text), Live::Polite);
             if is_checking {
-                ui.add(egui::Spinner::new().size(16.0).color(theme::GOLD));
+                ui.add(egui::Spinner::new().size(16.0).color(theme::now().gold));
             }
         });
-        ui.label(RichText::new(detail).size(14.0).color(theme::WEAK_TEXT));
+        ui.label(
+            RichText::new(detail)
+                .font(theme::regular(14.0))
+                .color(theme::now().weak_text),
+        );
         ui.add_space(8.0);
         if let Some(version) = newer {
             ui.horizontal(|ui| {
@@ -825,11 +888,26 @@ fn checked(seconds_ago: f64) -> String {
 }
 
 /// Above what most people never need.
-fn advanced(ui: &mut Ui) {
+fn advanced(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     ui.add_space(14.0);
-    let title = RichText::new("Advanced").font(theme::semibold(16.0));
-    ui.label(title.color(theme::GOLD));
+    let size = vec2(ui.available_width(), 28.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let title = "Advanced";
+    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, title));
+    let (font, color) = (theme::semibold(16.0), theme::now().gold);
+    let text = widgets::lines(ui, title, font, color, f32::INFINITY, 1);
+    // The line goes on at both sides of it.
+    let half = text.size().x / 2.0 + 14.0;
+    let middle = rect.center();
+    let line = Stroke::new(1.0, theme::now().inner_frame);
+    ui.painter()
+        .hline(rect.left()..=middle.x - half, middle.y, line);
+    ui.painter()
+        .hline(middle.x + half..=rect.right(), middle.y, line);
+    ui.painter().galley(middle - text.size() / 2.0, text, color);
     ui.add_space(8.0);
+    // On its own, so that no other line comes right below this one.
+    ui.scope(content);
 }
 
 fn section(ui: &mut Ui, name: &str, height: f32, is_open: bool) -> bool {
@@ -837,16 +915,13 @@ fn section(ui: &mut Ui, name: &str, height: f32, is_open: bool) -> bool {
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     widgets::chosen(&response, Role::Tab, is_open);
     if is_open {
-        let glow = Color32::from_rgba_unmultiplied(0x6B, 0x55, 0x30, 0x90);
-        ui.painter().rect_filled(rect, 0.0, glow);
-        let bar = rect.with_max_x(rect.left() + 4.0);
-        ui.painter().rect_filled(bar, 0.0, theme::LINK);
+        surface::open_page(ui.painter(), rect);
     } else if response.hovered() {
         ui.painter().rect_filled(rect, 0.0, theme::HOVER);
     }
     let text = rect.with_min_x(rect.left() + 20.0);
     let font = theme::regular(16.0);
-    widgets::line_in(ui, text, Align::Min, name, font, theme::TEXT);
+    widgets::line_in(ui, text, Align::Min, name, font, theme::now().text);
     if response.has_focus() {
         let stroke = Stroke::new(3.0, Color32::WHITE);
         let ring = rect.shrink(2.0);
@@ -865,7 +940,7 @@ fn account_heading(ui: &mut Ui, name: &str) -> Rect {
     ui.painter().hline(rect.x_range(), rect.bottom(), stroke);
     let text = rect.with_max_x(rect.right() - GRIP);
     let font = theme::semibold(16.0);
-    widgets::line_in(ui, text, Align::Min, name, font, theme::GOLD);
+    widgets::line_in(ui, text, Align::Min, name, font, theme::now().gold);
     rect
 }
 
@@ -880,20 +955,20 @@ fn example(ui: &mut Ui, clients: &[Client]) {
     painter.rect(
         rect,
         0.0,
-        theme::PLATE,
-        Stroke::new(2.0, theme::FRAME),
+        theme::now().plate,
+        Stroke::new(2.0, theme::now().frame),
         StrokeKind::Inside,
     );
     let mut inside = rect.shrink2(vec2(12.0, 10.0));
     for name in names.iter().rev() {
         let button = inside.with_min_x(inside.right() - 94.0);
-        painter.rect_filled(button, 3.0, theme::GOLD);
+        let color = surface::button(painter, button, surface::Kind::Main, false);
         let font = theme::semibold(15.0);
-        widgets::line_in(ui, button, Align::Center, name, font, theme::DARK_TEXT);
+        widgets::line_in(ui, button, Align::Center, name, font, color);
         inside.max.x = button.left() - 8.0;
     }
     let font = theme::regular(16.0);
-    widgets::line_in(ui, inside, Align::Min, "Character", font, theme::TEXT);
+    widgets::line_in(ui, inside, Align::Min, "Character", font, theme::now().text);
 }
 
 /// With ~ for the user's own folder, as macOS and Linux write it.
@@ -910,12 +985,7 @@ fn segment(ui: &mut Ui, count: usize, is_chosen: bool) -> bool {
     let name = format!("{count} recent updates");
     response.widget_info(|| WidgetInfo::labeled(Role::RadioButton, true, &name));
     widgets::chosen(&response, Role::RadioButton, is_chosen);
-    let (fill, color) = match (is_chosen, response.hovered()) {
-        (true, _) => (theme::GOLD, theme::DARK_TEXT),
-        (false, true) => (theme::FIXED_STROKE, theme::TEXT),
-        (false, false) => (theme::MENU, theme::TEXT),
-    };
-    ui.painter().rect_filled(rect, 5.0, fill);
+    let color = surface::choice(ui.painter(), rect, is_chosen, response.hovered());
     let font = theme::semibold(16.0);
     widgets::line_in(ui, rect, Align::Center, &count.to_string(), font, color);
     widgets::focus_ring(ui, &response);

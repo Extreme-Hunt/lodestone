@@ -36,10 +36,10 @@ impl Light {
 
     fn color(self) -> Color32 {
         match self {
-            Light::Online(_) => theme::GOOD,
-            Light::Announced => theme::WARN,
-            Light::Offline => theme::ERROR,
-            Light::Checking | Light::Unknown => theme::WEAK_TEXT,
+            Light::Online(_) => theme::now().good,
+            Light::Announced => theme::now().warn,
+            Light::Offline => theme::now().error,
+            Light::Checking | Light::Unknown => theme::now().weak_text,
         }
     }
 
@@ -93,11 +93,11 @@ impl LodestoneApp {
             ui.painter()
                 .layout_job(LayoutJob::single_section(text.to_owned(), format))
         };
-        let name = with_name.then(|| line(game.name(), theme::semibold(16.0), theme::GOLD));
+        let name = with_name.then(|| line(game.name(), theme::semibold(16.0), theme::now().gold));
         let state = line(light.name(), theme::semibold(16.0), light.color());
         let count = players
             .as_deref()
-            .map(|text| line(text, theme::regular(16.0), theme::SOFT_TEXT));
+            .map(|text| line(text, theme::regular(16.0), theme::now().soft_text));
 
         let before = name.as_ref().map_or(0.0, |n| n.size().x + 12.0);
         let after = count.as_ref().map_or(0.0, |c| GAP + c.size().x);
@@ -122,7 +122,7 @@ impl LodestoneApp {
         let mut x = left;
         let put = |galley: std::sync::Arc<eframe::egui::Galley>, x: f32| {
             let at = pos2(x, middle - galley.size().y / 2.0);
-            ui.painter().galley(at, galley, theme::TEXT);
+            ui.painter().galley(at, galley, theme::now().text);
         };
         if let Some(name) = name {
             put(name, x);
@@ -142,7 +142,7 @@ impl LodestoneApp {
 fn paint(ui: &Ui, center: Pos2, light: Light) {
     let painter = ui.painter();
     let color = light.color();
-    let mark = Stroke::new(2.0, theme::PLATE);
+    let mark = Stroke::new(2.0, theme::now().plate);
     let at = |x: f32, y: f32| center + vec2(x, y);
     match light {
         Light::Online(_) => {

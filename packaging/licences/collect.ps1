@@ -20,14 +20,15 @@ try {
     $utf8 = New-Object Text.UTF8Encoding $false
     $text = [IO.File]::ReadAllText($Out, $utf8)
     # What cargo-about can't find: files inside a crate or the program with a licence of their own.
-    $files = 'LICENSE', 'assets/fonts/Cabin-OFL.txt', 'assets/fonts/Cinzel-OFL.txt', 'packaging/licences/Hack.txt',
+    $files = 'LICENSE', 'assets/fonts/NotoSans-OFL.txt', 'assets/fonts/Cinzel-OFL.txt',
+    'assets/fonts/RuneScape-CC0.txt', 'packaging/licences/Hack.txt',
     'packaging/licences/EmojiIcons.txt', 'packaging/licences/Chromium.txt', 'packaging/licences/WebView2Loader.txt'
     if (-not ($Target -like '*windows*')) {
         $files = $files -notlike '*WebView2Loader*'
         $text = $text -replace '<h2>WebView2Loader\.dll</h2>\s*<pre>@WEBVIEW2LOADER@</pre>\s*'
     }
     foreach ($file in $files) {
-        $mark = '@' + ([IO.Path]::GetFileNameWithoutExtension($file) -replace '-OFL').ToUpper() + '@'
+        $mark = '@' + ([IO.Path]::GetFileNameWithoutExtension($file) -replace '-OFL|-CC0').ToUpper() + '@'
         if (-not $text.Contains($mark)) { throw "page.hbs has no $mark." }
         $licence = [IO.File]::ReadAllText((Join-Path $root $file), $utf8)
         $text = $text.Replace($mark, [Net.WebUtility]::HtmlEncode($licence))

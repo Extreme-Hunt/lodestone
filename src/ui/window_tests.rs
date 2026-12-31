@@ -15,6 +15,7 @@ use tempfile::TempDir;
 use url::Url;
 
 use super::app::{Feed, LodestoneApp, Parts, Picture, Reopen, SIMPLE_SIZE, START_SIZE as SIZE};
+use super::theme;
 use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
@@ -26,7 +27,7 @@ use crate::feeds::news::Post;
 use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
-use crate::preferences::{Background, Chosen, Lost, Preferences};
+use crate::preferences::{Background, Chosen, Lost, Preferences, Theme};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
@@ -281,7 +282,6 @@ impl Window {
             let app = self.harness.state();
             let waits = app.loader.is_waiting()
                 || app.wall_wanted.is_some() && !app.prefs.simple_view
-                || app.wall_shown().is_none()
                 || !app.previews.contains_key(&Background::Castle)
                 || app
                     .pictures
@@ -462,7 +462,7 @@ fn a_background_that_cannot_load_at_start_gives_way_but_stays_chosen() {
         let web = FakeWeb::default();
         let w = Window::remembering(web.clone(), web, SIZE, &prefs);
         let app = w.harness.state();
-        assert_eq!(app.wall_shown(), Some(Background::Castle));
+        assert_eq!(app.wall_shown(), None);
         assert_eq!(w.preferences().background, background);
     }
 }
@@ -479,7 +479,7 @@ fn a_lost_picture_can_be_chosen_again() {
     w.settle();
     assert!(w.sees("Your picture is gone or damaged"));
     assert_eq!(w.preferences().own_picture, None);
-    assert_eq!(w.preferences().background, Background::Castle);
+    assert_eq!(w.preferences().background, Background::Plain);
 }
 
 #[test]
@@ -1700,11 +1700,10 @@ fn a_damaged_launch_command_starts_nothing() {
 #[test]
 fn hdos_can_be_chosen() {
     let mut w = Window::new().with_accounts();
-    w.click("Game client: RuneLite");
-    w.click("HDOS");
+    w.click("Game client: HDOS");
     assert_eq!(w.preferences().old_school_client, Client::Hdos);
     open_settings(&mut w, "Old School");
-    assert!(w.sees("Game client: HDOS"));
+    assert!(is_chosen(&w, "Game client: HDOS"));
     write(&mut w, "HDOS launch command", "run %command%");
     w.press(Key::Escape);
     w.click("Play");
@@ -1723,12 +1722,10 @@ fn hdos_can_be_chosen() {
 #[cfg(not(target_os = "linux"))]
 fn the_official_old_school_client_can_be_chosen() {
     let mut w = Window::new().with_accounts();
-    w.click("Game client: RuneLite");
-    w.click("Official client");
-    assert_eq!(w.preferences().old_school_client, Client::OldSchool);
-    assert!(!w.sees("Your own RuneLite"), "the menu closed");
     w.click("Game client: Official client");
-    w.press(Key::Escape);
+    assert_eq!(w.preferences().old_school_client, Client::OldSchool);
+    assert!(is_chosen(&w, "Game client: Official client"));
+    assert!(!is_chosen(&w, "Game client: RuneLite"));
     let launch = |wrapper| Command::LaunchOldSchool {
         sub: "a".into(),
         character_id: "a-Stonecutter".into(),
@@ -1762,12 +1759,7 @@ fn the_official_old_school_client_can_be_chosen() {
     ]);
     assert!(w.sees("Old School running"));
     open_settings(&mut w, "Old School");
-    w.scroll_and_click("Game client: Official client");
-    let choice = w
-        .harness
-        .get_by_role_and_label(Role::MenuItemRadio, "RuneLite");
-    choice.click();
-    w.harness.run_steps(4);
+    w.scroll_and_click("Game client: RuneLite");
     assert_eq!(w.preferences().old_school_client, Client::RuneLite);
     w.press(Key::Escape);
     assert!(w.sees("Play RuneLite as Stonecutter"));
@@ -1994,10 +1986,70 @@ fn settings_are_saved_and_a_background_only_when_it_loads() {
     assert!(saved.minimise_on_launch, "off until switched on");
     assert_eq!((saved.news_count, saved.background), (9, Background::Ruin));
     // The fake internet has no official wall.
-    w.click("Official wall From Jagex’s website");
+    w.click("Official wall From Jagex’s site");
     w.settle();
     assert_eq!(w.preferences().background, Background::Ruin);
     assert!(w.sees("Your background hasn’t changed."));
+}
+
+#[test]
+fn the_background_goes_back_to_plain() {
+    let mut w = Window::new().with_accounts();
+    assert_eq!(w.preferences().background, Background::Plain);
+    assert_eq!(w.harness.state().wall_shown(), None);
+    open_settings(&mut w, "Background");
+    assert!(is_chosen(&w, "Plain"));
+    // By a second click, and by choosing it.
+    for back in ["Torchlit ruin", "Plain"] {
+        w.click("Torchlit ruin");
+        w.settle();
+        assert_eq!(w.harness.state().wall_shown(), Some(Background::Ruin));
+        w.click(back);
+        w.settle();
+        assert_eq!(w.harness.state().wall_shown(), None);
+        assert_eq!(w.preferences().background, Background::Plain);
+    }
+    // While another one is still loading.
+    w.click("Castle wall");
+    w.click("Plain");
+    w.settle();
+    assert_eq!(w.harness.state().wall_shown(), None);
+    assert_eq!(w.preferences().background, Background::Plain);
+}
+
+#[test]
+fn the_theme_changes_at_once_and_moves_nothing() {
+    let mut w = Window::new().with_accounts();
+    let places = |w: &Window| {
+        [
+            "Play",
+            "Character: Stonecutter, Main#1234",
+            "Community website",
+        ]
+        .map(|name| w.harness.get_by_label(name).rect())
+    };
+    let before = places(&w);
+    open_settings(&mut w, "General");
+    assert!(is_chosen(&w, "Theme: RuneScape"));
+    w.click("Theme: Old School");
+    assert!(is_chosen(&w, "Theme: Old School"));
+    assert_eq!(w.preferences().theme, Theme::OldSchool);
+    assert_eq!(theme::current(), Theme::OldSchool);
+    w.press(Key::Escape);
+    assert_eq!(places(&w), before);
+    // The next start has it too.
+    let prefs = w.preferences();
+    theme::apply(&w.harness.ctx, Theme::RuneScape);
+    let web = FakeWeb::default();
+    let _w = Window::remembering(web.clone(), web, SIZE, &prefs);
+    assert_eq!(theme::current(), Theme::OldSchool);
+}
+
+/// Whether this one of several choices is the chosen one.
+fn is_chosen(w: &Window, name: &str) -> bool {
+    // Home behind the settings can have the same one.
+    let node = w.harness.get_all_by_label(name).last().unwrap();
+    node.accesskit_node().toggled() == Some(Toggled::True)
 }
 
 #[test]
@@ -2232,7 +2284,7 @@ fn the_keyboard_stays_on_a_button_that_was_just_used() {
 fn the_keyboard_goes_back_to_the_button_of_a_closed_menu() {
     let mut w = Window::new().with_accounts();
     let field = "Character: Stonecutter, Main#1234";
-    for button in ["Accounts", field, "Game client: RuneLite"] {
+    for button in ["Accounts", field] {
         w.harness.get_by_label(button).focus();
         w.harness.run_steps(2);
         w.press(Key::Enter);
@@ -2367,14 +2419,30 @@ fn everything_stays_in_place_on_other_tabs() {
 /// Screen readers need a name for everything that can be clicked.
 #[test]
 fn everything_to_click_has_a_name_and_fits_the_window() {
-    for size in [SIZE, vec2(720.0, 560.0)] {
+    let small = vec2(720.0, 560.0);
+    for (size, theme) in [
+        (SIZE, Theme::RuneScape),
+        (small, Theme::RuneScape),
+        (SIZE, Theme::OldSchool),
+        (small, Theme::OldSchool),
+    ] {
         let web = FakeWeb::default();
-        let w = Window::with(web.clone(), web, size).with_accounts();
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        let w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
         let window = eframe::egui::Rect::from_min_size(Default::default(), size);
         let mut found = 0;
         for node in w.harness.root().children_recursive() {
             let info = node.accesskit_node();
-            let kinds = [Role::Button, Role::Link, Role::Tab, Role::ComboBox];
+            let kinds = [
+                Role::Button,
+                Role::Link,
+                Role::Tab,
+                Role::ComboBox,
+                Role::RadioButton,
+            ];
             if !kinds.contains(&info.role()) {
                 continue;
             }
@@ -2642,11 +2710,6 @@ fn pictures_of_every_state() {
     w.click("Character: Stonecutter, Main#1234");
     shoot(&mut w, "characters");
     w.press(Key::Escape);
-    if crate::platform::OLD_SCHOOL.is_some() {
-        w.click("Game client: RuneLite");
-        shoot(&mut w, "clients");
-        w.press(Key::Escape);
-    }
     w.click("Accounts");
     shoot(&mut w, "accounts");
     w.click("Ironman#5678: Manage");
@@ -2720,11 +2783,6 @@ fn pictures_of_every_state() {
     w.harness.state_mut().prefs.old_school_client = Client::OldSchool;
     shoot(&mut w, "simple-official");
     open_settings(&mut w, "Old School");
-    if crate::platform::OLD_SCHOOL.is_some() {
-        w.scroll_and_click("Game client: Official client");
-        shoot(&mut w, "settings-client-menu");
-        w.press(Key::Escape);
-    }
     w.press(Key::Escape);
     w.harness.state_mut().prefs.old_school_client = Client::RuneLite;
     w.harness.run_steps(4);
@@ -2815,12 +2873,8 @@ fn pictures_of_every_state() {
 fn choosing_the_tray_shows_the_icon_at_once() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "Startup and closing");
-    for (now, next, icon) in [
-        ("Quit", "Keep it in the system tray", true),
-        ("Keep it in the system tray", "Quit", false),
-    ] {
-        w.click(&format!("When you close Lodestone: {now}"));
-        w.click(next);
+    for (next, icon) in [("Keep it in the system tray", true), ("Quit", false)] {
+        w.click(&format!("When you close Lodestone: {next}"));
         assert_eq!(*w.tray.0.lock().unwrap(), icon);
         assert_eq!(w.preferences().close_to_tray, icon);
     }

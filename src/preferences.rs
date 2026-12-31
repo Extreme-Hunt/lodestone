@@ -16,10 +16,21 @@ use crate::{files, log, platform};
 
 pub const NEWS_COUNTS: [usize; 4] = [3, 6, 9, 12];
 
+/// How the window looks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    #[default]
+    RuneScape,
+    OldSchool,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Background {
+    /// Only a colour, which the theme gives.
     #[default]
+    Plain,
     Castle,
     Ruin,
     GreenRuin,
@@ -38,7 +49,8 @@ impl Background {
         matches!(self, Background::Official | Background::OfficialTorches)
     }
 
-    pub const ALL: [Background; 10] = [
+    pub const ALL: [Background; 11] = [
+        Background::Plain,
         Background::Castle,
         Background::Ruin,
         Background::GreenRuin,
@@ -91,6 +103,7 @@ pub struct Preferences {
     /// The newer Lodestone that the user doesn't want to hear about again.
     pub closed_update: Option<String>,
     pub news_count: usize,
+    pub theme: Theme,
     pub background: Background,
     /// The name of the picture behind `Background::Own`.
     pub own_picture: Option<String>,
@@ -123,6 +136,7 @@ impl Default for Preferences {
             check_for_updates: true,
             closed_update: None,
             news_count: 6,
+            theme: Theme::default(),
             background: Background::default(),
             own_picture: None,
             old_school_client: Client::RuneLite,
@@ -226,6 +240,10 @@ impl Preferences {
         if fields.get("official_old_school") == Some(&true.into()) {
             let official = serde_json::to_value(Client::OldSchool)?;
             fields.entry("old_school_client").or_insert(official);
+        }
+        // Up to 0.5.0, without themes, this was written without being chosen.
+        if !fields.contains_key("theme") && fields.get("background") == Some(&"castle".into()) {
+            fields.remove("background");
         }
         let fits = |name: &str, value: Value| {
             let alone = Map::from_iter([(name.to_owned(), value)]);
@@ -360,6 +378,7 @@ mod tests {
             buttons: Some([Client::OldSchool].into()),
             button_order: vec![Client::RuneScape, Client::RuneLite],
             show_dragonwilds: false,
+            theme: Theme::OldSchool,
             close_to_tray: true,
             runelite_jar: Some("/a/b.jar".into()),
             old_school_client: Client::Hdos,
@@ -410,6 +429,23 @@ mod tests {
         let commands = load(&path).launch_commands;
         assert_eq!(commands[&Client::RuneLite], "a %command%");
         assert_eq!(commands[&Client::RuneScape], "b %command%");
+    }
+
+    #[test]
+    fn the_castle_of_an_older_version_was_never_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        for (text, background) in [
+            (r#"{"background":"castle"}"#, Background::Plain),
+            (r#"{"background":"ruin"}"#, Background::Ruin),
+            (
+                r#"{"background":"castle","theme":"old_school"}"#,
+                Background::Castle,
+            ),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(load(&path).background, background, "{text}");
+        }
     }
 
     #[test]

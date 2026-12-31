@@ -10,6 +10,7 @@ mod play_panel;
 mod settings;
 mod simple;
 mod status;
+mod surface;
 mod theme;
 mod top_bar;
 mod updating;

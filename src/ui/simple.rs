@@ -10,6 +10,7 @@ use eframe::egui::{
 use super::app::{Dialog, LodestoneApp, Start, StartState, Task};
 use super::play_panel::{ALL_HIDDEN, show_name};
 use super::settings::Page;
+use super::surface::{self, Kind};
 use super::{theme, widgets};
 use crate::clients::Client;
 use crate::controller::Command;
@@ -70,7 +71,7 @@ impl LodestoneApp {
 
     fn no_accounts(&mut self, ui: &mut Ui) {
         plate(ui, |ui| {
-            row(ui, "Your characters appear here", theme::TEXT, |ui| {
+            row(ui, "Your characters appear here", theme::now().text, |ui| {
                 widgets::only_when(ui, self.can_act(), |ui| {
                     let text = "Sign in to Jagex";
                     if widgets::button(ui, text, text).clicked() {
@@ -83,7 +84,7 @@ impl LodestoneApp {
 
     fn all_hidden(&mut self, ui: &mut Ui) {
         plate(ui, |ui| {
-            row(ui, ALL_HIDDEN, theme::TEXT, |ui| {
+            row(ui, ALL_HIDDEN, theme::now().text, |ui| {
                 let text = "Choose characters";
                 let choose = widgets::button(ui, text, text);
                 if choose.clicked() {
@@ -97,7 +98,7 @@ impl LodestoneApp {
         heading(ui, &account.nickname);
         if account.needs_sign_in {
             let name = format!("Sign in to {} again", account.nickname);
-            row(ui, "Sign-in needed", theme::WARN, |ui| {
+            row(ui, "Sign-in needed", theme::now().warn, |ui| {
                 widgets::only_when(ui, self.can_act(), |ui| {
                     if widgets::button(ui, "Sign in again", &name).clicked() {
                         let sub = account.sub.clone();
@@ -108,7 +109,7 @@ impl LodestoneApp {
             return;
         }
         if account.characters.is_empty() {
-            row(ui, "No characters yet", theme::TEXT, |_| {});
+            row(ui, "No characters yet", theme::now().text, |_| {});
         }
         let button = self.button_size(ui);
         for character in &account.characters {
@@ -126,7 +127,7 @@ impl LodestoneApp {
                 .collect();
             let names: Vec<_> = running.iter().map(|(client, _)| *client).collect();
             let detail = (!names.is_empty()).then(|| format!("{} running", names.join(", ")));
-            let below = row_with_detail(ui, name, theme::TEXT, detail.as_deref(), |ui| {
+            let below = row_with_detail(ui, name, theme::now().text, detail.as_deref(), |ui| {
                 // From the right.
                 for client in self.prefs.simple_clients().into_iter().rev() {
                     let start = Start {
@@ -200,7 +201,7 @@ impl LodestoneApp {
     }
 
     fn dragonwilds_row(&mut self, ui: &mut Ui) {
-        row(ui, Game::Dragonwilds.name(), theme::TEXT, |ui| {
+        row(ui, Game::Dragonwilds.name(), theme::now().text, |ui| {
             let name = "Play Dragonwilds on Steam";
             if widgets::quiet_button(ui, "Play on Steam", name).clicked() {
                 self.open_dragonwilds(ui.ctx());
@@ -220,13 +221,13 @@ fn heading(ui: &mut Ui, name: &str) {
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, name));
     let font = theme::semibold(16.0);
-    widgets::line_in(ui, rect, Align::Min, name, font, theme::GOLD);
+    widgets::line_in(ui, rect, Align::Min, name, font, theme::now().gold);
 }
 
 fn name_width(ui: &Ui, name: &str) -> f32 {
     let font = theme::regular(NAME_SIZE);
     let painter = ui.painter();
-    let galley = painter.layout_no_wrap(name.into(), font, theme::TEXT);
+    let galley = painter.layout_no_wrap(name.into(), font, theme::now().text);
     galley.size().x.ceil().max(1.0)
 }
 
@@ -274,7 +275,7 @@ fn row_with_detail(
         .split_top_bottom_at_fraction(0.56);
     widgets::line_in(ui, above, Align::Min, name, font, color);
     let small = theme::regular(14.0);
-    widgets::line_in(ui, below, Align::Min, detail, small, theme::GOOD);
+    widgets::line_in(ui, below, Align::Min, detail, small, theme::now().good);
     below
 }
 
@@ -288,7 +289,7 @@ fn running_link(
     works: bool,
 ) -> (f32, bool) {
     let width = |text: String| {
-        let color = theme::WEAK_TEXT;
+        let color = theme::now().weak_text;
         let galley = ui
             .painter()
             .layout_no_wrap(text, theme::regular(14.0), color);
@@ -302,7 +303,7 @@ fn running_link(
     let spoken = show_name(client, character);
     let link = widgets::area(ui, rect, ("running", client, character), &spoken);
     if link.hovered() {
-        let line = Stroke::new(1.0, theme::GOLD);
+        let line = Stroke::new(1.0, theme::now().gold);
         let y = rect.center().y + 9.0;
         ui.painter().hline(rect.x_range(), y, line);
     }
@@ -322,15 +323,14 @@ fn paint(
     progress: Option<f32>,
 ) {
     let painter = ui.painter();
-    let (fill, color) = match (state, works) {
-        (StartState::Ready, true) if hot => (theme::BRIGHT_GOLD, theme::DARK_TEXT),
-        (StartState::Ready, true) => (theme::GOLD, theme::DARK_TEXT),
-        _ => (theme::FIXED_STROKE, theme::TEXT),
+    let kind = match (state, works) {
+        (StartState::Ready, true) => Kind::Main,
+        _ => Kind::Unavailable,
     };
-    painter.rect_filled(rect, 3.0, fill);
+    let color = surface::button(painter, rect, kind, hot);
     if let Some(done) = progress {
         let done = rect.with_max_x(rect.left() + rect.width() * done);
-        painter.rect_filled(done, 3.0, theme::INNER_FRAME);
+        painter.rect_filled(done, 3.0, theme::now().inner_frame);
     }
     let font = theme::semibold(16.0);
     let galley = widgets::lines(ui, text, font, color, rect.width() - 8.0, 1);

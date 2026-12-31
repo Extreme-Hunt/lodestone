@@ -8,7 +8,7 @@ use eframe::egui::{
 };
 
 use super::app::{Feed, LodestoneApp, Picture};
-use super::{theme, widgets};
+use super::{surface, theme, widgets};
 use crate::feeds::Game;
 use crate::feeds::loader::Want;
 use crate::feeds::news::Post;
@@ -81,14 +81,18 @@ impl LodestoneApp {
     }
 
     fn heading(&mut self, ui: &mut Ui, game: Game) {
-        let frame = widgets::plate().inner_margin(Margin::symmetric(14, 2));
-        frame.show(ui, |ui| {
+        let edge = Stroke::new(EDGE, theme::now().frame);
+        let frame = egui::Frame::new().stroke(edge);
+        let place = ui.available_rect_before_wrap();
+        let place = place.with_max_y(place.top() + widgets::ROW + 4.0 + EDGE * 2.0);
+        surface::bar(ui.painter(), place);
+        frame.inner_margin(Margin::symmetric(14, 2)).show(ui, |ui| {
             egui::Sides::new().height(widgets::ROW).show(
                 ui,
                 |ui| {
                     let text = egui::RichText::new("Recent updates")
                         .font(theme::carved(21.0))
-                        .color(theme::HEADING);
+                        .color(theme::now().heading);
                     ui.label(text);
                 },
                 |ui| {
@@ -107,7 +111,7 @@ impl LodestoneApp {
             ui.vertical_centered(|ui| {
                 let title = egui::RichText::new("News couldn’t be loaded")
                     .font(theme::semibold(19.0))
-                    .color(theme::GOLD);
+                    .color(theme::now().gold);
                 let title = ui.label(title);
                 widgets::announce(&title, Live::Polite);
                 ui.add_space(6.0);
@@ -141,7 +145,7 @@ impl LodestoneApp {
         };
         plate(ui, rect, post.is_some() && response.hovered());
         self.picture(ui, picture, post);
-        let frame = Stroke::new(1.0, theme::INNER_FRAME);
+        let frame = Stroke::new(1.0, theme::now().inner_frame);
         ui.painter()
             .rect_stroke(text_area.shrink(4.0), 0.0, frame, StrokeKind::Inside);
         let Some(post) = post else { return };
@@ -150,12 +154,26 @@ impl LodestoneApp {
         let block = if wide { 126.0 } else { 88.0 };
         let mut at = pos2(text_area.left() + 22.0, text_area.center().y - block / 2.0);
         let date_font = theme::regular(14.0);
-        let date = widgets::lines(ui, &post.date, date_font, theme::SOFT_TEXT, text_width, 1);
-        ui.painter().galley(at, date, theme::SOFT_TEXT);
+        let date = widgets::lines(
+            ui,
+            &post.date,
+            date_font,
+            theme::now().soft_text,
+            text_width,
+            1,
+        );
+        ui.painter().galley(at, date, theme::now().soft_text);
         at.y += 24.0;
-        let title = widgets::lines(ui, &post.title, title_font, theme::TITLE, text_width, rows);
+        let title = widgets::lines(
+            ui,
+            &post.title,
+            title_font,
+            theme::now().title,
+            text_width,
+            rows,
+        );
         let cut = title.elided;
-        ui.painter().galley(at, title, theme::TITLE);
+        ui.painter().galley(at, title, theme::now().title);
         self.opens(ui, response, post, cut);
     }
 
@@ -190,12 +208,26 @@ impl LodestoneApp {
         let text = Rect::from_min_max(line.left_bottom(), inner.max).shrink2(vec2(12.0, 10.0));
         let date = text.with_max_y(text.top() + 18.0);
         let small = theme::regular(14.0);
-        widgets::line_in(ui, date, Align::Min, &post.date, small, theme::SOFT_TEXT);
+        widgets::line_in(
+            ui,
+            date,
+            Align::Min,
+            &post.date,
+            small,
+            theme::now().soft_text,
+        );
         let title_font = theme::bold(17.0);
-        let title = widgets::lines(ui, &post.title, title_font, theme::TITLE, text.width(), 2);
+        let title = widgets::lines(
+            ui,
+            &post.title,
+            title_font,
+            theme::now().title,
+            text.width(),
+            2,
+        );
         let cut = title.elided;
         let at = date.left_bottom() + vec2(0.0, 5.0);
-        ui.painter().galley(at, title, theme::TITLE);
+        ui.painter().galley(at, title, theme::now().title);
         self.opens(ui, response, post, cut);
     }
 
@@ -215,7 +247,7 @@ impl LodestoneApp {
 
     /// Asks for the picture the first time it is on screen.
     fn picture(&mut self, ui: &Ui, rect: Rect, post: Option<&Post>) {
-        ui.painter().rect_filled(rect, 0.0, theme::MENU);
+        ui.painter().rect_filled(rect, 0.0, theme::now().menu);
         if !ui.is_rect_visible(rect) {
             return;
         }
@@ -240,17 +272,17 @@ impl LodestoneApp {
 
 fn frame_color(hovered: bool) -> egui::Color32 {
     if hovered {
-        theme::FRAME_HOVER
+        theme::now().frame_hover
     } else {
-        theme::FRAME
+        theme::now().frame
     }
 }
 
 fn plate(ui: &Ui, rect: Rect, hovered: bool) {
     let fill = if hovered {
-        theme::PLATE_HOVER
+        theme::now().plate_hover
     } else {
-        theme::PLATE
+        theme::now().plate
     };
     let stroke = Stroke::new(EDGE, frame_color(hovered));
     ui.painter()

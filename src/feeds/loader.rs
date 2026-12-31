@@ -263,6 +263,7 @@ impl Sources {
     fn wall(&self, wall: Background, width: u32) -> Option<RgbImage> {
         let kept = |name: &str| self.walls.join(name);
         match wall {
+            Background::Plain => None,
             Background::Castle => pictures::read(CASTLE, width),
             Background::Ruin => pictures::read(RUIN, width),
             Background::GreenRuin => ruin_in(100, width),
@@ -452,7 +453,9 @@ mod tests {
     fn built_in_walls_need_no_internet() {
         let dir = tempfile::tempdir().unwrap();
         let (sources, asked) = sources(dir.path(), b"");
-        let has_file = |wall: &Background| wall.is_official() || *wall == Background::Own;
+        let has_file = |wall: &Background| {
+            wall.is_official() || matches!(wall, Background::Own | Background::Plain)
+        };
         let mut seen: Vec<RgbImage> = Vec::new();
         for wall in Background::ALL.into_iter().filter(|wall| !has_file(wall)) {
             let Some(Got::Picture(picture)) = sources.get(&Want::Preview(wall)) else {

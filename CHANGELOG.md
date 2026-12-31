@@ -13,6 +13,9 @@ text of its release.
 
 - **HDOS:** choose it as the client for Old School, below the Play button or in Settings under **Old School**, and you are logged in as your character. In Quick launch it can have its own button. The first start downloads the game, about 420 MB, in HDOS's own window. HDOS is made by others and is closed source: Lodestone checks its launcher, not the game that it downloads.
 - **Dock icons:** on a Mac every character's game now keeps its own icon in the Dock, also when the Dock restarts. RuneLite no longer has to be installed: Lodestone downloads the official one, once for all characters.
+- **Two looks:** Lodestone looks new, after RuneScape's own windows. In Settings, under **General**, you can choose **Old School** instead, with the letters of that game.
+- **A plain background:** that is what you see until you choose one. If you chose Castle wall before, choose it once more under **Background**. To take a background away again, click it once more or choose **Plain**.
+- **One click for your client:** RuneLite, HDOS and the official client are buttons next to each other now, no longer a menu.
 - **Back to your game:** click a running game to bring its window to the front, also when it is minimised. On Home that is a line under **Running now**, in Quick launch the small text below the character. Not on Linux, where a program can’t do this everywhere.
 - **Your own list of characters:** Settings has a new page, **Characters**. Untick the characters you don’t want to see: they stay on your account, but no longer show on Home and in Quick launch. You also change the order of your accounts and characters there now. The dots for that are gone from the Accounts menu, the character menu and Quick launch; your order stays.
 - **Home and Quick launch:** these are the new names of the full view and the simple view. The names now say what each is for; nothing else about them changes.

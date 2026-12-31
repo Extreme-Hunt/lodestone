@@ -1,7 +1,6 @@
 //! The panel on the right: Play, and with whom.
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::epaint::StrokeKind;
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Margin, Popup, PopupCloseBehavior, Rect, RichText,
     ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
@@ -10,13 +9,15 @@ use eframe::egui::{
 use super::app::{Dialog, LodestoneApp, Play, Task, utc_clock};
 use super::settings::Page;
 use super::status::Light;
-use super::{theme, widgets};
+use super::{surface, theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::controller::Command;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 
 const FIELD: f32 = 58.0;
+/// The height of the bar with the name of the game.
+const TITLE: f32 = 98.0;
 const OFFICIAL: &str = "Official client";
 pub(super) const STEAM: &str = "Steam handles buying, installing and updating this game.";
 pub(super) const ALL_HIDDEN: &str = "All characters are hidden";
@@ -24,22 +25,26 @@ pub(super) const ALL_HIDDEN: &str = "All characters are hidden";
 impl LodestoneApp {
     pub(super) fn play_panel(&mut self, ui: &mut Ui) {
         let panel = ui.max_rect();
-        let (top, bottom) = (theme::hex(0x3A3630), theme::hex(0x26231F));
-        widgets::gradient(ui.painter(), panel, top, bottom);
+        let (painter, now) = (ui.painter(), theme::now());
+        painter.rect_filled(panel, 0.0, now.plate);
         let left = panel.with_max_x(panel.left() + 2.0);
-        ui.painter().rect_filled(left, 0.0, theme::RIDGE);
+        painter.rect_filled(left, 0.0, now.frame);
+        let title = panel.with_max_y(panel.top() + TITLE);
+        surface::bar(painter, title.with_min_x(left.right()));
+        let line = Stroke::new(2.0, now.frame);
+        painter.hline(panel.x_range(), title.bottom(), line);
         ScrollArea::vertical()
             .auto_shrink(false)
             .content_margin(Margin {
                 left: 16,
                 right: 16,
-                top: 32,
+                top: 15,
                 bottom: 20,
             })
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                 self.game_title(ui);
-                ui.add_space(8.0);
+                ui.add_space(28.0);
                 // Dragonwilds has no servers of Jagex; it keeps the space.
                 let size = vec2(ui.available_width(), 22.0);
                 let (line, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -48,9 +53,9 @@ impl LodestoneApp {
                 }
                 ui.add_space(14.0);
                 egui::Frame::new()
-                    .fill(theme::CARD)
-                    .stroke(Stroke::new(2.0, theme::GROOVE))
-                    .corner_radius(4)
+                    .fill(theme::now().card)
+                    .stroke(Stroke::new(2.0, theme::now().frame))
+                    .corner_radius(2)
                     .inner_margin(15)
                     .show(ui, |ui| self.play_card(ui));
                 ui.add_space(12.0);
@@ -68,17 +73,14 @@ impl LodestoneApp {
         let mut job = egui::text::LayoutJob::simple(
             title.into(),
             theme::carved(26.0),
-            theme::CARVED,
+            theme::now().carved,
             rect.width(),
         );
         job.halign = Align::Center;
         job.sections[0].format.line_height = Some(30.0);
         let galley = ui.painter().layout_job(job);
         let at = pos2(rect.center().x, rect.center().y - galley.size().y / 2.0);
-        let shadow = at + vec2(0.0, 2.0);
-        ui.painter()
-            .galley_with_override_text_color(shadow, galley.clone(), Color32::BLACK);
-        ui.painter().galley(at, galley, theme::CARVED);
+        ui.painter().galley(at, galley, theme::now().carved);
     }
 
     fn play_card(&mut self, ui: &mut Ui) {
@@ -97,8 +99,11 @@ impl LodestoneApp {
         let clients = only_if(has_clients);
         ui.scope_builder(clients, |ui| {
             ui.add_space(14.0);
-            ui.label("Game client");
-            ui.add_space(6.0);
+            // As high in both themes.
+            let size = vec2(ui.available_width(), 24.0);
+            let place = egui::Layout::left_to_right(Align::Center);
+            ui.allocate_ui_with_layout(size, place, |ui| ui.label("Game client"));
+            ui.add_space(5.0);
             self.client_field(ui);
         });
     }
@@ -110,7 +115,9 @@ impl LodestoneApp {
             |ui| ui.label("Character"),
             |ui| {
                 let (time, next) = utc_clock();
-                let time = RichText::new(time).size(14.0).color(theme::SOFT_TEXT);
+                let time = RichText::new(time)
+                    .font(theme::regular(14.0))
+                    .color(theme::now().soft_text);
                 ui.label(time).on_hover_text("Game time");
                 ui.ctx().request_repaint_after(next);
             },
@@ -192,30 +199,44 @@ impl LodestoneApp {
             spoken += &format!(", {client} running");
         }
         response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, is_menu, &spoken));
-        let stroke = match (is_menu, response.hovered()) {
-            (false, _) => theme::FIXED_STROKE,
-            (true, false) => theme::FIELD_STROKE,
-            (true, true) => theme::GOLD,
-        };
-        field(ui, rect, stroke);
+        surface::field(ui.painter(), rect, is_menu, response.hovered());
         let mut inside = rect.shrink2(vec2(14.0, 8.0));
         if is_menu {
-            let at = pos2(inside.right() - 6.0, rect.center().y);
-            widgets::chevron(ui.painter(), at, theme::TEXT);
-            inside.max.x -= 22.0;
+            inside.max.x = rect.right() - surface::ARROW - 8.0;
         }
         let first = inside.with_max_y(inside.top() + 24.0);
         let second = inside.with_min_y(inside.bottom() - 18.0);
         let (big, small) = (theme::regular(18.0), theme::regular(14.0));
-        widgets::line_in(ui, first, Align::Min, &name, big, theme::TEXT);
+        widgets::line_in(ui, first, Align::Min, &name, big, theme::now().text);
         if warn {
             let text = "Sign-in needed";
-            widgets::line_in(ui, second, Align::Max, text, small.clone(), theme::WARN);
+            widgets::line_in(
+                ui,
+                second,
+                Align::Max,
+                text,
+                small.clone(),
+                theme::now().warn,
+            );
         } else if let Some(client) = &running {
             let text = format!("{client} running");
-            widgets::line_in(ui, second, Align::Max, &text, small.clone(), theme::GOOD);
+            widgets::line_in(
+                ui,
+                second,
+                Align::Max,
+                &text,
+                small.clone(),
+                theme::now().good,
+            );
         }
-        widgets::line_in(ui, second, Align::Min, &account, small, theme::WEAK_TEXT);
+        widgets::line_in(
+            ui,
+            second,
+            Align::Min,
+            &account,
+            small,
+            theme::now().weak_text,
+        );
         widgets::focus_ring(ui, &response);
         if is_menu {
             let response = response.on_hover_cursor(CursorIcon::PointingHand);
@@ -227,20 +248,20 @@ impl LodestoneApp {
     /// What starts for Old School.
     pub(super) fn client_field(&mut self, ui: &mut Ui) {
         let runelite = match self.own_jar() {
-            Some(_) => "Your own RuneLite",
-            None => "RuneLite",
+            Some(_) => ("Your own RuneLite", "Own jar"),
+            None => ("RuneLite", "RuneLite"),
         };
         let mut all = Vec::from(Client::ALL);
         all.retain(|c| c.game() == Game::OldSchool && c.exists());
         let names = all.iter().map(|client| match client {
             Client::RuneLite => runelite,
-            Client::OldSchool => OFFICIAL,
-            _ => client.name(),
+            Client::OldSchool => (OFFICIAL, "Official"),
+            _ => (client.name(), client.name()),
         });
         let names: Vec<_> = names.collect();
         let now = self.prefs.client(Game::OldSchool);
         let now = all.iter().position(|c| *c == now).unwrap_or(0);
-        if let Some(chosen) = choice_field(ui, "Game client", &names, now) {
+        if let Some(chosen) = choices(ui, "Game client", &names, now) {
             self.prefs.old_school_client = all[chosen];
             self.save_preferences();
         }
@@ -293,7 +314,7 @@ impl LodestoneApp {
                         continue;
                     }
                     if account.characters.is_empty() {
-                        let text = RichText::new("No characters yet").color(theme::WEAK_TEXT);
+                        let text = RichText::new("No characters yet").color(theme::now().weak_text);
                         ui.horizontal(|ui| {
                             ui.add_space(10.0);
                             ui.label(text);
@@ -345,7 +366,7 @@ impl LodestoneApp {
         ui.add_space((bottom - height - ui.cursor().top()).max(16.0));
         let title = RichText::new("Running now")
             .font(theme::semibold(16.0))
-            .color(theme::GOLD);
+            .color(theme::now().gold);
         ui.label(title);
         ui.add_space(4.0);
         let mut clicked = None;
@@ -356,7 +377,8 @@ impl LodestoneApp {
                 let name = show_name(game.client, &game.character);
                 let row = widgets::area(ui, rect, ("running", game.id), &name);
                 if row.hovered() {
-                    ui.painter().rect_filled(rect, 0.0, theme::FIXED_STROKE);
+                    ui.painter()
+                        .rect_filled(rect, 0.0, theme::now().fixed_stroke);
                 }
                 widgets::focus_ring(ui, &row);
                 if row.clicked() {
@@ -376,8 +398,15 @@ impl LodestoneApp {
             ui.painter().hline(rect.x_range(), rect.top(), line);
             let (left, right) = rect.split_left_right_at_fraction(0.65);
             let (big, small) = (theme::regular(16.0), theme::regular(14.0));
-            widgets::line_in(ui, left, Align::Min, &game.character, big, theme::TEXT);
-            widgets::line_in(ui, right, Align::Max, game.client, small, theme::GOOD);
+            widgets::line_in(
+                ui,
+                left,
+                Align::Min,
+                &game.character,
+                big,
+                theme::now().text,
+            );
+            widgets::line_in(ui, right, Align::Max, game.client, small, theme::now().good);
         }
         if let Some((client, front)) = clicked {
             self.show_game(client, &front);
@@ -398,56 +427,53 @@ fn only_if(shown: bool) -> UiBuilder {
     }
 }
 
-/// One of `all`: a menu when there is more than one. Returns a new choice.
-pub(super) fn choice_field(ui: &mut Ui, label: &str, all: &[&str], now: usize) -> Option<usize> {
-    let is_menu = all.len() > 1;
-    let name = all[now];
-    let (sense, role) = if is_menu {
-        (Sense::click(), Role::ComboBox)
-    } else {
-        (Sense::hover(), Role::Label)
-    };
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), sense);
-    response.widget_info(|| WidgetInfo::labeled(role, true, format!("{label}: {name}")));
-    let stroke = match (is_menu, response.hovered()) {
-        (false, _) => theme::FIXED_STROKE,
-        (true, false) => theme::FIELD_STROKE,
-        (true, true) => theme::GOLD,
-    };
-    field(ui, rect, stroke);
-    let mut inside = rect.shrink2(vec2(14.0, 0.0));
-    if is_menu {
-        let at = pos2(inside.right() - 6.0, rect.center().y);
-        widgets::chevron(ui.painter(), at, theme::TEXT);
-        inside.max.x -= 22.0;
-    }
-    let font = theme::regular(18.0);
-    widgets::line_in(ui, inside, Align::Min, name, font, theme::TEXT);
-    if !is_menu {
-        return None;
-    }
-    widgets::focus_ring(ui, &response);
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    widgets::opens_menu(&response);
-    let width = rect.width();
-    let shown = Popup::menu(&response).width(width - 12.0).show(|ui| {
-        ui.set_width(width - 14.0);
-        let mut chosen = None;
-        for (n, text) in all.iter().enumerate() {
-            if widgets::menu_choice(ui, text, false, n == now).clicked() {
-                chosen = Some(n);
-            }
-        }
-        chosen
+/// All choices next to each other: what each is called, and the text on it.
+/// Returns a new choice.
+pub(super) fn choices(ui: &mut Ui, label: &str, all: &[(&str, &str)], now: usize) -> Option<usize> {
+    const GAP: f32 = 6.0;
+    /// The least that belongs around the text.
+    const AROUND: f32 = 8.0;
+    let size = vec2(ui.available_width(), 48.0);
+    let (row, _) = ui.allocate_exact_size(size, Sense::hover());
+    let row = row.shrink2(vec2(0.0, 2.0));
+    let font = theme::semibold(15.0);
+    let texts = all.iter().map(|(_, text)| {
+        let color = theme::now().text;
+        widgets::lines(ui, text, font.clone(), color, f32::INFINITY, 1)
     });
-    widgets::back_from_menu(&response);
-    shown?.inner
-}
-
-fn field(ui: &Ui, rect: Rect, stroke: Color32) {
-    let stroke = Stroke::new(1.0, stroke);
-    ui.painter()
-        .rect_stroke(rect, 2.0, stroke, StrokeKind::Inside);
+    let texts: Vec<_> = texts.collect();
+    let count = all.len() as f32;
+    let room = row.width() - GAP * (count - 1.0);
+    let widest = texts.iter().map(|t| t.size().x).fold(0.0, f32::max);
+    let together: f32 = texts.iter().map(|t| t.size().x).sum();
+    let mut left = row.left();
+    let mut chosen = None;
+    for (n, text) in texts.into_iter().enumerate() {
+        // Equal, unless the longest one needs room from the others.
+        let width = if widest + AROUND <= room / count {
+            room / count
+        } else {
+            text.size().x + (room - together) / count
+        };
+        let part = row.with_min_x(left).with_max_x(left + width);
+        left += width + GAP;
+        let (name, short) = all[n];
+        let spoken = format!("{label}: {name}");
+        let button = widgets::area(ui, part, (label, n), &spoken);
+        widgets::chosen(&button, Role::RadioButton, n == now);
+        let color = surface::choice(ui.painter(), part, n == now, button.hovered());
+        let at = part.center() - text.size() / 2.0;
+        ui.painter()
+            .galley_with_override_text_color(at, text, color);
+        widgets::focus_ring(ui, &button);
+        if button.clicked() && n != now {
+            chosen = Some(n);
+        }
+        if short != name {
+            button.on_hover_text(name);
+        }
+    }
+    chosen
 }
 
 /// The name of an account above its characters.
@@ -458,13 +484,20 @@ fn group(ui: &mut Ui, name: &str, needs_sign_in: bool) {
     let mut left = inside;
     if needs_sign_in {
         let small = theme::regular(14.0);
-        let text = widgets::lines(ui, "Sign-in needed", small, theme::WARN, f32::INFINITY, 1);
+        let text = widgets::lines(
+            ui,
+            "Sign-in needed",
+            small,
+            theme::now().warn,
+            f32::INFINITY,
+            1,
+        );
         left.max.x -= text.size().x + 8.0;
         let at = Align2::RIGHT_CENTER.align_size_within_rect(text.size(), inside);
-        ui.painter().galley(at.min, text, theme::WARN);
+        ui.painter().galley(at.min, text, theme::now().warn);
     }
     let font = theme::semibold(14.0);
-    widgets::line_in(ui, left, Align::Min, name, font, theme::GOLD);
+    widgets::line_in(ui, left, Align::Min, name, font, theme::now().gold);
 }
 
 fn panel_link(ui: &mut Ui, text: &str) -> bool {
@@ -473,7 +506,7 @@ fn panel_link(ui: &mut Ui, text: &str) -> bool {
     let color = if response.hovered() {
         Color32::WHITE
     } else {
-        theme::LINK
+        theme::now().link
     };
     let inside = rect.shrink2(vec2(4.0, 0.0));
     let font = theme::regular(15.0);
@@ -486,25 +519,9 @@ fn panel_link(ui: &mut Ui, text: &str) -> bool {
 
 fn paint_play(ui: &Ui, rect: Rect, text: &str, lit: bool, hot: bool, progress: Option<f32>) {
     let painter = ui.painter();
-    let (top, bottom, edge) = if !lit {
-        (0xA89E8A, 0x8E8470, 0xA89E8A)
-    } else if hot {
-        (0xFFE5AB, 0xE6A244, 0xFFEBBB)
-    } else {
-        (0xFFD377, 0xD98F2B, 0xF7D58D)
-    };
-    painter.rect_filled(rect.expand(1.0), 4.0, theme::hex(0x6B4313));
-    painter.rect_filled(rect, 3.0, theme::hex(edge));
-    let inside = rect.shrink(3.0);
-    painter.rect_filled(inside, 0.0, theme::hex(0xA8651C));
-    let face = inside.shrink(2.0);
-    widgets::gradient(painter, face, theme::hex(top), theme::hex(bottom));
-    if let Some(done) = progress {
-        let left = face.with_min_x(face.left() + face.width() * done);
-        painter.rect_filled(left, 0.0, theme::hex(0xA9834A));
-    }
-    let font = theme::carved(20.0);
-    let color = theme::DARK_TEXT;
+    let color = surface::play(painter, rect, lit, hot, progress);
+    let face = rect.shrink(4.0);
+    let font = theme::carved(22.0);
     let galley = widgets::lines(ui, text, font, color, face.width() - 8.0, 1);
     let at = face.center() - galley.size() / 2.0;
     painter.galley(at, galley, color);

@@ -57,6 +57,9 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P44b | HDOS updates or restarts itself | it stays logged in, or starts again from Lodestone; record it | | |
 | P45 | Windows: while HDOS runs, is its launcher still in Task Manager? | record it: the login file stays until that ends | | |
 | P46 | macOS: two HDOS clients, not for the first time; `killall Dock` | two icons with HDOS's logo, before and after, and each opens its own window | | |
+| P47 | Settings, General: choose Old School and back, then restart Lodestone | the whole window changes at once, nothing moves or is cut off, and the choice stays; the letters are sharp | | |
+| P48 | Update from 0.5.0 without ever having chosen a background, and once with Teal ruin chosen | the first shows the plain background, the second keeps Teal ruin | | |
+| P49 | Settings, Background: choose your own picture, then Plain | the picture goes at once and stays away after a restart | | |
 
 ## macOS: setup checks
 

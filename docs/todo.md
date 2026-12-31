@@ -42,7 +42,8 @@
      and RuneScape's unpacked files stay in memory until Lodestone and all its games are closed, when Lodestone was
      closed and opened again while RuneScape ran
    - Known and left: a login in a second KeePassXC database that is locked counts as missing, because KeePassXC doesn't
-     tell. Asking to unlock every keyring would get in the way with GNOME Keyring and KDE Wallet
+     tell. So removing the account leaves it there, and after signing in again the older one may be used once both are
+     open. Asking to unlock every keyring would get in the way with GNOME Keyring and KDE Wallet
 8. **Two themes**: [design](plans/2026-12-31-2-two-themes-design.md)
    - [x] Design approved from pictures
    - [x] Backgrounds: plain by default

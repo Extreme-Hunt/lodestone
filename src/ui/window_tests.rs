@@ -339,7 +339,6 @@ fn accounts() -> Vec<AccountEntry> {
     let account = |sub: &str, name: &str, characters: &[&str], needs_sign_in| AccountEntry {
         sub: sub.into(),
         nickname: name.into(),
-        runelite_folder: Some(PathBuf::from("/data/runelite").join(sub)),
         characters: characters
             .iter()
             .map(|c| Character {
@@ -530,9 +529,8 @@ fn the_news_scrolls_along_with_the_arrow_keys() {
 fn a_file_chosen_while_a_game_starts_changes_nothing_on_play() {
     let mut w = Window::new().with_accounts();
     w.click("Play");
-    let set = || Command::SetRuneLiteHome {
-        sub: "b".into(),
-        path: "/data/other".into(),
+    let set = || Command::SetRuneLiteApp {
+        path: Some("/data/other".into()),
     };
     w.harness.state_mut().send_or_queue(set());
     w.tell([Event::Progress(0.5)]);
@@ -593,10 +591,9 @@ fn several_games_can_be_started_in_a_row() {
     w.tell([Event::Error("This too".into())]);
     assert!(w.sees("It failed") && w.sees("This too"));
 
-    // A folder chosen meanwhile has an end of its own.
-    let set = || Command::SetRuneLiteHome {
-        sub: "b".into(),
-        path: "/data/other".into(),
+    // A file chosen meanwhile has an end of its own.
+    let set = || Command::SetRuneLiteApp {
+        path: Some("/data/other".into()),
     };
     w.harness.state_mut().send_or_queue(set());
     assert_eq!(w.commands.try_recv(), Ok(set()));
@@ -1330,12 +1327,14 @@ fn write(w: &mut Window, field: &str, text: &str) {
 }
 
 #[test]
-fn runelites_own_options_open_for_one_account() {
+fn all_accounts_share_runelites_folder_and_options() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "Old School");
-    w.click("Configure RuneLite for Main#1234");
-    let wanted = Command::ConfigureRuneLite { sub: "a".into() };
-    assert_eq!(w.commands.try_recv(), Ok(wanted));
+    let folder = crate::platform::games_home().join(".runelite");
+    assert!(w.sees(&format!("{}, for all accounts.", folder.display())));
+    assert!(!w.sees("Change folder"));
+    w.click("Configure RuneLite");
+    assert_eq!(w.commands.try_recv(), Ok(Command::ConfigureRuneLite));
 }
 
 #[test]
@@ -2412,9 +2411,6 @@ fn pictures_of_every_state() {
     let many = (0..20).map(|n| AccountEntry {
         sub: n.to_string(),
         nickname: format!("{long} {n}"),
-        runelite_folder: Some(
-            PathBuf::from("/a/very/long/path/to/a/folder/that/goes/on").join(long),
-        ),
         characters: vec![Character {
             account_id: n.to_string(),
             display_name: format!("{long} {n}"),

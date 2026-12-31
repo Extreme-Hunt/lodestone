@@ -7,9 +7,8 @@ text of its release.
 
 **RuneLite now has the same plugins and settings for all your accounts.** Until now only your first account used your normal RuneLite folder, and every later one had its own. Now they all use the normal one, `.runelite` in your home folder.
 
-- Your old folders are still there, in `Games/Jagex-Profiles` in your home folder or where you chose them. Lodestone doesn't change or delete them, but doesn't use them any more either.
-- To go back to an old folder for an account, open Settings, **Old School**, and choose it with **Change folder**. That is also so if you had chosen a folder yourself.
-- To take only a profile along, export it in RuneLite while that account uses its old folder, and import it in the normal one.
+- Your old folders are still there, in `Games/Jagex-Profiles` in your home folder or where you chose them. Lodestone doesn't change or delete them, but doesn't use them any more either. An account can no longer have a folder of its own.
+- To take a profile along, click **Import Profile** in RuneLite and pick its file in `.runelite/profiles2` of the old folder.
 - For other plugins per character, link a RuneLite profile to that character.
 
 - **HDOS:** choose it as the client for Old School, below the Play button or in Settings under **Old School**, and you are logged in as your character. In the simple view it can have its own button. The first start downloads the game, about 420 MB, in HDOS's own window. HDOS is made by others and is closed source: Lodestone checks its launcher, not the game that it downloads.

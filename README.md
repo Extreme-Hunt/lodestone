@@ -11,9 +11,9 @@ a window that Lodestone opens, and Jagex sees it as a sign-in by its own launche
 ## What it does
 
 - Keeps several Jagex accounts signed in, and starts games for different accounts one after another.
-- Starts **RuneLite**, the **official Old School client** (Windows and Mac) and **RuneScape 3**, and opens
+- Starts **RuneLite**, **HDOS**, the **official Old School client** (Windows and Mac) and **RuneScape 3**, and opens
   **Dragonwilds** in Steam. It downloads them from their makers, keeps them up to date and checks them before every
-  start.
+  start. For HDOS that is only its launcher, which gets the game itself.
 - Gives all your accounts the same RuneLite plugins and settings.
 - Shows whether the servers work, how many people are playing, the news, and maintenance notices.
 - Has a simple view, with only your characters and their buttons.
@@ -127,8 +127,8 @@ open Lodestone again, or right-click it to quit.
 
 In **Settings**, under **Old School** and **RuneScape**:
 
-- **Game client** chooses between RuneLite and Jagex's official client for Old School (Windows and Mac). The same menu
-  is below Play. In the simple view, the button then says Old School instead of RuneLite.
+- **Game client** chooses between RuneLite, HDOS and Jagex's official client for Old School (Windows and Mac). The same
+  menu is below Play.
 - **Configure RuneLite** opens RuneLite's own launch options for all accounts, such as memory, scale and safe mode.
 - **Your own RuneLite jar** starts a RuneLite that you built yourself (Windows and Linux). Lodestone can't check
   that file, and it gets your login, so only use one that you trust.
@@ -138,7 +138,7 @@ In **Settings**, under **Old School** and **RuneScape**:
 
 ## How safe the saved logins are
 
-Lodestone never writes a login unencrypted, but the systems differ:
+Lodestone never saves a login unencrypted, but the systems differ:
 
 | | Where | Protects against |
 |---|---|---|
@@ -149,12 +149,18 @@ Lodestone never writes a login unencrypted, but the systems differ:
 So on Windows and Linux, a malicious program running as you can read your saved
 logins. Without asking for a password at every start, a launcher can't prevent that.
 
+HDOS is an exception while it starts: it gets the login of that session from a file in Lodestone's folder that only your
+user can open. Without it, HDOS would show the login where other users may read it. Lodestone removes the file some
+seconds after HDOS's launcher ends, or at its next start when you closed Lodestone in between. HDOS's Java writes no
+crash reports, because the login would be in them.
+
 Lodestone sends no usage data. It talks only to:
 
 | Who | For what |
 |---|---|
 | Jagex | Signing in, RuneScape, news with its pictures, maintenance notices, whether the game servers answer, the official torches background |
-| GitHub, Adoptium | RuneLite and Java, on Windows and Linux |
+| GitHub, Adoptium | RuneLite and Java |
+| cdn.hdos.dev | HDOS's launcher, when you start HDOS for the first time |
 | GitHub | The newer Lodestone when you press Update, and whether there is one: at the start and once a day. You can switch that off in Settings, General; then only when you press Check now in Settings, About |
 | Cloudflare | The "are you human" check on Jagex's sign-in page |
 | Steam | News of Dragonwilds with its pictures, when you open that tab |
@@ -175,9 +181,14 @@ Every file is checked again before each launch. RuneLite is updated at most once
 a day, Jagex's own clients at every launch. A RuneLite you installed yourself is
 left alone, but its settings in your home folder are shared with your accounts.
 
-On a Mac, RuneLite and the official Old School client run from a copy for each character, in `characters` in
+On a Mac, RuneLite, HDOS and the official Old School client run from a copy for each character, in `characters` in
 Lodestone's settings folder. The Dock shows one icon for all windows of the same app, and this way each game keeps its
 own. The copies share their space on the disk with the original, and go away with the character.
+
+**HDOS** is made by others and is closed source. Lodestone downloads its launcher (`cdn.hdos.dev`, under 1 MB) and only
+starts it when it is exactly the one that Lodestone knows. That launcher downloads the game itself, about 420 MB, which
+Lodestone doesn't check. HDOS runs with a Java 17 (Adoptium), the same one as RuneLite on Windows and Linux, and about
+43 MB on a Mac, where Lodestone makes an app around it, with the icon that HDOS downloaded. Lodestone doesn't put your login on HDOS's command line, where other programs could read it.
 
 RuneScape's launcher downloads the game itself, about 35 MB, and does so for each character. The data of the game,
 several GB, stays in `Jagex` in your home folder, for all characters. You can close Lodestone while you play. But
@@ -196,6 +207,9 @@ close it. That is a mistake in the game: it happens with Jagex's own launcher to
 Small copies of news pictures are kept for 30 days: in `cache` in the settings folder
 on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone` on
 macOS. You can delete them at any time.
+
+HDOS keeps its game and settings in `hdos` in your home folder, for all accounts, and some small files next to it. For
+other plugins per character, make a profile in HDOS and set it as that character's default.
 
 All accounts use your normal RuneLite folder, `.runelite` in your home folder, so they share plugins, settings and
 launch options. For other plugins per character, link a RuneLite profile to that character.

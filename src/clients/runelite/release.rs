@@ -10,7 +10,8 @@ pub const RUNELITE_RELEASE_URL: &str =
 const RUNELITE_FILES: &str = "/runelite/launcher/releases/download/";
 /// RuneLite itself ships Java 11; Temurin 17 is the oldest that is still
 /// supported everywhere and that its client runs on.
-const JAVA_RELEASE_URL: &str = "https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jre&vendor=eclipse&os=";
+const JAVA_RELEASE_URL: &str =
+    "https://api.adoptium.net/v3/assets/latest/17/hotspot?image_type=jre&vendor=eclipse";
 const JAVA_FILES: &str = "/adoptium/temurin17-binaries/releases/download/";
 
 pub const RUNELITE: &str = "RuneLite";
@@ -26,10 +27,15 @@ pub struct Release {
     pub version: String,
 }
 
-/// `os` as in `std::env::consts::OS`, which matches Adoptium's names on the
-/// systems this is used on.
-pub fn java_release_url(os: &str) -> String {
-    format!("{JAVA_RELEASE_URL}{os}")
+/// `os` and `arch` as Adoptium names them.
+pub fn java_release_url(os: &str, arch: &str) -> String {
+    format!("{JAVA_RELEASE_URL}&os={os}&architecture={arch}")
+}
+
+/// For Windows and Linux, where Lodestone itself is also only made for Intel's
+/// processors. `std::env::consts::OS` has Adoptium's names for these.
+pub fn java_url() -> String {
+    java_release_url(std::env::consts::OS, "x64")
 }
 
 fn parse(json: &[u8], what: &'static str) -> Result<Value, RuneLiteError> {

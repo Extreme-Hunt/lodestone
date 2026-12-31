@@ -972,7 +972,7 @@ impl LodestoneApp {
         let (sub, character_id) = (start.sub.clone(), start.character_id.clone());
         let client = start.client;
         // Only checked ones are saved, but the file can be changed by hand.
-        let wrapper = match Wrapper::parse(self.launch_command(client)) {
+        let wrapper = match Wrapper::parse_for(client, self.launch_command(client)) {
             Ok(wrapper) => wrapper,
             Err(e) => {
                 self.starts.pop_front();
@@ -986,6 +986,11 @@ impl LodestoneApp {
                 sub,
                 character_id,
                 jar: self.own_jar().map(PathBuf::from),
+                wrapper,
+            },
+            Client::Hdos => Command::LaunchHdos {
+                sub,
+                character_id,
                 wrapper,
             },
             Client::OldSchool => Command::LaunchOldSchool {
@@ -1035,7 +1040,7 @@ impl LodestoneApp {
         let Some(draft) = self.drafts.get_mut(&client) else {
             return;
         };
-        draft.error = Wrapper::parse(&draft.text).err();
+        draft.error = Wrapper::parse_for(client, &draft.text).err();
         if draft.error.is_some() {
             return;
         }

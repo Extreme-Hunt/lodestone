@@ -63,7 +63,7 @@ impl RuneLiteError {
 
 /// The option that moves RuneLite's home folder, for `JAVA_TOOL_OPTIONS`.
 /// Java has no way to write a quote or line break there.
-fn home_option(home: &Path) -> Result<String, RuneLiteError> {
+pub(super) fn home_option(home: &Path) -> Result<String, RuneLiteError> {
     let refuse = |why| Err(RuneLiteError::Home(why));
     let Some(text) = home.to_str() else {
         return refuse("has a name that isn't valid text");

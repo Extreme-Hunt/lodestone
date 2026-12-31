@@ -3,8 +3,8 @@
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{
-    self, Align, CursorIcon, Margin, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
-    vec2,
+    self, Align, CursorIcon, Margin, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, vec2,
 };
 
 use super::app::{LodestoneApp, Start, StartState, Task};
@@ -19,7 +19,15 @@ use crate::settings::AccountEntry;
 const WIDTH: f32 = 640.0;
 const ROW: f32 = 54.0;
 /// Fits "Starting…", so nothing moves when the text changes.
-const BUTTON: egui::Vec2 = vec2(120.0, 40.0);
+const BUTTON: Vec2 = vec2(120.0, 40.0);
+/// The names of the clients just fit.
+const SMALLEST_BUTTON: f32 = 88.0;
+const GAP: f32 = 10.0;
+/// Between a name and the first button.
+const BEFORE_BUTTONS: f32 = 12.0;
+/// With this much, "RuneScape running" fits below a name.
+const SMALLEST_NAME: f32 = 124.0;
+const NAME_SIZE: f32 = 18.0;
 const GRIP: f32 = 44.0;
 /// What the buttons leave free for the dots.
 const DOTS: f32 = 22.0;
@@ -95,6 +103,7 @@ impl LodestoneApp {
         if account.characters.is_empty() {
             row(ui, "No characters yet", None, |_| {});
         }
+        let button = self.button_size(ui);
         let mut characters = Order::new(("simple view", &account.sub));
         for (at, character) in account.characters.iter().enumerate() {
             let name = character.name();
@@ -120,7 +129,7 @@ impl LodestoneApp {
                         sub: account.sub.clone(),
                         character_id: character.account_id.clone(),
                     };
-                    self.start_button(ui, start, client.name(), name);
+                    self.start_button(ui, start, button, name);
                 }
             });
             let mut left = below.left();
@@ -143,6 +152,20 @@ impl LodestoneApp {
         self.finish_characters(ui, &characters, &account.sub);
     }
 
+    /// The buttons of all characters are as wide, and make room for the longest
+    /// name.
+    fn button_size(&self, ui: &Ui) -> Vec2 {
+        let characters = self.accounts.iter().flat_map(|a| &a.characters);
+        let names = characters.map(|c| name_width(ui, c.name()));
+        let name = names.fold(SMALLEST_NAME, f32::max);
+        let dots = self.accounts.iter().any(|a| self.characters_move(a));
+        let dots = if dots { DOTS + GAP } else { 0.0 };
+        let count = self.prefs.simple_clients().len().max(1) as f32;
+        let gaps = GAP * (count - 1.0) + BEFORE_BUTTONS + dots;
+        let width = (ui.available_width() - name - gaps) / count;
+        vec2(width.floor().clamp(SMALLEST_BUTTON, BUTTON.x), BUTTON.y)
+    }
+
     /// All buttons end at the same line, also where there is nothing to move.
     fn room_for_dots(&self, ui: &mut Ui) {
         if self.accounts.iter().any(|a| self.characters_move(a)) {
@@ -150,7 +173,8 @@ impl LodestoneApp {
         }
     }
 
-    fn start_button(&mut self, ui: &mut Ui, start: Start, client: &str, character: &str) {
+    fn start_button(&mut self, ui: &mut Ui, start: Start, size: Vec2, character: &str) {
+        let client = start.client.name();
         let state = self.start_state(&start);
         let works = state == StartState::Ready && self.can_start();
         let (text, spoken, progress) = match state {
@@ -172,7 +196,7 @@ impl LodestoneApp {
             }
         };
         ui.add_enabled_ui(works, |ui| {
-            let (rect, response) = ui.allocate_exact_size(BUTTON, Sense::click());
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &spoken));
             paint(ui, rect, &text, state, works, response.hovered(), progress);
             widgets::focus_ring(ui, &response);
@@ -222,6 +246,13 @@ fn grip(line: Rect) -> Rect {
         .translate(vec2(16.0, 0.0))
 }
 
+fn name_width(ui: &Ui, name: &str) -> f32 {
+    let font = theme::regular(NAME_SIZE);
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(name.into(), font, theme::TEXT);
+    galley.size().x.ceil().max(1.0)
+}
+
 /// A name, something small below it, and buttons on the right. The name gets
 /// the space that the buttons leave.
 fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut Ui)) -> Rect {
@@ -248,12 +279,14 @@ fn row_with_detail(
     label.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
     let layout = egui::Layout::right_to_left(Align::Center);
     let used = ui.scope_builder(UiBuilder::new().max_rect(rect).layout(layout), |ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.spacing_mut().item_spacing.x = GAP;
         buttons(ui);
         ui.min_rect().left()
     });
-    let text = rect.with_max_x(used.inner - 12.0);
-    let font = theme::regular(18.0);
+    let text = rect.with_max_x(used.inner - BEFORE_BUTTONS);
+    // Only the widest letters need this, and only next to many buttons.
+    let fits = (text.width() / name_width(ui, name)).clamp(0.7, 1.0);
+    let font = theme::regular((NAME_SIZE * fits).floor());
     let Some(detail) = detail else {
         widgets::line_in(ui, text, Align::Min, name, font, theme::TEXT);
         return (rect, text);

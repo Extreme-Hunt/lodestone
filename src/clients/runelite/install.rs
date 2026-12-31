@@ -16,7 +16,7 @@ use url::Url;
 use super::RuneLiteError;
 use super::archive::{Files, hash_file, hash_folder, unpack};
 use super::release::{
-    JAVA, RUNELITE, RUNELITE_RELEASE_URL, Release, java_release_url, latest_java, latest_runelite,
+    JAVA, RUNELITE, RUNELITE_RELEASE_URL, Release, java_url, latest_java, latest_runelite,
 };
 use crate::clients::Step;
 use crate::clients::download::{DownloadError, Web, sha256_hex};
@@ -24,6 +24,14 @@ use crate::files::remove;
 use crate::{log, platform};
 
 const RECORD: &str = "installed.json";
+/// In the folder of a Java.
+pub const JAVA_PROGRAM: &str = if cfg!(windows) {
+    "bin/java.exe"
+} else if cfg!(target_os = "macos") {
+    "Contents/Home/bin/java"
+} else {
+    "bin/java"
+};
 /// Where RuneLite was started up to 0.2.6.
 const OLD_WORK_DIR: &str = "work";
 const DAY: i64 = 24 * 60 * 60;
@@ -35,8 +43,22 @@ const MAX_JAVA: u64 = 200 * 1024 * 1024;
 struct Record {
     /// When the newest versions were last looked up.
     checked: i64,
-    runelite: Jar,
+    /// Not there when only another client needed Java.
+    #[serde(default)]
+    runelite: Option<Jar>,
     java: Java,
+    /// When only the newest Java was last looked up.
+    #[serde(default)]
+    java_checked: i64,
+    /// Replaced ones that a running game may still use.
+    #[serde(default)]
+    old_javas: Vec<OldJava>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+struct OldJava {
+    name: String,
+    replaced: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
@@ -56,6 +78,13 @@ struct Java {
     files: Files,
 }
 
+/// What is needed: RuneLite comes with Java.
+#[derive(Clone, Copy, PartialEq)]
+enum What {
+    RuneLite,
+    Java,
+}
+
 /// Paths that were just checked and are ready to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
@@ -71,9 +100,9 @@ impl Record {
             n.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-.".contains(&b))
         };
-        let ours = record.runelite.name.starts_with("runelite-")
+        let is_jar = |jar: &Jar| jar.name.starts_with("runelite-") && plain(&jar.name);
+        let ours = record.runelite.as_ref().is_none_or(is_jar)
             && record.java.name.starts_with("java-")
-            && plain(&record.runelite.name)
             && plain(&record.java.name);
         ours.then_some(record)
     }
@@ -83,12 +112,16 @@ impl Record {
         Ok(crate::files::replace(&dir.join(RECORD), &json)?)
     }
 
-    fn installed(&self, dir: &Path) -> Installed {
-        let java = format!("java{}", std::env::consts::EXE_SUFFIX);
-        Installed {
-            jar: dir.join(&self.runelite.name),
-            java: dir.join(&self.java.name).join("bin").join(java),
-        }
+    /// The program.
+    fn java(&self, dir: &Path) -> PathBuf {
+        dir.join(&self.java.name).join(JAVA_PROGRAM)
+    }
+
+    /// Whether the last look for updates is less than a day ago.
+    fn is_recent(&self, what: What, now: i64) -> bool {
+        // A clock that was set back must not postpone updates.
+        let is_recent = |checked: i64| (0..DAY).contains(&(now - checked));
+        is_recent(self.checked) || (what == What::Java && is_recent(self.java_checked))
     }
 }
 
@@ -106,7 +139,7 @@ impl Java {
 
 /// The version for display. Doesn't check anything.
 pub fn version(dir: &Path) -> Option<String> {
-    Record::read(dir).map(|r| r.runelite.version)
+    Some(Record::read(dir)?.runelite?.version)
 }
 
 /// Checks the installed files, and downloads what is missing, damaged or, at
@@ -118,42 +151,79 @@ pub fn ensure(
     now: i64,
     tell: &dyn Fn(Step),
 ) -> Result<Installed, RuneLiteError> {
+    let record = look(web, dir, What::RuneLite, &java_url(), now, tell)?;
+    let jar = record.runelite.as_ref();
+    let jar = jar.ok_or(RuneLiteError::Malformed(RUNELITE))?;
+    Ok(Installed {
+        jar: dir.join(&jar.name),
+        java: record.java(dir),
+    })
+}
+
+/// The same for only Java, for other clients. Gives the program. RuneLite, if
+/// it is there, stays as it is.
+pub fn ensure_java(
+    web: &dyn Web,
+    dir: &Path,
+    java_url: &str,
+    now: i64,
+    tell: &dyn Fn(Step),
+) -> Result<PathBuf, RuneLiteError> {
+    Ok(look(web, dir, What::Java, java_url, now, tell)?.java(dir))
+}
+
+fn look(
+    web: &dyn Web,
+    dir: &Path,
+    what: What,
+    java_url: &str,
+    now: i64,
+    tell: &dyn Fn(Step),
+) -> Result<Record, RuneLiteError> {
     let record = Record::read(dir);
-    let jar = record.as_ref().map(|r| &r.runelite);
-    let java = record.as_ref().map(|r| &r.java);
-    let good_jar = jar.filter(|j| j.is_intact(dir));
-    let good_java = java.filter(|j| j.is_intact(dir));
+    let jar = record.as_ref().and_then(|r| r.runelite.as_ref());
+    // Nobody waits for a check of what isn't started.
+    let good_jar = jar.filter(|j| what == What::Java || j.is_intact(dir));
+    let good_java = record.as_ref().map(|r| &r.java);
+    let good_java = good_java.filter(|j| j.is_intact(dir));
     let usable = record
         .as_ref()
-        .filter(|_| good_jar.is_some() && good_java.is_some());
+        .filter(|_| good_java.is_some() && (what == What::Java || good_jar.is_some()));
 
-    // A clock that was set back must not postpone updates.
-    if let Some(r) = usable
-        && (0..DAY).contains(&(now - r.checked))
-    {
-        return Ok(r.installed(dir));
+    if let Some(r) = usable.filter(|r| r.is_recent(what, now)) {
+        return Ok(r.clone());
     }
-    if record.is_some() && usable.is_none() {
-        tell(Step::Note(
-            "RuneLite's files were damaged or changed; downloading them again".into(),
-        ));
+    let name = match what {
+        What::RuneLite => RUNELITE,
+        What::Java => JAVA,
+    };
+    if record.is_some() && (good_java.is_none() || good_jar != jar) {
+        tell(Step::Note(format!(
+            "{name}'s files were damaged or changed; downloading them again"
+        )));
     }
-    match update(web, dir, now, good_jar, good_java, tell) {
+    let known = Known {
+        checked: record.as_ref().map_or(0, |r| r.checked),
+        jar: good_jar,
+        java: good_java,
+        old_javas: record.as_ref().map_or(&[], |r| &r.old_javas),
+    };
+    match update(web, dir, what, java_url, now, known, tell) {
         Ok(new) => {
             // A game that is still running may use the previous version, so
             // that one stays until the next look for updates.
             remove_others(dir, &[Some(&new), usable]);
-            Ok(new.installed(dir))
+            Ok(new)
         }
         Err(e) => match usable {
             Some(r) => {
                 remove_others(dir, &[usable]);
-                log::note("updating RuneLite", &e);
+                log::note(&format!("updating {name}"), &e);
                 tell(Step::Note(format!(
-                    "Couldn't update RuneLite ({}); using the installed version",
+                    "Couldn't update {name} ({}); using the installed version",
                     e.reason()
                 )));
-                Ok(r.installed(dir))
+                Ok(r.clone())
             }
             None => {
                 // On a full disk, what this attempt left would block the next.
@@ -168,25 +238,40 @@ pub fn ensure(
     }
 }
 
+/// What is there and doesn't need to be downloaded again.
+struct Known<'a> {
+    checked: i64,
+    jar: Option<&'a Jar>,
+    java: Option<&'a Java>,
+    old_javas: &'a [OldJava],
+}
+
 fn update(
     web: &dyn Web,
     dir: &Path,
+    what: What,
+    java_url: &str,
     now: i64,
-    good_jar: Option<&Jar>,
-    good_java: Option<&Java>,
+    known: Known,
     tell: &dyn Fn(Step),
 ) -> Result<Record, RuneLiteError> {
     let answer = |url: &str| -> Result<Vec<u8>, RuneLiteError> {
         let url = Url::parse(url).map_err(|_| DownloadError::BadUrl(url.into()))?;
         Ok(web.get(&url, MAX_ANSWER, &|_| {})?.body)
     };
-    let new_jar = latest_runelite(&answer(RUNELITE_RELEASE_URL)?)?;
-    let new_java = latest_java(&answer(&java_release_url(std::env::consts::OS))?)?;
-    let keep_jar = good_jar.filter(|j| j.sha256 == new_jar.sha256);
-    let keep_java = good_java.filter(|j| j.sha256 == new_java.sha256);
+    let new_jar = match what {
+        What::RuneLite => Some(latest_runelite(&answer(RUNELITE_RELEASE_URL)?)?),
+        What::Java => None,
+    };
+    // What isn't asked for stays as it is.
+    let is_current = |j: &&Jar| new_jar.as_ref().is_none_or(|new| j.sha256 == new.sha256);
+    let keep_jar = known.jar.filter(is_current);
+    let new_jar = new_jar.filter(|_| keep_jar.is_none());
+    let new_java = latest_java(&answer(java_url)?)?;
+    let keep_java = known.java.filter(|j| j.sha256 == new_java.sha256);
 
-    let total = keep_jar.map_or(new_jar.size, |_| 0) + keep_java.map_or(new_java.size, |_| 0);
-    if keep_jar.is_none() || keep_java.is_none() {
+    let total = new_jar.as_ref().map_or(0, |new| new.size) + keep_java.map_or(new_java.size, |_| 0);
+    if new_jar.is_some() || keep_java.is_none() {
         tell(Step::Downloading { bytes: total });
     }
     let done = Cell::new(0);
@@ -207,19 +292,19 @@ fn update(
     };
 
     platform::create_private_dir(dir)?;
-    let runelite = match keep_jar {
-        Some(jar) => jar.clone(),
-        None => {
+    let runelite = match new_jar {
+        None => keep_jar.cloned(),
+        Some(new_jar) => {
             let body = fetch(&new_jar, MAX_JAR, RUNELITE)?;
             let name = format!("runelite-{now}.jar");
             let mut file = new_file(&dir.join(&name))?;
             file.write_all(&body)?;
             file.sync_all()?;
-            Jar {
+            Some(Jar {
                 name,
                 version: new_jar.version,
                 sha256: new_jar.sha256,
-            }
+            })
         }
     };
     let java = match keep_java {
@@ -238,12 +323,26 @@ fn update(
             }
         }
     };
+    let (checked, java_checked) = match what {
+        What::RuneLite => (now, 0),
+        What::Java => (known.checked, now),
+    };
+    let mut old_javas = known.old_javas.to_vec();
+    old_javas.retain(|old| now - old.replaced < DAY);
+    if let Some(old) = known.java.filter(|old| old.name != java.name) {
+        old_javas.push(OldJava {
+            name: old.name.clone(),
+            replaced: now,
+        });
+    }
     let record = Record {
-        checked: now,
+        checked,
         runelite,
         java,
+        java_checked,
+        old_javas,
     };
-    if !record.installed(dir).java.is_file() {
+    if !record.java(dir).is_file() {
         return Err(RuneLiteError::Archive("no java program in it".into()));
     }
     record.write(dir)?;
@@ -260,7 +359,11 @@ fn new_file(path: &Path) -> std::io::Result<fs::File> {
 fn remove_others(dir: &Path, keep: &[Option<&Record>]) {
     let kept = |name: &str| {
         let mut records = keep.iter().flatten();
-        records.any(|r| r.runelite.name == name || r.java.name == name)
+        records.any(|r| {
+            r.runelite.as_ref().is_some_and(|jar| jar.name == name)
+                || r.java.name == name
+                || r.old_javas.iter().any(|old| old.name == name)
+        })
     };
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
@@ -285,7 +388,7 @@ pub mod tests {
     const NOW: i64 = 1_000_000;
 
     fn java_program() -> String {
-        format!("jre/bin/java{}", std::env::consts::EXE_SUFFIX)
+        format!("jre/{JAVA_PROGRAM}")
     }
 
     fn java_archive(text: &[u8]) -> Vec<u8> {
@@ -300,7 +403,7 @@ pub mod tests {
         let answer = runelite_json(&sha256_hex(jar), jar.len(), version);
         web.set(RUNELITE_RELEASE_URL, answer.to_string());
         web.set(
-            &java_release_url(std::env::consts::OS),
+            &java_url(),
             java_json(&sha256_hex(&java), java.len()).to_string(),
         );
         web.set(JAR_URL, jar);
@@ -424,11 +527,96 @@ pub mod tests {
         let s = Setup::new();
         let empty = tar_gz(&[Entry::File("jre/readme", 0o644, b"x")]);
         s.web.set(
-            &java_release_url(std::env::consts::OS),
+            &java_url(),
             java_json(&sha256_hex(&empty), empty.len()).to_string(),
         );
         s.web.set(JAVA_URL, empty);
         assert!(s.ensure(NOW).is_err());
+    }
+
+    impl Setup {
+        fn java(&self, now: i64) -> Result<PathBuf, RuneLiteError> {
+            self.steps.borrow_mut().clear();
+            self.web.take_calls();
+            let tell = |s| self.steps.borrow_mut().push(s);
+            ensure_java(&self.web, self.dir.path(), &java_url(), now, &tell)
+        }
+    }
+
+    #[test]
+    fn java_comes_without_runelite_and_runelite_then_uses_it() {
+        let s = Setup::new();
+        let java = s.java(NOW).unwrap();
+        assert_eq!(fs::read(&java).unwrap(), b"java 1");
+        assert_eq!(version(s.dir.path()), None);
+        assert_eq!(s.names().len(), 2, "{:?}", s.names());
+        s.java(NOW + 1).unwrap();
+        assert!(s.web.take_calls().is_empty(), "only once a day");
+        // RuneLite isn't damaged, just not there yet.
+        let got = s.ensure(NOW + 1).unwrap();
+        assert_eq!((got.java, s.notes()), (java, 0));
+        assert_eq!(fs::read(&got.jar).unwrap(), b"jar 1");
+    }
+
+    #[test]
+    fn a_look_for_java_leaves_runelite_and_its_next_look_alone() {
+        let s = Setup::new();
+        let got = s.ensure(NOW).unwrap();
+        // RuneLite's look counts for Java too.
+        s.java(NOW + 1).unwrap();
+        assert!(s.web.take_calls().is_empty());
+        publish(&s.web, "1.1", b"jar 2", b"java 2");
+        let java = s.java(NOW + DAY).unwrap();
+        assert_eq!(fs::read(&java).unwrap(), b"java 2");
+        assert_eq!(fs::read(&got.jar).unwrap(), b"jar 1");
+        assert_eq!(version(s.dir.path()).as_deref(), Some("1.0"));
+        let new = s.ensure(NOW + DAY + 1).unwrap();
+        assert_eq!(fs::read(&new.jar).unwrap(), b"jar 2");
+        assert_eq!(new.java, java);
+    }
+
+    #[test]
+    fn a_java_that_a_running_game_may_use_stays_for_a_day() {
+        let s = Setup::new();
+        s.ensure(NOW).unwrap();
+        let running = s.ensure(NOW + DAY - 60).unwrap();
+        publish(&s.web, "1.0", b"jar 1", b"java 2");
+        s.java(NOW + DAY + 60).unwrap();
+        // RuneLite's own look, and more after it.
+        for (at, java) in [(120, "java 2"), (DAY - 60, "java 3")] {
+            publish(&s.web, "1.0", b"jar 1", java.as_bytes());
+            s.ensure(NOW + DAY + at).unwrap();
+            s.java(NOW + DAY + at).unwrap();
+            assert!(running.java.exists(), "{at}");
+        }
+        for days in [3, 5, 7] {
+            s.ensure(NOW + days * DAY).unwrap();
+        }
+        assert!(!running.java.exists());
+        assert_eq!(s.names().len(), 3, "{:?}", s.names());
+    }
+
+    #[test]
+    fn a_clock_that_was_set_back_costs_one_look_for_java() {
+        let s = Setup::new();
+        s.ensure(NOW + 9 * DAY).unwrap();
+        s.java(NOW).unwrap();
+        assert!(!s.web.take_calls().is_empty());
+        s.java(NOW + 1).unwrap();
+        assert!(s.web.take_calls().is_empty());
+    }
+
+    #[test]
+    fn the_record_of_an_older_lodestone_still_counts() {
+        let s = Setup::new();
+        let got = s.ensure(NOW).unwrap();
+        let path = s.dir.path().join(RECORD);
+        let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("java_checked");
+        fs::write(&path, old.to_string()).unwrap();
+        assert_eq!(s.ensure(NOW + 1).unwrap(), got);
+        assert!(s.web.take_calls().is_empty());
+        assert_eq!(s.java(NOW + 1).unwrap(), got.java);
     }
 
     type Damage = fn(&Path, &Installed);

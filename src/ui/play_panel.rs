@@ -14,7 +14,6 @@ use super::{theme, widgets};
 use crate::clients::Client;
 use crate::controller::Command;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
-use crate::platform;
 
 const FIELD: f32 = 58.0;
 const GRIP: f32 = 44.0;
@@ -206,18 +205,24 @@ impl LodestoneApp {
         }
     }
 
-    /// What starts for Old School: a menu where there is more than RuneLite.
+    /// What starts for Old School.
     pub(super) fn client_field(&mut self, ui: &mut Ui) {
         let runelite = match self.own_jar() {
             Some(_) => "Your own RuneLite",
             None => "RuneLite",
         };
-        let is_official = self.prefs.client(Game::OldSchool) == Client::OldSchool;
-        let all = [runelite, OFFICIAL];
-        let count = if platform::OLD_SCHOOL.is_some() { 2 } else { 1 };
-        let chosen = choice_field(ui, "Game client", &all[..count], is_official.into());
-        if let Some(chosen) = chosen {
-            self.prefs.official_old_school = chosen == 1;
+        let mut all = Vec::from(Client::ALL);
+        all.retain(|c| c.game() == Game::OldSchool && c.exists());
+        let names = all.iter().map(|client| match client {
+            Client::RuneLite => runelite,
+            Client::OldSchool => OFFICIAL,
+            _ => client.name(),
+        });
+        let names: Vec<_> = names.collect();
+        let now = self.prefs.client(Game::OldSchool);
+        let now = all.iter().position(|c| *c == now).unwrap_or(0);
+        if let Some(chosen) = choice_field(ui, "Game client", &names, now) {
+            self.prefs.old_school_client = all[chosen];
             self.save_preferences();
         }
     }

@@ -444,12 +444,10 @@ impl LodestoneApp {
     }
 
     fn old_school(&mut self, ui: &mut Ui) {
-        if platform::OLD_SCHOOL.is_some() {
-            ui.label("Game client");
-            ui.add_space(6.0);
-            self.client_field(ui);
-            ui.add_space(14.0);
-        }
+        ui.label("Game client");
+        ui.add_space(6.0);
+        self.client_field(ui);
+        ui.add_space(14.0);
         if platform::CHOOSES_RUNELITE {
             self.runelite_choice(ui);
         } else {
@@ -459,18 +457,25 @@ impl LodestoneApp {
             };
             entry(ui, "RuneLite", &detail, |_| {});
         }
+        self.runelite_folder(ui);
         if platform::OLD_SCHOOL.is_some() {
             let version = self.old_school_version.clone();
             let name = "the official Old School client";
             let update = (Task::UpdateOldSchool, Command::UpdateOldSchool);
             self.official_client(ui, "Official client", name, version, update);
         }
-        self.runelite_folder(ui);
+        let folder = platform::games_home().join("hdos");
+        let about = format!(
+            "Made by others, and closed source. Lodestone checks its launcher, not the game that it downloads. Its settings are in {}, for all accounts. For other plugins per character, make a profile in HDOS and set it as that character’s default.",
+            folder.display()
+        );
+        entry(ui, "HDOS", &about, |_| {});
         advanced(ui);
         if !platform::CHOOSES_RUNELITE {
             self.runelite_jar(ui);
         }
         self.launch_command_field(ui, Client::RuneLite, "RuneLite");
+        self.launch_command_field(ui, Client::Hdos, "HDOS");
         if platform::OLD_SCHOOL.is_some() {
             self.launch_command_field(ui, Client::OldSchool, "Official client");
         }
@@ -555,7 +560,7 @@ impl LodestoneApp {
         if field.changed() {
             // Only takes an error away while typing, never adds one.
             let error = self.drafts.remove(&client).and_then(|d| d.error);
-            let error = error.and_then(|_| wrapper::Wrapper::parse(&text).err());
+            let error = error.and_then(|_| wrapper::Wrapper::parse_for(client, &text).err());
             self.drafts.insert(client, Draft { text, error });
         }
         if field.lost_focus() {

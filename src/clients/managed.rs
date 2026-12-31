@@ -5,8 +5,9 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::download::{HttpWeb, Web};
+use super::hdos::{Hdos, HdosError};
 use super::launch::{LaunchError, LaunchIdentity, Running, spawn_detached};
-use super::runelite::{self, RuneLiteError, install, options};
+use super::runelite::{self, RuneLiteError, install, options, release};
 use super::wrapper::Wrapper;
 use super::{Launcher, RuneLite, Step};
 use crate::platform;
@@ -16,15 +17,17 @@ pub type Start = fn(&Path, &LaunchIdentity, &Wrapper) -> Result<Running, LaunchE
 
 pub struct ManagedLauncher {
     dir: PathBuf,
+    hdos: Hdos,
     web: Box<dyn Web>,
     start_rs3: Start,
     start_old_school: Start,
 }
 
 impl ManagedLauncher {
-    /// `dir` is where RuneLite and its Java go.
+    /// `dir` is where RuneLite, HDOS and their Java go.
     pub fn new(dir: PathBuf, start_rs3: Start, start_old_school: Start) -> Self {
         Self {
+            hdos: Hdos::new(dir.clone()),
             dir,
             web: Box::new(HttpWeb::new()),
             start_rs3,
@@ -49,10 +52,7 @@ impl ManagedLauncher {
         if !readable(&self.dir) {
             return Err(RuneLiteError::UnreadableUserFolder);
         }
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        let mut installed = install::ensure(self.web.as_ref(), &self.dir, now, tell)?;
+        let mut installed = install::ensure(self.web.as_ref(), &self.dir, now(), tell)?;
         if let Some(jar) = own_jar {
             installed.jar = jar.into();
         }
@@ -70,6 +70,12 @@ impl ManagedLauncher {
         }
         Ok(cmd)
     }
+}
+
+/// In seconds.
+pub fn now() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |d| d.as_secs() as i64)
 }
 
 impl Launcher for ManagedLauncher {
@@ -92,6 +98,24 @@ impl Launcher for ManagedLauncher {
         let mut cmd = self.prepare(None, home, None, tell)?;
         cmd.arg("--configure");
         spawn_detached(cmd).map(drop)
+    }
+
+    fn hdos(
+        &self,
+        home: &Path,
+        id: &LaunchIdentity,
+        wrapper: &Wrapper,
+        tell: &dyn Fn(Step),
+    ) -> Result<Running, LaunchError> {
+        let web = self.web.as_ref();
+        let jar = self.hdos.launcher(web, tell)?;
+        let java = install::ensure_java(web, &self.dir, &release::java_url(), now(), tell)
+            .map_err(HdosError::from)?;
+        self.hdos.start(&java, &jar, home, id, wrapper, tell)
+    }
+
+    fn clear_leftovers(&self, home: &Path) {
+        self.hdos.clear_leftovers(home);
     }
 
     fn rs3(
@@ -131,6 +155,7 @@ mod tests {
     fn starts_the_checked_files_with_the_options_of_that_home() {
         let dir = tempfile::tempdir().unwrap();
         let launcher = ManagedLauncher {
+            hdos: Hdos::new(dir.path().join("runelite")),
             dir: dir.path().join("runelite"),
             web: Box::new(published()),
             start_rs3: |_, _, _| unreachable!(),

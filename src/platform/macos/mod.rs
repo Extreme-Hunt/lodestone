@@ -4,6 +4,7 @@ mod consts;
 mod copies;
 mod disk;
 mod front;
+mod hdos_app;
 mod keychain;
 mod launch;
 pub mod login;
@@ -18,7 +19,10 @@ use super::unix::open_with;
 pub use front::show;
 pub use rs3_game::run_helper;
 
-pub use super::unix::{Family, HAS_TRAY, create_file, create_private_dir, detach, summon, tray};
+pub use super::unix::{
+    Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_locked,
+    summon, tray,
+};
 use crate::auth::consts::STORE_SERVICE;
 use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
 use crate::clients::{Launcher, Program, Rs3Installer};
@@ -209,6 +213,7 @@ mod tests {
     #[ignore = "downloads ~35 MB from Jagex's CDN and ~130 MB from RuneLite"]
     fn live_installs_verify() {
         use crate::clients::rs3::install::tests::live;
+        use crate::clients::runelite::install;
         live(rs3_installer().as_ref(), &[RS3_ENTRY]);
         live(
             old_school_installer().unwrap().as_ref(),
@@ -231,6 +236,18 @@ mod tests {
                     verify::verify_runelite_original(&copy).unwrap();
                     // What the very first start checks too.
                     verify::check_runelite_vmargs(&copy).unwrap();
+
+                    let dir = dir.join("hdos");
+                    let web = crate::clients::download::HttpWeb::new();
+                    let url = launch::java_url(is_arm);
+                    let java = install::ensure_java(&web, &dir, &url, 0, &|_| {}).unwrap();
+                    let copy = launch::hdos_copy(&dir, &java, &dir, &dir.join("1")).unwrap();
+                    // The other one needs Rosetta.
+                    if is_arm == runelite::is_arm() {
+                        let java = copy.join("Contents/Home/bin/java");
+                        let said = std::process::Command::new(java).arg("-version").output();
+                        assert!(said.unwrap().status.success());
+                    }
                 });
             }
         });

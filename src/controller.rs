@@ -22,6 +22,7 @@ use crate::auth::api::{AuthApi, Character};
 use crate::auth::idtoken::JwksSource;
 use crate::auth::login::LoginAttempt;
 use crate::clients::download::DownloadError;
+use crate::clients::hdos::HdosError;
 use crate::clients::launch::{Front, LaunchError, LaunchIdentity, Running};
 use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
@@ -48,6 +49,11 @@ pub enum Command {
         character_id: String,
         /// The user's own, instead of the official one.
         jar: Option<PathBuf>,
+        wrapper: Wrapper,
+    },
+    LaunchHdos {
+        sub: String,
+        character_id: String,
         wrapper: Wrapper,
     },
     LaunchRs3 {
@@ -251,6 +257,13 @@ impl From<StoreError> for Shown {
     }
 }
 
+/// What is downloaded for it. RuneLite for macOS comes with its own Java.
+const RUNELITE: &str = if platform::CHOOSES_RUNELITE {
+    "RuneLite"
+} else {
+    "RuneLite and Java"
+};
+
 fn launch_message(e: &LaunchError) -> String {
     match e {
         LaunchError::Verify(inner) => format!("Refusing to launch: {inner}"),
@@ -259,6 +272,7 @@ fn launch_message(e: &LaunchError) -> String {
                 .into()
         }
         LaunchError::RuneLite(e) => runelite_message(e),
+        LaunchError::Hdos(e) => hdos_message(e),
         _ => e.to_string(),
     }
 }
@@ -270,6 +284,8 @@ fn log_launch(e: &LaunchError) {
         LaunchError::Spawn(cause) => log::note("starting a game", cause),
         LaunchError::RuneLite(RuneLiteError::Download(e)) => log::note("getting RuneLite", e),
         LaunchError::RuneLite(RuneLiteError::Io(e)) => log::note("preparing RuneLite", e),
+        // None of these names a folder or the login.
+        LaunchError::Hdos(e) => log::note("starting HDOS", e),
         _ => {}
     }
 }
@@ -303,6 +319,21 @@ fn runelite_message(e: &RuneLiteError) -> String {
     }
 }
 
+fn hdos_message(e: &HdosError) -> String {
+    match e {
+        HdosError::Download(DownloadError::Http(_))
+        | HdosError::Java(RuneLiteError::Download(DownloadError::Http(_))) => {
+            "Couldn't download HDOS — check your connection or try again later".into()
+        }
+        HdosError::Io(e) | HdosError::Java(RuneLiteError::Io(e)) => {
+            format!("Couldn't install or start HDOS — {}", disk_advice(e))
+        }
+        HdosError::Busy => e.to_string(),
+        HdosError::Download(_) => format!("Refusing to install HDOS: {e}"),
+        _ => format!("Can't start HDOS: {e}"),
+    }
+}
+
 fn install_message(game: &str, e: &Rs3Error) -> String {
     match e {
         Rs3Error::Verify(_) => format!("Refusing to install {game}: {e}"),
@@ -330,6 +361,7 @@ fn install_reason(e: &Rs3Error) -> &'static str {
 
 enum Game {
     RuneLite { jar: Option<PathBuf> },
+    Hdos,
     Official(Official),
 }
 
@@ -417,6 +449,7 @@ impl Worker {
     }
 
     fn startup(&self) {
+        self.deps.launcher.clear_leftovers(&self.deps.home);
         match self.load() {
             Ok(s) => self.publish(&s),
             Err(Shown(msg)) => self.emit(Event::Error(msg)),
@@ -440,6 +473,11 @@ impl Worker {
                 character_id,
                 wrapper,
             } => self.launch(&sub, &character_id, Game::Official(Official::Rs3), &wrapper),
+            Command::LaunchHdos {
+                sub,
+                character_id,
+                wrapper,
+            } => self.launch(&sub, &character_id, Game::Hdos, &wrapper),
             Command::LaunchOldSchool {
                 sub,
                 character_id,
@@ -545,15 +583,9 @@ impl Worker {
 
     /// Shows how it goes while RuneLite is made ready. `busy` is what to say
     /// again after a note.
-    fn tell(&self, step: Step, busy: &str) {
+    fn tell(&self, step: Step, what: &str, busy: &str) {
         match step {
             Step::Downloading { bytes } => {
-                // RuneLite for macOS comes with its own Java.
-                let what = if platform::CHOOSES_RUNELITE {
-                    "RuneLite"
-                } else {
-                    "RuneLite and Java"
-                };
                 let size = bytes.div_ceil(1_000_000);
                 self.emit(Event::Busy(format!("Downloading {what} (~{size} MB)…")));
             }
@@ -574,7 +606,7 @@ impl Worker {
         let result = launcher.configure_runelite(
             settings.runelite_app.as_deref(),
             &self.deps.home,
-            &|step| self.tell(step, &opening),
+            &|step| self.tell(step, RUNELITE, &opening),
         );
         if launcher.runelite_version() != before {
             self.publish(&settings);
@@ -651,12 +683,23 @@ impl Worker {
                     if let Step::Note(text) = &step {
                         note.replace(Some(text.clone()));
                     }
-                    self.tell(step, &starting);
+                    self.tell(step, RUNELITE, &starting);
                 });
                 if self.deps.launcher.runelite_version() != before {
                     self.publish(&settings);
                 }
                 result
+            }
+            Game::Hdos => {
+                let starting = format!("Starting HDOS as {name}…");
+                self.emit(Event::Busy(starting.clone()));
+                let home = &self.deps.home;
+                self.deps.launcher.hdos(home, &id, wrapper, &|step| {
+                    if let Step::Note(text) = &step {
+                        note.replace(Some(text.clone()));
+                    }
+                    self.tell(step, "HDOS", &starting);
+                })
             }
             Game::Official(which) => {
                 if let Some(text) = self.update(*which, true)? {
@@ -681,6 +724,7 @@ impl Worker {
         })?;
         let client = match game {
             Game::RuneLite { .. } => Client::RuneLite,
+            Game::Hdos => Client::Hdos,
             Game::Official(Official::Rs3) => Client::RuneScape,
             Game::Official(Official::OldSchool) => Client::OldSchool,
         };
@@ -958,6 +1002,19 @@ mod tests {
             let program = wrapper.program().map(str::to_owned);
             self.extras.lock().unwrap().push((program, None));
             self.record("rs3", id)
+        }
+        fn hdos(
+            &self,
+            home: &Path,
+            id: &LaunchIdentity,
+            _wrapper: &Wrapper,
+            tell: &dyn Fn(Step),
+        ) -> Result<Running, LaunchError> {
+            for step in &self.steps {
+                tell(step.clone());
+            }
+            let home = home.file_name().unwrap().to_string_lossy();
+            self.record(&format!("hdos in {home}"), id)
         }
         fn old_school(
             &self,
@@ -1680,6 +1737,29 @@ mod tests {
             *launcher.extras.lock().unwrap(),
             [(run.clone(), jar), (run, None)]
         );
+    }
+
+    #[test]
+    fn hdos_starts_in_the_users_own_home_folder() {
+        let mut s = Setup::new().with_account("session-1");
+        s.launcher.steps = vec![
+            Step::Downloading { bytes: 43_000_000 },
+            Step::Note("first the game".into()),
+        ];
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let events = h.run(Command::LaunchHdos {
+            sub: "u1".into(),
+            character_id: "a1".into(),
+            wrapper: Wrapper::default(),
+        });
+        let started = [("hdos in home".to_owned(), "session-1".to_owned())];
+        assert_eq!(*launcher.launched.lock().unwrap(), started);
+        let is_there = |event| assert!(events.contains(&event), "{events:?}");
+        is_there(Event::Busy("Downloading HDOS (~43 MB)…".into()));
+        is_there(Event::Info("Launched Zezima. first the game".into()));
+        let client = |e: &Event| matches!(e, Event::GameStarted { client: "HDOS", .. });
+        assert!(events.iter().any(client));
     }
 
     #[test]

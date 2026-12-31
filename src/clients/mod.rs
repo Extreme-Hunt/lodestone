@@ -2,6 +2,7 @@
 //! tests never start a real game or touch the network.
 
 pub mod download;
+pub mod hdos;
 pub mod launch;
 pub mod managed;
 pub mod rs3;
@@ -35,6 +36,8 @@ pub enum Client {
     // 0.2.3 named it after its game.
     #[serde(rename = "runelite", alias = "old_school")]
     RuneLite,
+    /// Made by others, and closed source.
+    Hdos,
     /// Jagex's own client for Old School.
     #[serde(rename = "official_old_school")]
     OldSchool,
@@ -42,12 +45,18 @@ pub enum Client {
 }
 
 impl Client {
-    pub const ALL: [Client; 3] = [Client::RuneLite, Client::OldSchool, Client::RuneScape];
+    pub const ALL: [Client; 4] = [
+        Client::RuneLite,
+        Client::Hdos,
+        Client::OldSchool,
+        Client::RuneScape,
+    ];
 
     /// For buttons and the list of running games.
     pub fn name(self) -> &'static str {
         match self {
             Client::RuneLite => "RuneLite",
+            Client::Hdos => "HDOS",
             Client::OldSchool => "Old School",
             Client::RuneScape => "RuneScape",
         }
@@ -55,7 +64,7 @@ impl Client {
 
     pub fn game(self) -> Game {
         match self {
-            Client::RuneLite | Client::OldSchool => Game::OldSchool,
+            Client::RuneLite | Client::Hdos | Client::OldSchool => Game::OldSchool,
             Client::RuneScape => Game::RuneScape,
         }
     }
@@ -103,6 +112,18 @@ pub trait Launcher: Send {
         home: &Path,
         tell: &dyn Fn(Step),
     ) -> Result<(), LaunchError>;
+    /// Gets HDOS's launcher and a Java first. `home` is the user's own home
+    /// folder.
+    fn hdos(
+        &self,
+        home: &Path,
+        id: &LaunchIdentity,
+        wrapper: &Wrapper,
+        tell: &dyn Fn(Step),
+    ) -> Result<Running, LaunchError>;
+    /// Removes logins for HDOS that an earlier Lodestone left, in the
+    /// background.
+    fn clear_leftovers(&self, _home: &Path) {}
     fn rs3(
         &self,
         app: &Path,

@@ -93,8 +93,9 @@ pub struct Preferences {
     pub background: Background,
     /// The name of the picture behind `Background::Own`.
     pub own_picture: Option<String>,
-    /// Jagex's own client for Old School, instead of RuneLite.
-    pub official_old_school: bool,
+    /// What starts for Old School. Up to 0.5.0 this was a yes or no for
+    /// Jagex's own client, `official_old_school`.
+    pub old_school_client: Client,
     /// Started instead of the official RuneLite.
     pub runelite_jar: Option<PathBuf>,
     /// What the user wants around a game, as they wrote it (`clients::wrapper`).
@@ -123,7 +124,7 @@ impl Default for Preferences {
             news_count: 6,
             background: Background::default(),
             own_picture: None,
-            official_old_school: false,
+            old_school_client: Client::RuneLite,
             runelite_jar: None,
             launch_commands: BTreeMap::new(),
         }
@@ -134,10 +135,11 @@ impl Preferences {
     /// What starts for a game. Dragonwilds is Steam's.
     pub fn client(&self, game: Game) -> Client {
         match game {
-            Game::OldSchool if self.official_old_school && platform::OLD_SCHOOL.is_some() => {
-                Client::OldSchool
+            Game::OldSchool => {
+                let chosen = self.old_school_client;
+                let fits = chosen.game() == game && chosen.exists();
+                if fits { chosen } else { Client::RuneLite }
             }
-            Game::OldSchool => Client::RuneLite,
             _ => Client::RuneScape,
         }
     }
@@ -192,6 +194,10 @@ impl Preferences {
     /// from a newer one.
     fn parse(json: &[u8]) -> Option<Self> {
         let mut fields: Map<String, Value> = serde_json::from_slice(json).ok()?;
+        if fields.get("official_old_school") == Some(&true.into()) {
+            let official = serde_json::to_value(Client::OldSchool).ok()?;
+            fields.entry("old_school_client").or_insert(official);
+        }
         let fits = |name: &str, value: Value| {
             let alone = Map::from_iter([(name.to_owned(), value)]);
             serde_json::from_value::<Self>(alone.into()).is_ok()
@@ -330,7 +336,7 @@ mod tests {
             show_dragonwilds: false,
             close_to_tray: true,
             runelite_jar: Some("/a/b.jar".into()),
-            official_old_school: true,
+            old_school_client: Client::Hdos,
             launch_commands: Client::ALL.map(|c| (c, "run %command%".into())).into(),
             account_order: vec!["u2".into(), "u1".into()],
             ..Default::default()
@@ -342,6 +348,30 @@ mod tests {
         p.chosen.insert(Game::OldSchool, chosen);
         p.save(&path).unwrap();
         assert_eq!(Preferences::load(&path), p);
+        // As 0.5.0 wrote it.
+        for (old, client) in [
+            (r#"{"official_old_school":true}"#, Client::OldSchool),
+            (r#"{"official_old_school":false}"#, Client::RuneLite),
+            (
+                r#"{"official_old_school":true,"old_school_client":"hdos"}"#,
+                Client::Hdos,
+            ),
+            // Not a client for this game, or from a newer Lodestone.
+            (r#"{"old_school_client":"rune_scape"}"#, Client::RuneLite),
+            (r#"{"old_school_client":"new"}"#, Client::RuneLite),
+        ] {
+            std::fs::write(&path, old).unwrap();
+            let client = if client.exists() {
+                client
+            } else {
+                Client::RuneLite
+            };
+            assert_eq!(
+                Preferences::load(&path).client(Game::OldSchool),
+                client,
+                "{old}"
+            );
+        }
     }
 
     #[test]
@@ -362,7 +392,7 @@ mod tests {
         let text = r#"{"background":"lava","news_count":12,"simple_view":"yes","unheard_of":1,
             "account_order":["b","a"],
             "character_order":{"a":["a2","a1"],"b":7},
-            "launch_commands":{"runelite":"a %command%","hdos":"b %command%"}}"#;
+            "launch_commands":{"runelite":"a %command%","newer":"b %command%"}}"#;
         std::fs::write(&path, text).unwrap();
         let expected = Preferences {
             news_count: 12,

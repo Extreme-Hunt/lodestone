@@ -22,11 +22,20 @@ use crate::files::{remove, replace};
 
 pub const APP: &str = "HDOS.app";
 /// What starts HDOS, in the app.
-pub const PROGRAM: &str = "Contents/MacOS/java";
+pub const PROGRAM: &str = "Contents/Home/bin/java";
+/// What then runs.
+const JAVA: &str = "Contents/MacOS/java";
 const JAVA_HOME: &str = "Contents/Home";
 const RECORD: &str = "app.json";
 
-const SCRIPT: &str = "#!/bin/sh\nexec \"${0%/Home/bin/java}/MacOS/java\" \"$@\"\n";
+/// The option gives the running program its icon. Without it, the Dock shows
+/// that of a loose program until it restarts.
+const SCRIPT: &str = r#"#!/bin/sh
+contents="${0%/Home/bin/java}"
+icon="$contents/Resources/HDOS.icns"
+[ -f "$icon" ] && set -- "-Xdock:icon=$icon" "$@"
+exec "$contents/MacOS/java" "$@"
+"#;
 
 const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -115,8 +124,8 @@ fn make(app: &Path, java: &Path, icon: &[u8]) -> Result<()> {
         home.join("lib/libjli.dylib"),
         &contents.join("MacOS/libjli.dylib"),
     )?;
-    let script = home.join("bin/java");
-    fs::rename(&script, app.join(PROGRAM))?;
+    let script = app.join(PROGRAM);
+    fs::rename(&script, app.join(JAVA))?;
     fs::write(&script, SCRIPT)?;
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
     // Java's own signature is for its own folder. macOS doesn't start it as
@@ -219,12 +228,30 @@ mod tests {
             .output()
             .unwrap();
         let said = String::from_utf8(said.stdout).unwrap();
-        let expected = format!("{}\ntwo words\n", made.app.join(PROGRAM).display());
+        let expected = format!("{}\ntwo words\n", made.app.join(JAVA).display());
         assert_eq!(said, expected);
         // Without this macOS doesn't take it for an app, and the Dock forgets
         // the icon.
         signature(&made.app).unwrap();
         assert!(made.app.join("Contents/_CodeSignature").is_dir());
+    }
+
+    #[test]
+    fn it_shows_its_icon_from_the_start() {
+        let s = Setup::new();
+        // One that says what it gets.
+        let echo = fs::read("/bin/echo").unwrap();
+        fs::write(s.path("java-1").join(JAVA_HOME).join("bin/java"), echo).unwrap();
+        let said = || {
+            let made = s.original("java-1");
+            let said = Command::new(made.app.join(PROGRAM)).arg("a b").output();
+            let icon = made.app.join("Contents/Resources/HDOS.icns");
+            (String::from_utf8(said.unwrap().stdout).unwrap(), icon)
+        };
+        assert_eq!(said().0, "a b\n");
+        s.picture(128, 128);
+        let (text, icon) = said();
+        assert_eq!(text, format!("-Xdock:icon={} a b\n", icon.display()));
     }
 
     #[test]

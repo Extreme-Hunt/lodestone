@@ -56,7 +56,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P44a | Close Lodestone while HDOS still downloads the game for the first time, and open Lodestone again | HDOS starts logged in, and `hdos-logins` is empty some seconds later | | |
 | P44b | HDOS updates or restarts itself | it stays logged in, or starts again from Lodestone; record it | | |
 | P45 | Windows: while HDOS runs, is its launcher still in Task Manager? | record it: the login file stays until that ends | | |
-| P46 | macOS: two HDOS clients, not for the first time; `killall Dock` | two icons with HDOS's logo, each opens its own window | | |
+| P46 | macOS: two HDOS clients, not for the first time; `killall Dock` | two icons with HDOS's logo, before and after, and each opens its own window | | |
 
 ## macOS: setup checks
 

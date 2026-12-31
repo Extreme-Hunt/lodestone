@@ -40,7 +40,7 @@ pub enum Page {
 const PAGES: [(Page, &str); 9] = [
     (Page::General, "General"),
     (Page::Characters, "Characters"),
-    (Page::SimpleView, "Simple view"),
+    (Page::SimpleView, "Quick launch"),
     (Page::StartAndClose, "Startup and closing"),
     (Page::Background, "Background"),
     (Page::OldSchool, "Old School"),
@@ -212,7 +212,7 @@ impl LodestoneApp {
             ui.label(RichText::new(text).size(14.0).color(theme::WEAK_TEXT));
             ui.add_space(6.0);
         }
-        let minimise = "Minimise Lodestone when a game starts (not in the simple view)";
+        let minimise = "Minimise Lodestone when a game starts (not in Quick launch)";
         if widgets::checkbox(ui, self.prefs.minimise_on_launch, minimise).clicked() {
             self.prefs.minimise_on_launch ^= true;
             self.save_preferences();
@@ -867,7 +867,7 @@ fn account_heading(ui: &mut Ui, name: &str) -> Rect {
     rect
 }
 
-/// How a character looks in the simple view with these buttons.
+/// How a character looks in Quick launch with these buttons.
 fn example(ui: &mut Ui, clients: &[Client]) {
     let size = vec2(ui.available_width(), 54.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());

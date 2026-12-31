@@ -59,7 +59,7 @@ const NEWS_SECONDS: f64 = 30.0 * 60.0;
 /// Below this the news gets two columns and the play panel is narrower.
 const WIDE: f32 = 860.0;
 pub const START_SIZE: Vec2 = vec2(1240.0, 850.0);
-/// The simple view needs less.
+/// Quick launch needs less.
 pub const SIMPLE_SIZE: Vec2 = vec2(720.0, 656.0);
 /// The least room that everything fits in.
 const SMALLEST: Vec2 = vec2(650.0, 460.0);
@@ -247,7 +247,7 @@ pub struct LodestoneApp {
     pub(super) progress: Option<f32>,
     pub(super) worker_gone: bool,
     placed: bool,
-    /// To go back to from the simple view.
+    /// To go back to from Quick launch.
     full_size: Option<Vec2>,
     pub(super) message: Option<Message>,
 
@@ -546,7 +546,7 @@ impl LodestoneApp {
                     client,
                     front,
                 });
-                // The simple view is for starting the next one.
+                // Quick launch is for starting the next one.
                 if self.prefs.minimise_on_launch && !self.prefs.simple_view {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
@@ -929,7 +929,7 @@ impl LodestoneApp {
     }
 
     /// What to say about the games on screen: that of the tab, or those that
-    /// the user wants in the simple view.
+    /// the user wants in Quick launch.
     pub(super) fn notices(&self) -> Vec<(Game, String)> {
         let now = SystemTime::now();
         self.notices
@@ -1317,7 +1317,7 @@ impl LodestoneApp {
             self.full_size = Some(size);
             SIMPLE_SIZE
         } else {
-            // Also for a window that started in the simple view.
+            // Also for a window that started in Quick launch.
             self.placed = false;
             self.full_size.unwrap_or(START_SIZE)
         };

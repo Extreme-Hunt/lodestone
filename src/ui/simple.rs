@@ -1,5 +1,5 @@
-//! The simple view: every character with its own buttons, for starting several
-//! games one after another. No tabs, no news.
+//! Quick launch, in the code the simple view: every character with its own
+//! buttons, for starting several games one after another. No tabs, no news.
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{

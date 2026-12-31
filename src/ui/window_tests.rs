@@ -567,10 +567,10 @@ fn simple(web: FakeWeb) -> Window {
 #[test]
 fn the_simple_view_is_one_click_away_and_remembered() {
     let mut w = Window::new().with_accounts();
-    w.click("Simple view");
+    w.click("Quick launch");
     assert!(w.preferences().simple_view);
     assert!(!w.sees("Recent updates"));
-    w.click("Full view");
+    w.click("Home");
     assert!(!w.preferences().simple_view);
     assert!(w.sees("Character: Stonecutter, Main#1234"));
 }
@@ -579,7 +579,7 @@ fn the_simple_view_is_one_click_away_and_remembered() {
 fn the_simple_view_loads_no_news() {
     let mut w = simple(FakeWeb::default());
     assert!(w.harness.state().news.is_empty());
-    w.click("Full view");
+    w.click("Home");
     w.settle();
     assert!(w.sees("Post 1"));
 }
@@ -654,7 +654,7 @@ fn all_grips(w: &Window) -> Vec<String> {
 fn drag(w: &mut Window, from: &str, to: &str, end: impl FnOnce(&mut Window)) {
     let from = w.harness.get_by_label(from).rect().center();
     let to = w.harness.get_by_label(to).rect().center();
-    // The plates in the simple view are higher than their grips.
+    // The plates in Quick launch are higher than their grips.
     let to = to + vec2(0.0, if to.y > from.y { 120.0 } else { -20.0 });
     w.harness.hover_at(from);
     w.harness.run_steps(2);
@@ -669,7 +669,7 @@ fn drag(w: &mut Window, from: &str, to: &str, end: impl FnOnce(&mut Window)) {
     w.harness.run_steps(4);
 }
 
-/// The accounts and characters of the simple view, from top to bottom.
+/// The accounts and characters of Quick launch, from top to bottom.
 fn in_simple_view(w: &Window) -> Vec<String> {
     let names = accounts().into_iter().flat_map(|a| {
         let characters = a.characters.into_iter().map(|c| c.display_name);
@@ -702,7 +702,7 @@ fn characters_can_be_hidden_in_both_views() {
     // Also after a restart, and Play goes to one that is there.
     let prefs = w.preferences();
     let mut w = Window::remembering(w.web.clone(), w.web.clone(), SIZE, &prefs).with_accounts();
-    w.click("Full view");
+    w.click("Home");
     w.click("Character: Copperling, Main#1234");
     assert!(!w.sees("Stonecutter") && !w.sees("Lone Pine"));
     w.press(Key::Escape);
@@ -717,7 +717,7 @@ fn characters_can_be_hidden_in_both_views() {
     open_settings(&mut w, "Characters");
     w.click("Show Stonecutter");
     w.press(Key::Escape);
-    w.click("Simple view");
+    w.click("Quick launch");
     let shown = ["Main#1234", "Stonecutter", "Copperling", "Old one#9012"];
     assert_eq!(in_simple_view(&w), shown);
 
@@ -835,7 +835,7 @@ fn choices_that_are_still_there_are_not_overwritten() {
     w.harness.state_mut().take_lost(Lost::StillThere);
     w.harness.run_steps(3);
     assert!(w.sees("restart Lodestone") && w.sees("isn’t saved"));
-    w.click("Simple view");
+    w.click("Quick launch");
     w.harness.state().saver.finish(Duration::from_secs(20));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
 }
@@ -861,7 +861,7 @@ fn the_stone_hangs_in_both_views_with_no_line_below() {
     };
     let mut w = Window::new().with_accounts();
     assert_eq!(drawn(&w), (true, false));
-    w.click("Simple view");
+    w.click("Quick launch");
     assert_eq!(drawn(&w), (true, false));
     // Also in the small window that it opens with.
     assert_eq!(drawn(&simple(FakeWeb::default())), (true, false));
@@ -960,7 +960,7 @@ fn with_everything_hidden_the_way_back_is_clear() {
     open_settings(&mut w, "Characters");
     w.click("Show Copperling");
     w.press(Key::Escape);
-    w.click("Simple view");
+    w.click("Quick launch");
     assert!(w.sees("All characters are hidden"));
     w.click("Choose characters");
     assert!(w.sees("Show Copperling"));
@@ -1260,10 +1260,10 @@ fn a_maintenance_notice_is_on_its_own_tab_and_can_be_switched_off() {
     w.tell([Event::Idle]);
     w.click("RuneScape");
     assert!(!w.sees("Back at noon."));
-    // All games are in the simple view.
-    w.click("Simple view");
+    // All games are in Quick launch.
+    w.click("Quick launch");
     assert!(w.sees("Old School: Back at noon."));
-    w.click("Full view");
+    w.click("Home");
     w.click("Old School");
     assert!(w.sees("Old School: Back at noon."));
     w.click("Settings");
@@ -1279,37 +1279,37 @@ fn the_simple_view_shows_the_notices_of_the_chosen_games() {
     let mut w = simple(web);
     let notice = "Old School: Back at noon.";
     assert!(w.sees(notice));
-    open_settings(&mut w, "Simple view");
+    open_settings(&mut w, "Quick launch");
     w.scroll_and_click("RuneScape notices");
     w.press(Key::Escape);
     assert!(w.sees(notice));
-    open_settings(&mut w, "Simple view");
+    open_settings(&mut w, "Quick launch");
     w.scroll_and_click("Old School notices");
     w.press(Key::Escape);
     assert!(!w.sees(notice));
     let prefs = w.preferences();
     assert!(!prefs.not_in_simple_view.is_empty());
     // On its own tab it stays, also after a restart.
-    w.click("Full view");
+    w.click("Home");
     assert!(w.sees(notice));
-    w.click("Simple view");
+    w.click("Quick launch");
     assert!(!w.sees(notice));
     let w = Window::remembering(w.web.clone(), w.web.clone(), SIMPLE_SIZE, &prefs);
     assert!(!w.sees(notice));
 
     // Without any notices there is nothing to choose.
     let mut w = Window::new();
-    open_settings(&mut w, "Simple view");
+    open_settings(&mut w, "Quick launch");
     assert!(w.sees("Old School notices"));
     w.press(Key::Escape);
     open_settings(&mut w, "General");
     w.click("Show maintenance notices");
     w.press(Key::Escape);
-    open_settings(&mut w, "Simple view");
+    open_settings(&mut w, "Quick launch");
     assert!(!w.sees("Old School notices") && w.sees("Switched off under General"));
 }
 
-/// The buttons of a character in the simple view, from left to right.
+/// The buttons of a character in Quick launch, from left to right.
 fn buttons(w: &Window) -> Vec<String> {
     let mut all: Vec<_> = w
         .harness
@@ -1332,7 +1332,7 @@ fn the_buttons_of_the_simple_view_can_be_chosen_and_moved() {
     assert_eq!(buttons(&w), ["RuneLite", "RuneScape"]);
     assert!(w.sees("Old School servers") && w.sees("RuneScape servers"));
     let has_official = crate::platform::OLD_SCHOOL.is_some();
-    open_settings(&mut w, "Simple view");
+    open_settings(&mut w, "Quick launch");
     assert_eq!(w.sees(OFFICIAL), has_official);
     assert!(w.sees("Example: RuneLite, RuneScape"));
 
@@ -1343,7 +1343,7 @@ fn the_buttons_of_the_simple_view_can_be_chosen_and_moved() {
     assert_eq!(buttons(&w), ["RuneScape"]);
     assert!(!w.sees("Old School servers") && w.sees("RuneScape servers"));
 
-    open_settings(&mut w, "Simple view");
+    open_settings(&mut w, "Quick launch");
     w.click("RuneLite");
     if has_official {
         w.click(OFFICIAL);
@@ -1359,7 +1359,7 @@ fn the_buttons_of_the_simple_view_can_be_chosen_and_moved() {
         w.tell([Event::Idle]);
         assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
         w.tell([Event::Idle]);
-        open_settings(&mut w, "Simple view");
+        open_settings(&mut w, "Quick launch");
     }
     let count = if has_official { 4 } else { 3 };
     let last = format!("Move RuneScape, {count} of {count}");
@@ -1368,12 +1368,12 @@ fn the_buttons_of_the_simple_view_can_be_chosen_and_moved() {
     w.press(Key::Escape);
     assert_eq!(buttons(&w)[..2], ["RuneScape", "RuneLite"]);
 
-    // It is the same after a restart, and the full view has its own choice.
+    // It is the same after a restart, and Home has its own choice.
     let prefs = w.preferences();
     let mut w = Window::remembering(w.web.clone(), w.web.clone(), SIMPLE_SIZE, &prefs);
     w = w.with_accounts();
     assert_eq!(buttons(&w)[..2], ["RuneScape", "RuneLite"]);
-    w.click("Full view");
+    w.click("Home");
     w.click("Play");
     assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
 }
@@ -1382,12 +1382,12 @@ fn the_buttons_of_the_simple_view_can_be_chosen_and_moved() {
 fn dragonwilds_can_be_left_out_of_the_simple_view() {
     let mut w = simple(FakeWeb::default());
     assert!(w.sees("Play Dragonwilds on Steam"));
-    open_settings(&mut w, "Simple view");
+    open_settings(&mut w, "Quick launch");
     w.scroll_and_click("Show Dragonwilds");
     w.press(Key::Escape);
     assert!(!w.sees("Play Dragonwilds on Steam"));
     assert!(!w.preferences().show_dragonwilds);
-    w.click("Full view");
+    w.click("Home");
     w.click("Dragonwilds");
     assert!(w.sees("Play on Steam"));
 }
@@ -1409,7 +1409,7 @@ fn the_light_shows_whether_the_servers_work() {
     assert!(w.sees(runescape));
     w.click("Dragonwilds");
     assert!(!w.sees("servers:"));
-    w.click("Simple view");
+    w.click("Quick launch");
     assert!(w.sees(online) && w.sees(runescape));
 
     let mut w = open(&["oldschool"]);
@@ -1526,7 +1526,7 @@ fn nothing_in_the_settings_is_cut_off() {
         for page in [
             "General",
             "Characters",
-            "Simple view",
+            "Quick launch",
             "Startup and closing",
             "Background",
             "Old School",
@@ -1714,7 +1714,7 @@ fn hdos_can_be_chosen() {
     };
     assert_eq!(w.commands.try_recv(), Ok(command));
     w.tell([Event::Idle]);
-    w.click("Simple view");
+    w.click("Quick launch");
     assert!(w.sees("Play HDOS as Stonecutter"));
 }
 
@@ -1744,8 +1744,8 @@ fn the_official_old_school_client_can_be_chosen() {
     write(&mut w, "Official client launch command", "run %command%");
     w.press(Key::Escape);
 
-    // The simple view has no menu; it follows the settings.
-    w.click("Simple view");
+    // Quick launch has no menu; it follows the settings.
+    w.click("Quick launch");
     w.click("Play Old School as Stonecutter");
     let with_run = Wrapper::parse("run %command%").unwrap();
     assert_eq!(w.commands.try_recv(), Ok(launch(with_run)));
@@ -1983,7 +1983,7 @@ fn settings_are_saved_and_a_background_only_when_it_loads() {
     let mut w = Window::new().with_accounts();
     w.click("Settings");
     w.click("Startup and closing");
-    w.click("Minimise Lodestone when a game starts (not in the simple view)");
+    w.click("Minimise Lodestone when a game starts (not in Quick launch)");
     w.click("General");
     w.click("9 recent updates");
     w.click("Background");
@@ -2218,7 +2218,7 @@ fn the_keyboard_stays_on_a_button_that_was_just_used() {
     let sign_in = "Sign in to Old one#9012 again";
     press_with_the_keyboard(&mut w, sign_in, sign_in);
     w.tell([Event::Idle]);
-    w.click("Full view");
+    w.click("Home");
     press_with_the_keyboard(&mut w, "Play", "Starting…");
     w.tell([Event::Idle]);
     assert!(w.harness.get_by_label("Play").is_focused());
@@ -2442,7 +2442,7 @@ fn pictures_of_every_light() {
         let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
         for view in ["full", "simple"] {
             if view == "simple" {
-                w.click("Simple view");
+                w.click("Quick launch");
                 w.harness.set_size(SIMPLE_SIZE);
             }
             w.settle();
@@ -2481,7 +2481,7 @@ fn pictures_of_the_update_notice() {
         w.click("About");
         shoot(&mut w, "about");
         w.press(Key::Escape);
-        w.click("Simple view");
+        w.click("Quick launch");
         w.harness.set_size(SIMPLE_SIZE);
         shoot(&mut w, "simple");
         open_settings(&mut w, "About");
@@ -2551,7 +2551,7 @@ fn pictures_of_moving_characters() {
     let (first, second) = ("Move Main#1234, 1 of 3", "Move Ironman#5678, 2 of 3");
     drag(&mut w, first, second, |w| shoot(w, "accounts-dragging"));
     w.press(Key::Escape);
-    w.click("Simple view");
+    w.click("Quick launch");
     w.harness.set_size(SIMPLE_SIZE);
     w.settle();
     shoot(&mut w, "simple");
@@ -2573,7 +2573,7 @@ fn readme_images() {
     let picture = w.harness.render().unwrap();
     picture.save(docs.join("full-view.png")).unwrap();
     w.press(Key::Escape);
-    w.click("Simple view");
+    w.click("Quick launch");
     w.harness.set_size(SIMPLE_SIZE);
     w.settle();
     let picture = w.harness.render().unwrap();
@@ -2693,7 +2693,7 @@ fn pictures_of_every_state() {
     shoot(&mut w, "runescape");
     w.click("Dragonwilds");
     shoot(&mut w, "dragonwilds");
-    w.click("Simple view");
+    w.click("Quick launch");
     w.harness.set_size(SIMPLE_SIZE);
     shoot(&mut w, "simple");
     w.harness.state_mut().prefs.old_school_client = Client::OldSchool;
@@ -2763,9 +2763,9 @@ fn pictures_of_every_state() {
     w.click(&format!("{long} 0: Manage"));
     shoot(&mut w, "long-account");
     w.press(Key::Escape);
-    w.click("Simple view");
+    w.click("Quick launch");
     shoot(&mut w, "long-simple");
-    w.click("Full view");
+    w.click("Home");
     w.harness.get_by_label("Settings").focus();
     shoot(&mut w, "keyboard");
 
@@ -2781,7 +2781,7 @@ fn pictures_of_every_state() {
     *web.silent.lock().unwrap() = vec!["lobby", "world"];
     let mut w = Window::with(web.clone(), web.clone(), SIZE).with_accounts();
     shoot(&mut w, "announced");
-    w.click("Simple view");
+    w.click("Quick launch");
     w.harness.set_size(SIMPLE_SIZE);
     shoot(&mut w, "simple-status");
     *web.offline.lock().unwrap() = true;

@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::sync::Mutex;
+#[cfg(test)]
+use std::{collections::HashMap, sync::Mutex};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -39,22 +39,27 @@ pub trait SecretStore: Send + Sync {
     fn check(&self) -> Result<(), StoreError> {
         Ok(())
     }
+    /// `None` also for one that is damaged: signing in again is the only fix,
+    /// and that is what a missing login asks for.
     fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError>;
     fn save(&self, sub: &str, s: &AccountSecrets) -> Result<(), StoreError>;
     fn delete(&self, sub: &str) -> Result<(), StoreError>;
 }
 
+#[cfg(test)]
 #[derive(Default)]
 pub struct MemoryStore {
     items: Mutex<HashMap<String, AccountSecrets>>,
 }
 
+#[cfg(test)]
 impl MemoryStore {
     pub fn new() -> Self {
         Self::default()
     }
 }
 
+#[cfg(test)]
 impl SecretStore for MemoryStore {
     fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
         Ok(self.items.lock().unwrap().get(sub).cloned())

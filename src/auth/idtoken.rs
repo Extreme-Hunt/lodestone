@@ -76,11 +76,15 @@ impl HttpJwks {
 /// Turns a JWKS response that did arrive into a key set. A bad status, an
 /// oversized or truncated body, or unparsable JSON is `JwksUnavailable`.
 fn jwks_from_response(status: u16, body: Result<String, ureq::Error>) -> Result<JwkSet, AuthError> {
+    let unavailable = |why: &dyn std::fmt::Display| {
+        crate::log::note("reading Jagex's signing keys", why);
+        AuthError::JwksUnavailable
+    };
     if status != 200 {
-        return Err(AuthError::JwksUnavailable);
+        return Err(unavailable(&format_args!("HTTP {status}")));
     }
-    let body = body.map_err(|_| AuthError::JwksUnavailable)?;
-    serde_json::from_str(&body).map_err(|_| AuthError::JwksUnavailable)
+    let body = body.map_err(|e| unavailable(&e))?;
+    serde_json::from_str(&body).map_err(|e| unavailable(&e))
 }
 
 impl JwksSource for HttpJwks {

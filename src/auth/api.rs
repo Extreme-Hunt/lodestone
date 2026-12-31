@@ -23,14 +23,11 @@ pub struct TokenSet {
     pub access_token: Secret,
     pub refresh_token: Option<Secret>,
     pub id_token: Option<Secret>,
-    pub expires_in: Option<u64>,
 }
 
 impl std::fmt::Debug for TokenSet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TokenSet")
-            .field("expires_in", &self.expires_in)
-            .finish_non_exhaustive()
+        f.write_str("TokenSet(<redacted>)")
     }
 }
 
@@ -105,7 +102,6 @@ impl HttpAuthApi {
             access_token: Option<Secret>,
             refresh_token: Option<Secret>,
             id_token: Option<Secret>,
-            expires_in: Option<u64>,
         }
         let raw: Raw = read_json(&mut resp, "access_token")?;
         Ok(TokenSet {
@@ -114,7 +110,6 @@ impl HttpAuthApi {
                 .ok_or(AuthError::MissingField("access_token"))?,
             refresh_token: raw.refresh_token,
             id_token: raw.id_token,
-            expires_in: raw.expires_in,
         })
     }
 }
@@ -147,8 +142,16 @@ fn read_json<T: serde::de::DeserializeOwned>(
         .with_config()
         .limit(BODY_LIMIT)
         .read_to_vec()
-        .map_err(|_| AuthError::Offline)?;
-    serde_json::from_slice(&bytes).map_err(|_| AuthError::MissingField(field))
+        .map_err(|e| {
+            log::note("reading Jagex's answer", &e);
+            AuthError::Offline
+        })?;
+    serde_json::from_slice(&bytes).map_err(|e| {
+        // Not its text: that can quote the answer.
+        let what = format!("{:?} error in the answer with {field}", e.classify());
+        log::note("reading Jagex's answer", &what);
+        AuthError::MissingField(field)
+    })
 }
 
 impl AuthApi for HttpAuthApi {
@@ -291,19 +294,6 @@ mod tests {
         assert_eq!(t.access_token.expose(), "A");
         assert_eq!(t.refresh_token.unwrap().expose(), "R");
         assert_eq!(t.id_token.unwrap().expose(), "I");
-        assert_eq!(t.expires_in, Some(3600));
-    }
-
-    #[test]
-    fn missing_expires_in_is_accepted() {
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.path("/token");
-            then.status(200)
-                .json_body(serde_json::json!({"access_token":"A"}));
-        });
-        let t = api_for(&server.base_url()).refresh(&s("R")).unwrap();
-        assert_eq!(t.expires_in, None);
     }
 
     #[test]
@@ -485,7 +475,6 @@ mod tests {
             access_token: s("AAA"),
             refresh_token: Some(s("RRR")),
             id_token: None,
-            expires_in: Some(1),
         };
         let d = format!("{t:?}");
         assert!(!d.contains("AAA") && !d.contains("RRR"));

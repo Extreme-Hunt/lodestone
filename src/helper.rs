@@ -51,10 +51,20 @@ pub fn run() -> ! {
         }),
     };
     match run_window(req) {
-        Err(reason) => respond(HelperResponse::Failed {
-            reason: reason.into(),
-        }),
+        Err(reason) => respond(HelperResponse::Failed { reason }),
     }
+}
+
+/// Which error it is, with Windows's number for it. Not its text: that can
+/// quote the address, and with it the sign-in.
+fn kind_of(e: &wry::Error) -> String {
+    let text = format!("{e:?}");
+    let kind = text.split(['(', '{', ' ']).next().unwrap_or_default();
+    let code = text
+        .split_once("HRESULT(")
+        .and_then(|(_, rest)| rest.split_once(')'));
+    let code = code.map_or(String::new(), |(code, _)| format!(" {code}"));
+    format!("{kind}{code}")
 }
 
 /// Writes the single response line and exits. Never returns.
@@ -136,7 +146,7 @@ fn center(window: &Window) {
 
 /// Runs the login window. Only returns on a setup error; every other outcome
 /// ends the process through `respond`.
-fn run_window(req: HelperRequest) -> Result<std::convert::Infallible, &'static str> {
+fn run_window(req: HelperRequest) -> Result<std::convert::Infallible, String> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let menu = login::install_menu()?;
 
@@ -219,8 +229,8 @@ fn run_window(req: HelperRequest) -> Result<std::convert::Infallible, &'static s
         .with_devtools(false)
         .with_navigation_handler(navigation_handler)
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
-    let webview =
-        login::build(builder, &window).map_err(|_| "could not create the login webview")?;
+    let webview = login::build(builder, &window)
+        .map_err(|e| format!("could not create the login webview: {}", kind_of(&e)))?;
 
     let consent_auth_url = req.consent_auth_url;
     let mut launcher_callback: Option<Secret> = None;
@@ -285,6 +295,13 @@ mod tests {
             ),
             other => panic!("expected Failed, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_error_of_the_webview_is_named_without_its_text() {
+        let secret = "https://a.example/?state=SEKRIT".to_owned();
+        let e = wry::Error::RpcScriptError(secret, String::new());
+        assert_eq!(kind_of(&e), "RpcScriptError");
     }
 
     #[test]

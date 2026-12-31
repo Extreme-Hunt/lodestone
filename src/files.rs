@@ -2,13 +2,12 @@
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Result, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Replaces `path` in one step, so a crash or a full disk leaves either the
 /// old or the new contents.
 pub fn replace(path: &Path, data: &[u8]) -> Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    let tmp = unfinished(path);
     let written = (|| {
         let mut file = File::create(&tmp)?;
         file.write_all(data)?;
@@ -19,6 +18,13 @@ pub fn replace(path: &Path, data: &[u8]) -> Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     written
+}
+
+/// What `replace` writes first. It can stay behind when the computer stops.
+pub fn unfinished(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".tmp");
+    name.into()
 }
 
 /// Removes a file, a link (not what it points to) or a whole folder, if it
@@ -57,6 +63,13 @@ mod tests {
         assert!(replace(&path, b"new").is_err());
         assert!(path.join("inside").exists());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        // It writes next to the old one first, never in it.
+        let path = dir.path().join("b.json");
+        fs::write(&path, "old").unwrap();
+        fs::create_dir(unfinished(&path)).unwrap();
+        assert!(replace(&path, b"new").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old");
     }
 
     #[test]

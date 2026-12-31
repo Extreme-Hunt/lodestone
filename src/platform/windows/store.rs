@@ -156,10 +156,9 @@ impl SecretStore for DpapiStore {
     }
 
     fn delete(&self, sub: &str) -> Result<(), StoreError> {
-        match fs::remove_file(self.path(sub)) {
-            Err(e) if e.kind() != ErrorKind::NotFound => Err(io_error(e)),
-            _ => Ok(()),
-        }
+        let path = self.path(sub);
+        crate::files::remove(&crate::files::unfinished(&path)).map_err(io_error)?;
+        crate::files::remove(&path).map_err(io_error)
     }
 }
 

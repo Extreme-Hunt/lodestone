@@ -34,6 +34,7 @@ use crate::log;
 use crate::platform::{self, LOGIN_START_MESSAGE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE};
 use crate::settings::{AccountEntry, Settings, SettingsError};
 use crate::store::{SecretStore, StoreError};
+use crate::verify::VerifyError;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -122,7 +123,7 @@ pub struct Deps {
     pub settings_path: PathBuf,
     /// Holds the RS3 install, and a folder with the Old School one.
     pub rs3_dir: PathBuf,
-    /// The user's home folder, where new accounts' RuneLite homes are chosen.
+    /// The user's home folder, for RuneLite and HDOS.
     pub home: PathBuf,
     pub now: Box<dyn Fn() -> i64 + Send>,
 }
@@ -234,7 +235,17 @@ impl From<&str> for Shown {
 
 impl From<SettingsError> for Shown {
     fn from(e: SettingsError) -> Self {
-        Shown(e.to_string())
+        Shown(match e {
+            SettingsError::Io(e) => {
+                log::note("using the settings file", &e);
+                format!(
+                    "Lodestone’s settings can’t be read or saved — {}",
+                    disk_advice(&e)
+                )
+            }
+            // Names a folder of the user's, so only the window shows it.
+            SettingsError::Invalid(_) => e.to_string(),
+        })
     }
 }
 
@@ -451,7 +462,11 @@ impl Worker {
     fn startup(&self) {
         self.deps.launcher.clear_leftovers(&self.deps.home);
         match self.load() {
-            Ok(s) => self.publish(&s),
+            Ok(s) => {
+                self.publish(&s);
+                // Those that were still in use when their account went.
+                self.keep_copies(&s);
+            }
             Err(Shown(msg)) => self.emit(Event::Error(msg)),
         }
         self.emit(Event::Idle);
@@ -550,7 +565,7 @@ impl Worker {
         }
         let (nick, sub) = (new.nickname.clone(), new.sub.clone());
         let is_new = !settings.accounts.iter().any(|a| a.sub == sub);
-        self.accounts().add(&mut settings, new, reauth_of)?;
+        self.accounts().add(&mut settings, new)?;
         if let Err(unsaved) = self.save(&settings) {
             // An account that isn't in the list could never be removed.
             if is_new {
@@ -567,10 +582,16 @@ impl Worker {
         let mut settings = self.load()?;
         let nick = nickname(&settings, sub)?;
         self.emit(Event::Busy(format!("Removing {nick}…")));
-        self.accounts().remove(&mut settings, sub)?;
+        let has_ended = self.accounts().remove(&mut settings, sub)?;
         self.save(&settings)?;
         self.publish(&settings);
-        self.emit(Event::Info(format!("Removed {nick}")));
+        self.emit(Event::Info(if has_ended {
+            format!("Removed {nick}")
+        } else {
+            format!(
+                "Removed {nick} from this computer. Jagex couldn’t be told, so its login there may still work for some time."
+            )
+        }));
         self.keep_copies(&settings);
         Ok(())
     }
@@ -786,7 +807,14 @@ impl Worker {
         };
         let result = installer.ensure(&dir, known.as_deref(), &progress);
         if let Err(e) = &result {
-            log::note(&format!("updating {name}"), e);
+            let what = format!("updating {name}");
+            match e {
+                // The rest of its text names a folder of the user's.
+                Rs3Error::Verify(VerifyError::BadSignature { detail, .. }) => {
+                    log::note(&what, &format_args!("bad signature: {detail}"));
+                }
+                _ => log::note(&what, e),
+            }
         }
         let outcome = match result {
             Ok(outcome) => outcome,
@@ -864,7 +892,6 @@ mod tests {
     use crate::clients::rs3::install::{Fetch, FetchInstaller, Layout, Part};
     use crate::secret::Secret;
     use crate::store::{AccountSecrets, MemoryStore};
-    use crate::verify::VerifyError;
 
     const NOW: i64 = 1500;
 

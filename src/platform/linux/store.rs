@@ -19,6 +19,7 @@ const LOCKED: &str = "Your password store is locked — unlock it when asked, th
 const NO_ANSWER: &str = "Your password store didn't answer — try again";
 
 fn store_error(e: Error) -> StoreError {
+    crate::log::note("asking the password store", &e);
     StoreError::Unavailable(match e {
         Error::Unavailable | Error::NoResult => NO_STORE,
         Error::Locked | Error::Prompt | Error::PromptDisconnected => LOCKED,
@@ -29,7 +30,10 @@ fn store_error(e: Error) -> StoreError {
 /// Secrets cross D-Bus encrypted, never as plain text. Failing here means that
 /// there is no D-Bus session or nothing in it that stores passwords.
 fn connect<'a>() -> Result<SecretService<'a>, StoreError> {
-    SecretService::connect(EncryptionType::Dh).map_err(|_| StoreError::Unavailable(NO_STORE))
+    SecretService::connect(EncryptionType::Dh).map_err(|e| {
+        crate::log::note("connecting to the password store", &e);
+        StoreError::Unavailable(NO_STORE)
+    })
 }
 
 fn attributes(sub: &str) -> HashMap<&str, &str> {

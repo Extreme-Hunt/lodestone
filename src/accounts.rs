@@ -134,7 +134,6 @@ impl Accounts<'_> {
             None => settings.accounts.push(AccountEntry {
                 sub: new.sub,
                 nickname: new.nickname,
-                runelite_folder: None,
                 characters: new.characters,
                 needs_sign_in: false,
             }),
@@ -380,30 +379,17 @@ mod tests {
     }
 
     #[test]
-    fn every_new_account_uses_the_same_runelite_folder() {
-        let f = Fixture::new();
-        let mut s = Settings::default();
-        for sub in ["u1", "u2", "u3"] {
-            let new = new_account(sub, "Main");
-            f.accounts().add(&mut s, new, None).unwrap();
-        }
-        assert!(s.accounts.iter().all(|a| a.runelite_folder.is_none()));
-    }
-
-    #[test]
     fn add_same_sub_twice_updates_not_duplicates() {
         let f = Fixture::new();
         let acc = f.accounts();
         let mut s = Settings::default();
         acc.add(&mut s, new_account("u1", "Main"), None).unwrap();
-        s.accounts[0].runelite_folder = Some("/custom".into());
         s.accounts[0].needs_sign_in = true;
         let mut again = new_account("u1", "Main2");
         again.characters = f.api.characters.clone();
         acc.add(&mut s, again, Some("u1")).unwrap();
         assert_eq!(s.accounts.len(), 1);
         assert_eq!(s.accounts[0].characters.len(), 2);
-        assert_eq!(s.accounts[0].runelite_folder, Some("/custom".into()));
         assert!(!s.accounts[0].needs_sign_in);
     }
 

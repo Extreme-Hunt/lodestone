@@ -192,12 +192,18 @@ impl Preferences {
     /// Nothing here is worth an error at start: a file that can't be read
     /// gives the defaults.
     pub fn load(path: &Path) -> Self {
-        let mut found = read(path).map_or_else(Self::default, |bytes| {
-            Self::parse(&bytes).unwrap_or_else(|| {
-                // The next choice would overwrite it.
-                let _ = std::fs::rename(path, path.with_extension("json.bad"));
-                Self::default()
-            })
+        let found = match read(path) {
+            Ok(None) => Some(Self::default()),
+            Ok(Some(bytes)) => Self::parse(&bytes),
+            Err(e) => {
+                log::note("reading the choices of the window", &e);
+                None
+            }
+        };
+        let mut found = found.unwrap_or_else(|| {
+            // The next choice would overwrite it.
+            let _ = std::fs::rename(path, path.with_extension("json.bad"));
+            Self::default()
         });
         if !NEWS_COUNTS.contains(&found.news_count) {
             found.news_count = Self::default().news_count;
@@ -237,16 +243,19 @@ impl Preferences {
     }
 }
 
-/// Another program, such as a virus scanner, may hold the file for a moment.
-fn read(path: &Path) -> Option<Vec<u8>> {
-    for _ in 0..10 {
+/// `None` when it isn't there. Another program, such as a virus scanner, may
+/// hold the file for a moment.
+fn read(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut tries = 10;
+    loop {
         match std::fs::read(path) {
-            Ok(bytes) => return Some(bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if tries == 0 => return Err(e),
             Err(_) => std::thread::sleep(Duration::from_millis(50)),
         }
+        tries -= 1;
     }
-    None
 }
 
 /// Saves on a thread of its own, so the window never waits for the disk.
@@ -399,6 +408,17 @@ mod tests {
         let commands = Preferences::load(&path).launch_commands;
         assert_eq!(commands[&Client::RuneLite], "a %command%");
         assert_eq!(commands[&Client::RuneScape], "b %command%");
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        // Reading a folder fails too, on every system.
+        std::fs::create_dir(&path).unwrap();
+        assert_eq!(Preferences::load(&path), Preferences::default());
+        Preferences::default().save(&path).unwrap();
+        assert!(dir.path().join("window.json.bad").is_dir());
     }
 
     #[test]

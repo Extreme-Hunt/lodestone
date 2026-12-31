@@ -15,6 +15,8 @@ const MAX_MEMORY: u64 = 200 * 1024 * 1024;
 /// Graphics cards take no more than 8192, and nothing we show is this high.
 const MAX_HEIGHT: u32 = 4096;
 const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// Some months of news.
+const KEEP_AT_MOST: usize = 300;
 
 /// Reads a JPG, PNG or WebP, upright, and not wider than `max_width` or higher
 /// than `MAX_HEIGHT`. `None` when it is something else, damaged, or absurdly large.
@@ -66,13 +68,18 @@ pub fn to_jpeg(picture: &RgbImage) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Removes kept pictures that were saved long ago.
+/// Removes kept pictures that were saved long ago, and the oldest when there
+/// are many.
 pub fn remove_old(dir: &Path, now: SystemTime) {
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let saved = entry.metadata().and_then(|m| m.modified());
-        let old = saved.is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > KEEP));
-        if old {
-            let _ = fs::remove_file(entry.path());
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut kept: Vec<_> = entries
+        .filter_map(|e| Some((e.metadata().and_then(|m| m.modified()).ok()?, e.path())))
+        .collect();
+    kept.sort_unstable_by(|a, b| b.cmp(a));
+    for (at, (saved, path)) in kept.iter().enumerate() {
+        let is_old = now.duration_since(*saved).is_ok_and(|age| age > KEEP);
+        if is_old || at >= KEEP_AT_MOST {
+            let _ = fs::remove_file(path);
         }
     }
 }
@@ -144,5 +151,16 @@ mod tests {
         remove_old(dir.path(), now + KEEP + Duration::from_secs(60));
         assert!(!path.exists());
         remove_old(&dir.path().join("missing"), now);
+
+        // The oldest go first when there are too many.
+        for n in 0..KEEP_AT_MOST + 2 {
+            let file = fs::File::create(dir.path().join(n.to_string())).unwrap();
+            let age = Duration::from_secs(n as u64 * 60);
+            file.set_modified(now - age).unwrap();
+        }
+        remove_old(dir.path(), now);
+        let left = |n: usize| dir.path().join(n.to_string()).exists();
+        assert!(left(0) && left(KEEP_AT_MOST - 1));
+        assert!(!left(KEEP_AT_MOST) && !left(KEEP_AT_MOST + 1));
     }
 }

@@ -25,7 +25,7 @@ use crate::feeds::loader::{Loader, Sources};
 use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
-use crate::preferences::{Background, Preferences};
+use crate::preferences::{Background, Chosen, Preferences};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
@@ -215,6 +215,7 @@ impl Window {
             },
             cache: dir.path().join("cache"),
             walls: dir.path().join("walls"),
+            failing: Default::default(),
         };
         let startup = FakeStartup::default();
         let tray = FakeTray::default();
@@ -709,6 +710,38 @@ fn characters_can_be_hidden_in_both_views() {
     // Nothing of a removed account stays behind.
     w.tell([Event::AccountsChanged(vec![accounts().remove(0)])]);
     assert!(w.preferences().hidden_characters.is_empty());
+}
+
+#[test]
+fn an_account_that_went_while_lodestone_closed_is_forgotten_at_the_next_start() {
+    let gone = Chosen {
+        sub: "gone".into(),
+        character_id: "1".into(),
+    };
+    let prefs = Preferences {
+        chosen: [(Game::OldSchool, gone)].into(),
+        account_order: vec!["b".into(), "gone".into()],
+        character_order: [("gone".into(), vec!["1".into()])].into(),
+        hidden_characters: [("gone".into(), ["1".into()].into())].into(),
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let w = Window::remembering(web.clone(), web, SIZE, &prefs).with_accounts();
+    let kept = Preferences {
+        account_order: vec!["b".into()],
+        ..Default::default()
+    };
+    assert_eq!(w.preferences(), kept);
+}
+
+#[test]
+fn a_launch_command_is_saved_when_lodestone_ends_at_once() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Old School");
+    write(&mut w, "RuneLite launch command", "run %command%");
+    eframe::App::on_exit(w.harness.state_mut());
+    let saved = w.preferences().launch_commands;
+    assert_eq!(saved[&Client::RuneLite], "run %command%");
 }
 
 #[test]

@@ -162,6 +162,7 @@ fn sources() -> Sources {
         answers: Box::new(servers::answers),
         cache: platform::cache_dir().join("news"),
         walls: platform::settings_dir().join("backgrounds"),
+        failing: Default::default(),
     }
 }
 

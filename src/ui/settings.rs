@@ -186,9 +186,7 @@ impl LodestoneApp {
             });
         });
         if close || page != before {
-            for client in Client::ALL {
-                self.save_launch_command(client);
-            }
+            self.save_launch_commands();
         }
         if !close {
             self.dialog = Some(Dialog::Settings(page));

@@ -2,6 +2,7 @@
 //! the worker that signs in and starts games.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -16,9 +17,9 @@ use super::notice::{self, Notice};
 use super::servers::{self, Servers};
 use super::update::{self, Version};
 use super::{Game, pictures};
-use crate::clients::download::{Web, sha256_hex};
+use crate::clients::download::{Reply, Web, sha256_hex};
 use crate::preferences::Background;
-use crate::{files, platform};
+use crate::{files, log, platform};
 
 const THREADS: usize = 4;
 /// Twice the size of the large story, for sharp screens.
@@ -58,6 +59,8 @@ pub enum Got {
     Servers(Servers),
     Update(Version),
     Picture(RgbImage),
+    /// The user's own picture is fine, but there is no room for a copy.
+    NotSaved,
 }
 
 /// What was asked, and what came of it. `None` when it failed.
@@ -165,6 +168,29 @@ pub struct Sources {
     pub cache: PathBuf,
     /// The official backgrounds and the user's own picture.
     pub walls: PathBuf,
+    pub failing: Failing,
+}
+
+/// Which addresses fail, and why. Only something new goes to the log: without
+/// internet these questions fail all evening.
+#[derive(Default)]
+pub struct Failing(Mutex<BTreeMap<String, String>>);
+
+impl Failing {
+    /// Returns whether it is new.
+    fn note(&self, url: &str, why: Option<String>) -> bool {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(why) = why else {
+            all.remove(url);
+            return false;
+        };
+        let is_new = all.get(url) != Some(&why);
+        if is_new {
+            log::note(&format!("loading {url}"), &why);
+            all.insert(url.to_owned(), why);
+        }
+        is_new
+    }
 }
 
 impl Sources {
@@ -175,8 +201,7 @@ impl Sources {
                 news::parse(&feed).map(Got::News)
             }
             Want::Notice(game) => {
-                let url = Url::parse(game.notice()).ok()?;
-                let file = self.web.get(&url, notice::MAX_BYTES, &|_| {}).ok()?;
+                let file = self.reply(game.notice(), notice::MAX_BYTES)?;
                 notice::parse(&file.body, file.last_modified.as_deref()).map(Got::Notice)
             }
             Want::Servers(game) => {
@@ -194,13 +219,20 @@ impl Sources {
             Want::Picture(url) => self.news_picture(url).map(Got::Picture),
             Want::Wall(wall) => self.wall(*wall, WALL_WIDTH).map(Got::Picture),
             Want::Preview(wall) => self.wall(*wall, PREVIEW_WIDTH).map(Got::Picture),
-            Want::NewWall(path) => self.copy_wall(path).map(Got::Picture),
+            Want::NewWall(path) => self.copy_wall(path),
         }
     }
 
     fn download(&self, url: &str, limit: u64) -> Option<Vec<u8>> {
-        let url = Url::parse(url).ok()?;
-        Some(self.web.get(&url, limit, &|_| {}).ok()?.body)
+        Some(self.reply(url, limit)?.body)
+    }
+
+    fn reply(&self, url: &str, limit: u64) -> Option<Reply> {
+        let address = Url::parse(url).ok()?;
+        let reply = self.web.get(&address, limit, &|_| {});
+        let why = reply.as_ref().err().map(ToString::to_string);
+        self.failing.note(url, why);
+        reply.ok()
     }
 
     /// The pictures can be megabytes each, so a small copy is kept.
@@ -255,10 +287,16 @@ impl Sources {
     }
 
     /// Copied, so moving or deleting the original changes nothing.
-    fn copy_wall(&self, from: &Path) -> Option<RgbImage> {
+    fn copy_wall(&self, from: &Path) -> Option<Got> {
         let picture = read_file(from, WALL_WIDTH)?;
-        save(&self.walls.join("own.jpg"), &pictures::to_jpeg(&picture)?).ok()?;
-        Some(picture)
+        let copy = pictures::to_jpeg(&picture)?;
+        Some(match save(&self.walls.join("own.jpg"), &copy) {
+            Ok(()) => Got::Picture(picture),
+            Err(e) => {
+                log::note("saving the user's own background", &e);
+                Got::NotSaved
+            }
+        })
     }
 }
 
@@ -290,7 +328,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::clients::download::{DownloadError, Reply};
+    use crate::clients::download::DownloadError;
 
     /// Answers every address with the same bytes and counts the questions.
     struct FakeWeb(Vec<u8>, Arc<AtomicUsize>);
@@ -319,8 +357,33 @@ mod tests {
             answers: Box::new(|_| true),
             cache: dir.join("cache"),
             walls: dir.join("walls"),
+            failing: Failing::default(),
         };
         (sources, asked)
+    }
+
+    #[test]
+    fn only_a_new_cause_goes_to_the_log() {
+        let failing = Failing::default();
+        let offline = || Some("offline".to_owned());
+        assert!(failing.note("a", offline()));
+        assert!(!failing.note("a", offline()));
+        assert!(failing.note("b", offline()));
+        assert!(failing.note("a", Some("HTTP 500".into())));
+        failing.note("a", None);
+        assert!(failing.note("a", Some("HTTP 500".into())));
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_saved_is_not_called_a_bad_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sources, _) = sources(dir.path(), b"");
+        let picture = dir.path().join("mine.jpg");
+        std::fs::write(&picture, jpeg()).unwrap();
+        // No folder can be made there.
+        std::fs::write(dir.path().join("walls"), "").unwrap();
+        let got = sources.get(&Want::NewWall(picture));
+        assert!(matches!(got, Some(Got::NotSaved)));
     }
 
     fn jpeg() -> Vec<u8> {

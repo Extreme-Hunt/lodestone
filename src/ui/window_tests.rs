@@ -905,6 +905,7 @@ fn only_pictures_of_the_news_that_is_shown_are_kept() {
     }
     let post = Post {
         title: "Post".into(),
+        summary: String::new(),
         date: String::new(),
         link: url("post"),
         picture: Some(url("new")),
@@ -1587,8 +1588,9 @@ fn write(w: &mut Window, field: &str, text: &str) {
 fn all_accounts_share_runelites_folder_and_options() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "Old School");
-    let folder = crate::platform::games_home().join(".runelite");
-    assert!(w.sees(&format!("{}, for all accounts.", folder.display())));
+    assert!(w.sees(".runelite, for all accounts."));
+    let home = std::env::home_dir().unwrap();
+    assert_eq!(w.sees(&home.display().to_string()), cfg!(windows));
     assert!(!w.sees("Change folder"));
     w.click("Configure RuneLite");
     assert_eq!(w.commands.try_recv(), Ok(Command::ConfigureRuneLite));
@@ -2324,6 +2326,26 @@ fn a_screen_reader_can_open_the_menus() {
         let left = w.harness.query_by_label(inside);
         assert!(left.is_none(), "{name} closes after a choice");
     }
+}
+
+#[test]
+fn a_running_character_is_marked_where_you_choose_it() {
+    let mut w = Window::new().with_accounts();
+    w.tell([Event::GameStarted {
+        character_id: "a-Copperling".into(),
+        id: 1,
+        character: "Copperling".into(),
+        client: "RuneLite",
+        front: None,
+    }]);
+    w.click("Character: Stonecutter, Main#1234");
+    w.click("Copperling, running");
+    assert!(w.sees("Character: Copperling, Main#1234, RuneLite running"));
+    w.tell([Event::GameClosed {
+        id: 1,
+        failed: false,
+    }]);
+    assert!(!w.sees("RuneLite running"));
 }
 
 /// Nothing may move when another tab opens.

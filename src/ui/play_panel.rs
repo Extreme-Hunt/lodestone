@@ -11,12 +11,14 @@ use super::app::{Dialog, LodestoneApp, Play, Task, utc_clock};
 use super::settings::Page;
 use super::status::Light;
 use super::{theme, widgets};
+use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::controller::Command;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 
 const FIELD: f32 = 58.0;
 const OFFICIAL: &str = "Official client";
+pub(super) const STEAM: &str = "Steam handles buying, installing and updating this game.";
 pub(super) const ALL_HIDDEN: &str = "All characters are hidden";
 
 impl LodestoneApp {
@@ -53,7 +55,7 @@ impl LodestoneApp {
                     .show(ui, |ui| self.play_card(ui));
                 ui.add_space(12.0);
                 self.links(ui);
-                self.running_now(ui, panel.bottom() - 20.0);
+                self.running_now(ui);
             });
     }
 
@@ -84,6 +86,11 @@ impl LodestoneApp {
         // What a game doesn't have keeps its space, so that nothing moves when
         // another tab opens.
         let has_characters = self.prefs.game != Game::Dragonwilds;
+        if !has_characters {
+            let below = ui.available_rect_before_wrap().translate(vec2(0.0, 16.0));
+            // In the space that the characters leave.
+            ui.new_child(UiBuilder::new().max_rect(below)).label(STEAM);
+        }
         let characters = only_if(has_characters);
         ui.scope_builder(characters, |ui| self.character(ui));
         let has_clients = self.prefs.game == Game::OldSchool;
@@ -172,6 +179,7 @@ impl LodestoneApp {
                 account.needs_sign_in,
             ),
         };
+        let running = self.current().and_then(|(_, c)| self.running_client(c?));
         let is_menu = !self.accounts.is_empty();
         let sense = if is_menu {
             Sense::click()
@@ -179,7 +187,10 @@ impl LodestoneApp {
             Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD), sense);
-        let spoken = format!("Character: {name}, {account}");
+        let mut spoken = format!("Character: {name}, {account}");
+        if let Some(client) = running {
+            spoken += &format!(", {client} running");
+        }
         response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, is_menu, &spoken));
         let stroke = match (is_menu, response.hovered()) {
             (false, _) => theme::FIXED_STROKE,
@@ -200,6 +211,9 @@ impl LodestoneApp {
         if warn {
             let text = "Sign-in needed";
             widgets::line_in(ui, second, Align::Max, text, small.clone(), theme::WARN);
+        } else if let Some(client) = &running {
+            let text = format!("{client} running");
+            widgets::line_in(ui, second, Align::Max, &text, small.clone(), theme::GOOD);
         }
         widgets::line_in(ui, second, Align::Min, &account, small, theme::WEAK_TEXT);
         widgets::focus_ring(ui, &response);
@@ -230,6 +244,13 @@ impl LodestoneApp {
             self.prefs.old_school_client = all[chosen];
             self.save_preferences();
         }
+    }
+
+    /// The last started one that is still open.
+    fn running_client(&self, character: &Character) -> Option<&'static str> {
+        let mut games = self.running.iter().rev();
+        let game = games.find(|game| game.character_id == character.account_id)?;
+        Some(game.client)
     }
 
     fn character_menu(&mut self, field: &egui::Response) {
@@ -281,7 +302,8 @@ impl LodestoneApp {
                     for character in &account.characters {
                         let this = (account.sub.clone(), character.account_id.clone());
                         let is_now = now.as_ref() == Some(&this);
-                        let row = widgets::menu_choice(ui, character.name(), is_now);
+                        let running = self.running_client(character).is_some();
+                        let row = widgets::menu_choice(ui, character.name(), running, is_now);
                         if is_now && just_opened {
                             row.scroll_to_me(Some(Align::Center));
                         }
@@ -314,13 +336,12 @@ impl LodestoneApp {
         }
     }
 
-    /// At the bottom when there is room, else after the rest.
-    fn running_now(&mut self, ui: &mut Ui, bottom: f32) {
+    /// Below the rest, so that nothing moves when a game starts.
+    fn running_now(&mut self, ui: &mut Ui) {
         if self.running.is_empty() {
             return;
         }
-        let height = 26.0 + 30.0 * self.running.len() as f32;
-        ui.add_space((bottom - height - ui.cursor().top()).max(16.0));
+        ui.add_space(18.0);
         let title = RichText::new("Running now")
             .font(theme::semibold(16.0))
             .color(theme::GOLD);
@@ -355,7 +376,7 @@ impl LodestoneApp {
             let (left, right) = rect.split_left_right_at_fraction(0.65);
             let (big, small) = (theme::regular(16.0), theme::regular(14.0));
             widgets::line_in(ui, left, Align::Min, &game.character, big, theme::TEXT);
-            widgets::line_in(ui, right, Align::Max, game.client, small, theme::WEAK_TEXT);
+            widgets::line_in(ui, right, Align::Max, game.client, small, theme::GOOD);
         }
         if let Some((client, front)) = clicked {
             self.show_game(client, &front);
@@ -412,7 +433,7 @@ pub(super) fn choice_field(ui: &mut Ui, label: &str, all: &[&str], now: usize) -
         ui.set_width(width - 14.0);
         let mut chosen = None;
         for (n, text) in all.iter().enumerate() {
-            if widgets::menu_choice(ui, text, n == now).clicked() {
+            if widgets::menu_choice(ui, text, false, n == now).clicked() {
                 chosen = Some(n);
             }
         }

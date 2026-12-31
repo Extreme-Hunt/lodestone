@@ -282,6 +282,26 @@ fn small_button(ui: &mut Ui, text: &str, name: &str, is_gold: bool) -> Response 
     }
 }
 
+/// How a quiet button looks, for one that has a fixed size.
+pub fn paint_quiet(ui: &Ui, rect: Rect, text: &str, hot: bool) {
+    let (fill, color) = match hot {
+        true => (theme::HOVER, Color32::WHITE),
+        false => (Color32::TRANSPARENT, theme::GOLD),
+    };
+    let stroke = Stroke::new(1.0, theme::FIELD_STROKE);
+    let painter = ui.painter();
+    painter.rect(rect, 3.0, fill, stroke, StrokeKind::Inside);
+    let galley = lines(
+        ui,
+        text,
+        theme::semibold(16.0),
+        color,
+        rect.width() - 8.0,
+        1,
+    );
+    painter.galley(rect.center() - galley.size() / 2.0, galley, color);
+}
+
 /// Text to click that opens something.
 pub fn link(ui: &mut Ui, text: &str, name: &str) -> Response {
     let font = theme::regular(16.0);
@@ -336,8 +356,19 @@ pub fn menu_row(ui: &mut Ui, text: &str, right: Option<(&str, Color32)>) -> Resp
 }
 
 /// A line in a menu that is one of several choices.
-pub fn menu_choice(ui: &mut Ui, text: &str, is_chosen: bool) -> Response {
-    let response = menu_row(ui, text, is_chosen.then_some(("   ", theme::GOLD)));
+pub fn menu_choice(ui: &mut Ui, text: &str, is_running: bool, is_chosen: bool) -> Response {
+    let right = match (is_running, is_chosen) {
+        // The spaces are for the tick.
+        (true, true) => Some(("Running       ", theme::GOOD)),
+        (true, false) => Some(("Running", theme::GOOD)),
+        (false, true) => Some(("   ", theme::GOLD)),
+        (false, false) => None,
+    };
+    let response = menu_row(ui, text, right);
+    if is_running {
+        let name = format!("{text}, running");
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+    }
     chosen(&response, Role::MenuItemRadio, is_chosen);
     if is_chosen {
         let at = response.rect.right_center() - vec2(18.0, 0.0);

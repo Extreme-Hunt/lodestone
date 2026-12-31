@@ -130,7 +130,7 @@ impl LodestoneApp {
             let w = width - EDGE * 2.0;
             (vec2(w, w * 0.5), w - 44.0)
         };
-        let height = picture.y + EDGE * 2.0 + if wide { 0.0 } else { 132.0 };
+        let height = picture.y + EDGE * 2.0 + if wide { 0.0 } else { 168.0 };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense(post));
         let inner = rect.shrink(EDGE);
         let picture = Rect::from_min_size(inner.min, picture);
@@ -145,17 +145,24 @@ impl LodestoneApp {
         ui.painter()
             .rect_stroke(text_area.shrink(4.0), 0.0, frame, StrokeKind::Inside);
         let Some(post) = post else { return };
-        // Three lines of title are kept free, so a short one doesn't move.
         let rows = if wide { 3 } else { 2 };
-        let block = if wide { 126.0 } else { 88.0 };
-        let mut at = pos2(text_area.left() + 22.0, text_area.center().y - block / 2.0);
         let date_font = theme::regular(14.0);
         let date = widgets::lines(ui, &post.date, date_font, theme::SOFT_TEXT, text_width, 1);
-        ui.painter().galley(at, date, theme::SOFT_TEXT);
-        at.y += 24.0;
         let title = widgets::lines(ui, &post.title, title_font, theme::TITLE, text_width, rows);
+        let font = theme::regular(16.0);
+        let summary = widgets::lines(ui, &post.summary, font, theme::SOFT_TEXT, text_width, rows);
         let cut = title.elided;
-        ui.painter().galley(at, title, theme::TITLE);
+        let title_at = 24.0;
+        let summary_at = title_at + title.size().y + 10.0;
+        let height = match post.summary.is_empty() {
+            true => title_at + title.size().y,
+            false => summary_at + summary.size().y,
+        };
+        let at = pos2(text_area.left() + 22.0, text_area.center().y - height / 2.0);
+        let painter = ui.painter();
+        painter.galley(at, date, theme::SOFT_TEXT);
+        painter.galley(at + vec2(0.0, title_at), title, theme::TITLE);
+        painter.galley(at + vec2(0.0, summary_at), summary, theme::SOFT_TEXT);
         self.opens(ui, response, post, cut);
     }
 

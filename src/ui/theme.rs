@@ -122,7 +122,7 @@ fn visuals() -> Visuals {
     }
     v.widgets.noninteractive.bg_stroke.color = HAIRLINE;
     // The scroll bar's handle.
-    v.widgets.inactive.bg_fill = FRAME;
+    v.widgets.inactive.bg_fill = FIELD_STROKE;
     v.widgets.hovered.bg_fill = FRAME_HOVER;
     v.widgets.active.bg_fill = FRAME_HOVER;
     v.extreme_bg_color = Color32::from_black_alpha(110);
@@ -152,7 +152,7 @@ pub fn apply(ctx: &egui::Context) {
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
         style.spacing.menu_margin = Margin::same(6);
         style.spacing.scroll = egui::style::ScrollStyle::solid();
-        style.spacing.scroll.bar_width = 8.0;
+        style.spacing.scroll.bar_width = 6.0;
         style.spacing.scroll.foreground_color = false;
         // Reading a button's text is enough; selecting it only gets in the way.
         style.interaction.selectable_labels = false;

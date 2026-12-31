@@ -93,7 +93,7 @@ it also downloads GNOME's libraries from Flathub, several hundred MB. Flatpak ke
 `flatpak update`, but not Lodestone itself. When there is a newer version, Lodestone tells you: download the new file
 and install it the same way.
 
-    flatpak install --user ./lodestone-*-linux-x86_64.flatpak
+    flatpak install --user ./lodestone-<version>-linux-x86_64.flatpak
     flatpak run io.github.extreme_hunt.lodestone
 
 It doesn't see the accounts, plugins and settings of another Lodestone, RuneLite or HDOS on your computer, and launch

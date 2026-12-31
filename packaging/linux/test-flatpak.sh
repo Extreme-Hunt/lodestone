@@ -32,7 +32,10 @@ flatpak install --user --noninteractive "$DIST"/lodestone-*.flatpak
 opens Lodestone "$PICTURES/updated.png" 1 flatpak run "$ID"
 say "it updates"
 
-if flatpak run --command=ldd "$ID" /app/bin/lodestone | grep "not found"; then fail "libraries are missing"; fi
+linked="$(flatpak run --command=ldd "$ID" /app/bin/lodestone)"
+[[ "$linked" == *libwebkit2gtk-4.1.so* && "$linked" != *"not found"* ]] || fail "libraries are missing: $linked"
+# So that a RuneScape that still runs keeps its files (src/platform/linux/flatpak.rs).
+flatpak run --command=grep "$ID" -Eqx 'instance-id=[0-9]+' /.flatpak-info || fail "the sandbox has no number"
 # What RuneScape needs from the system (readelf -d), and Java for RuneLite and HDOS.
 libraries="$(flatpak run --command=ldconfig "$ID" -p)"
 for name in libSM.so.6 libXxf86vm.so.1 libXcomposite.so.1 libXdamage.so.1 libXinerama.so.1 libatk-1.0.so.0 \
@@ -46,7 +49,7 @@ opens Sign "$PICTURES/sign-in.png" 25 flatpak run --filesystem="$DIST:ro" --comm
 [[ "$result" == *WebKitNetworkProcess*WebKitWebProcess* ]] || fail "WebKit doesn't work: $result"
 say "the sign-in window opens"
 
-[[ -d ~/.var/app/$ID ]] || fail "its files aren't where the README says"
+[[ -f ~/.var/app/$ID/config/lodestone/lock ]] || fail "its files aren't where the README says"
 flatpak uninstall --user --noninteractive --delete-data "$ID"
 [[ ! -e ~/.var/app/$ID ]] || fail "files stay behind"
 [[ ! -e ~/.config/lodestone && ! -e ~/.runelite ]] || fail "it writes outside its sandbox"

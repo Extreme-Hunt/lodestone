@@ -186,6 +186,7 @@ pub fn start(app: &Path, id: &LaunchIdentity, wrapper: &Wrapper) -> Result<Runni
     let (parent, home) = match &sandbox {
         Some((parent, home)) => {
             platform::create_private_dir(home).map_err(cant)?;
+            platform::create_private_dir(parent).map_err(cant)?;
             (parent.as_path(), Some(home.as_path()))
         }
         None => (app.parent().unwrap_or(Path::new("/")), None),

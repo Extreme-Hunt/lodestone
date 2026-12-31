@@ -18,6 +18,7 @@ use super::manifest::{
     Metafile, decode_jwt_payload, https_url, parse_catalog, parse_metafile, parse_production,
 };
 use crate::clients::Rs3Installer;
+use crate::clients::download::{HttpWeb, Web};
 use crate::files::remove;
 use crate::platform;
 use crate::verify::VerifyError;
@@ -27,6 +28,10 @@ const MAX_DOCUMENT: u64 = 1024 * 1024;
 const MAX_PIECE_DECOMPRESSED: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL: u64 = 200 * 1024 * 1024;
 const PIECE_HEADER_LEN: usize = 6;
+/// A new version while it is made.
+const STAGING: &str = ".staging";
+/// The same once it is checked, while its parts go to their place.
+const SWAPPING: &str = ".swapping";
 
 /// An app folder, program or library.
 #[derive(Clone, Copy)]
@@ -85,48 +90,15 @@ pub trait Fetch: Send + Sync {
     fn get(&self, url: &Url) -> Result<Vec<u8>, Rs3Error>;
 }
 
-/// HTTPS-only fetcher (rustls + platform verifier) with per-response caps.
-pub struct HttpFetch {
-    agent: ureq::Agent,
-}
-
-impl HttpFetch {
-    pub fn new() -> Self {
-        Self {
-            agent: crate::http::download_agent(),
-        }
-    }
-}
-
-impl Default for HttpFetch {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Fetch for HttpFetch {
+/// Everything comes from one host, so there `HttpWeb::without_redirects`.
+impl Fetch for HttpWeb {
     fn get(&self, url: &Url) -> Result<Vec<u8>, Rs3Error> {
-        if url.scheme() != "https" {
-            return Err(Rs3Error::BadUrl(url.to_string()));
-        }
         let limit = if url.path().ends_with(".solidpiece") {
             MAX_PIECE_DOWNLOAD
         } else {
             MAX_DOCUMENT
         };
-        let mut resp = self
-            .agent
-            .get(url.as_str())
-            .call()
-            .map_err(|e| Rs3Error::Http(e.to_string()))?;
-        if resp.status().as_u16() != 200 {
-            return Err(Rs3Error::Http(format!("HTTP {} for {url}", resp.status())));
-        }
-        resp.body_mut()
-            .with_config()
-            .limit(limit)
-            .read_to_vec()
-            .map_err(|e| Rs3Error::Http(e.to_string()))
+        Ok(Web::get(self, url, limit, &|_| {})?.body)
     }
 }
 
@@ -290,7 +262,7 @@ pub fn ensure_installed(
     let meta = parse_metafile(&meta_doc)?;
     let total = total_size(&meta)?;
 
-    let staging = install_dir.join(format!(".staging-{}", prod.id));
+    let staging = install_dir.join(STAGING);
     let result = stage_and_swap(
         fetch,
         layout,
@@ -350,7 +322,6 @@ fn stage_and_swap(
     layout.verify(staging)?;
 
     swap_into_place(layout, staging, install_dir)?;
-    let _ = fs::remove_dir_all(staging);
     progress(1.0);
     Ok(())
 }
@@ -370,6 +341,10 @@ fn swap_with(
     for part in layout.parts {
         remove(&part.old(install_dir))?;
     }
+    // From here on `recover_interrupted_swap` knows what was going on.
+    let swapping = install_dir.join(SWAPPING);
+    remove(&swapping)?;
+    fs::rename(staging, &swapping)?;
     let mut undo = vec![];
     let result = layout.parts.iter().try_for_each(|part| {
         let current = install_dir.join(part.name);
@@ -378,7 +353,7 @@ fn swap_with(
             rename(&current, &old)?;
             undo.push((current.clone(), Some(old)));
         }
-        rename(&staging.join(part.name), &current)?;
+        rename(&swapping.join(part.name), &current)?;
         if undo.last().is_none_or(|(path, _)| *path != current) {
             undo.push((current, None));
         }
@@ -397,8 +372,10 @@ fn swap_with(
                 });
             }
         }
+        let _ = remove(&swapping);
         return Err(e.into());
     }
+    let _ = remove(&swapping);
     // Windows keeps a game that is still running; the next update removes it.
     for part in layout.parts {
         let _ = remove(&part.old(install_dir));
@@ -406,13 +383,28 @@ fn swap_with(
     Ok(())
 }
 
-/// A crash between two renames can leave only `.old`; put it back.
+/// After a crash, all parts are those of one version again, and nothing stays
+/// behind.
 fn recover_interrupted_swap(layout: &Layout, install_dir: &Path) {
+    let swapping = install_dir.join(SWAPPING);
+    let waits = |part: &Part| swapping.join(part.name).exists();
+    let is_halfway = layout.parts.iter().any(waits);
     for part in layout.parts {
         let current = install_dir.join(part.name);
         let old = part.old(install_dir);
+        // A new part without an old one was moved in already.
+        if is_halfway && (old.exists() || !waits(part)) {
+            let _ = remove(&current);
+        }
         if !current.exists() && old.exists() {
             let _ = fs::rename(&old, &current);
+        }
+    }
+    let _ = remove(&swapping);
+    // Up to 0.5.0 the name had the version in it.
+    for entry in fs::read_dir(install_dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(STAGING) {
+            let _ = remove(&entry.path());
         }
     }
 }
@@ -1051,6 +1043,86 @@ pub mod tests {
         .unwrap_err();
         assert!(matches!(err, Rs3Error::RestoreFailed { .. }), "{err:?}");
         assert!(err.to_string().contains("restoring"));
+    }
+
+    #[test]
+    fn an_interrupted_swap_never_leaves_a_mix() {
+        const PARTS: Layout = Layout {
+            parts: &[
+                Part {
+                    name: "a",
+                    verify: |_| Ok(()),
+                },
+                Part {
+                    name: "b",
+                    verify: |_| Ok(()),
+                },
+            ],
+            ..LAYOUT
+        };
+        // What there is after every step, as (name, what it says).
+        type Files = &'static [(&'static str, &'static str)];
+        let steps: [(Files, &str); 6] = [
+            (
+                &[
+                    ("a", "1"),
+                    ("b", "1"),
+                    (".swapping/a", "2"),
+                    (".swapping/b", "2"),
+                ],
+                "1",
+            ),
+            (
+                &[
+                    ("a.old", "1"),
+                    ("b", "1"),
+                    (".swapping/a", "2"),
+                    (".swapping/b", "2"),
+                ],
+                "1",
+            ),
+            (
+                &[("a.old", "1"), ("a", "2"), ("b", "1"), (".swapping/b", "2")],
+                "1",
+            ),
+            (
+                &[
+                    ("a.old", "1"),
+                    ("a", "2"),
+                    ("b.old", "1"),
+                    (".swapping/b", "2"),
+                ],
+                "1",
+            ),
+            (
+                &[("a.old", "1"), ("a", "2"), ("b.old", "1"), ("b", "2")],
+                "2",
+            ),
+            // Done; a game that still runs keeps one of the old ones.
+            (&[("a", "2"), ("b.old", "1"), ("b", "2")], "2"),
+        ];
+        for (files, version) in steps {
+            let dir = tempfile::tempdir().unwrap();
+            let path = |name: &str| dir.path().join(name);
+            fs::create_dir(path(SWAPPING)).unwrap();
+            fs::create_dir(path(".staging-ab")).unwrap();
+            for (name, text) in files {
+                fs::write(path(name), text).unwrap();
+            }
+            recover_interrupted_swap(&PARTS, dir.path());
+            for part in ["a", "b"] {
+                let says = fs::read_to_string(path(part)).unwrap();
+                assert_eq!(says, version, "{part} of {files:?}");
+            }
+            assert!(!path(SWAPPING).exists() && !path(".staging-ab").exists());
+        }
+        // The very first install was interrupted: there is nothing yet.
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(SWAPPING)).unwrap();
+        fs::write(dir.path().join(".swapping/b"), "1").unwrap();
+        fs::write(dir.path().join("a"), "1").unwrap();
+        recover_interrupted_swap(&PARTS, dir.path());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]

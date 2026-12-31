@@ -24,7 +24,8 @@ pub use super::unix::{
     summon, tray,
 };
 use crate::auth::consts::STORE_SERVICE;
-use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
+use crate::clients::download::HttpWeb;
+use crate::clients::rs3::install::{FetchInstaller, Layout, Part};
 use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
@@ -166,14 +167,14 @@ pub fn system_launcher() -> Box<dyn Launcher> {
 
 pub fn rs3_installer() -> Box<dyn Rs3Installer> {
     Box::new(FetchInstaller {
-        fetch: HttpFetch::new(),
+        fetch: HttpWeb::without_redirects(),
         layout: RS3,
     })
 }
 
 pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
     Some(Box::new(FetchInstaller {
-        fetch: HttpFetch::new(),
+        fetch: HttpWeb::without_redirects(),
         layout: OLD_SCHOOL_LAYOUT,
     }))
 }

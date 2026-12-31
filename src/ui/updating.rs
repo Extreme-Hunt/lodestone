@@ -149,7 +149,11 @@ impl LodestoneApp {
                 let why = UpdateError::Download(cause);
                 self.error(format!("Couldn’t update Lodestone: {why}"));
             }
-            Err(why) => self.stop_updating(&why),
+            Err(why) => {
+                // With what its text leaves out.
+                log::note("updating Lodestone", &format_args!("{why:?}"));
+                self.stop_updating(&why);
+            }
         }
     }
 

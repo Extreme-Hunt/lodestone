@@ -30,8 +30,9 @@ use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+use crate::clients::download::HttpWeb;
 use crate::clients::managed::ManagedLauncher;
-use crate::clients::rs3::install::{FetchInstaller, HttpFetch, Layout, Part};
+use crate::clients::rs3::install::{FetchInstaller, Layout, Part};
 use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::startup::Startup;
 use crate::store::SecretStore;
@@ -274,14 +275,14 @@ pub fn system_launcher() -> Box<dyn Launcher> {
 
 pub fn rs3_installer() -> Box<dyn Rs3Installer> {
     Box::new(FetchInstaller {
-        fetch: HttpFetch::new(),
+        fetch: HttpWeb::without_redirects(),
         layout: RS3,
     })
 }
 
 pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
     Some(Box::new(FetchInstaller {
-        fetch: HttpFetch::new(),
+        fetch: HttpWeb::without_redirects(),
         layout: OLD_SCHOOL_LAYOUT,
     }))
 }

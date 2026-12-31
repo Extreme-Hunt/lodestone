@@ -11,7 +11,7 @@ use url::Url;
 
 use super::{RS3_ENTRY, appimage, flatpak};
 use crate::clients::Rs3Installer;
-use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
+use crate::clients::download::{HttpWeb, Reply, Web};
 use crate::clients::launch::{LaunchError, LaunchIdentity, Running, base_command, spawn_detached};
 use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
@@ -41,17 +41,6 @@ impl AppImageInstaller {
             // No other host than Jagex's, so no redirects either.
             web: Box::new(HttpWeb::without_redirects()),
             verify: appimage::verify,
-        }
-    }
-}
-
-impl From<DownloadError> for Rs3Error {
-    fn from(e: DownloadError) -> Self {
-        match e {
-            e @ DownloadError::NotFound(_) => Self::Http(e.to_string()),
-            DownloadError::Http(e) => Self::Http(e),
-            DownloadError::BadUrl(u) => Self::BadUrl(u),
-            DownloadError::TooLarge => Self::TooLarge("RuneScape.AppImage".into()),
         }
     }
 }
@@ -216,6 +205,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::clients::download::DownloadError;
     use crate::clients::download::tests::FakeWeb;
     use crate::clients::launch::tests::{env_of, id};
 

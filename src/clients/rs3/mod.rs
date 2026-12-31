@@ -4,6 +4,7 @@
 pub mod install;
 pub mod manifest;
 
+use crate::clients::download::DownloadError;
 use crate::verify::VerifyError;
 
 #[derive(Debug, thiserror::Error)]
@@ -28,4 +29,15 @@ pub enum Rs3Error {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Verify(#[from] VerifyError),
+}
+
+impl From<DownloadError> for Rs3Error {
+    fn from(e: DownloadError) -> Self {
+        match e {
+            e @ DownloadError::NotFound(_) => Self::Http(e.to_string()),
+            DownloadError::Http(e) => Self::Http(e),
+            DownloadError::BadUrl(u) => Self::BadUrl(u),
+            DownloadError::TooLarge => Self::TooLarge("the download".into()),
+        }
+    }
 }

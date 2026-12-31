@@ -386,7 +386,7 @@ enum Official {
 impl Official {
     fn name(self) -> &'static str {
         match self {
-            Official::Rs3 => "RS3",
+            Official::Rs3 => "RuneScape",
             Official::OldSchool => "Old School",
         }
     }
@@ -1511,7 +1511,7 @@ mod tests {
         let errs = errors(&events);
         assert_eq!(errs.len(), 1);
         assert_eq!(
-            errs[0], "Couldn't download RS3 — check your connection or try again later",
+            errs[0], "Couldn't download RuneScape — check your connection or try again later",
             "{errs:?}"
         );
         assert!(launcher.launched.lock().unwrap().is_empty());
@@ -1539,13 +1539,13 @@ mod tests {
         assert!(
             busy(&events)
                 .iter()
-                .any(|m| m.starts_with("Downloading RS3 (first time, ~")),
+                .any(|m| m.starts_with("Downloading RuneScape (first time, ~")),
             "{events:?}"
         );
         std::fs::create_dir_all(h._dir.path().join("rs3").join(RS3_ENTRY)).unwrap();
         let events = h.run(launch());
         assert!(
-            busy(&events).contains(&"Checking for RS3 updates…"),
+            busy(&events).contains(&"Checking for RuneScape updates…"),
             "{events:?}"
         );
         assert!(!busy(&events).iter().any(|m| m.starts_with("Downloading")));
@@ -1612,7 +1612,7 @@ mod tests {
             launch_message(&LaunchError::InvalidRuneLiteOverride)
                 .contains("choose it again or click Use official")
         );
-        let io = |kind: ErrorKind| install_message("RS3", &Rs3Error::Io(kind.into()));
+        let io = |kind: ErrorKind| install_message("RuneScape", &Rs3Error::Io(kind.into()));
         assert!(io(ErrorKind::StorageFull).contains("disk is full"));
         assert!(io(ErrorKind::PermissionDenied).contains("antivirus"));
         assert!(io(ErrorKind::Other).contains("free disk space"));
@@ -1631,7 +1631,7 @@ mod tests {
         });
         assert!(errors(&events).is_empty(), "{events:?}");
         assert!(events.contains(&Event::Info(
-            "Couldn't update RS3 (network problem); using the installed version".into()
+            "Couldn't update RuneScape (network problem); using the installed version".into()
         )));
         assert_eq!(launcher.launched.lock().unwrap().len(), 1);
     }
@@ -1865,7 +1865,7 @@ mod tests {
                 wrapper: Wrapper::default(),
             });
             assert!(errors(&events).is_empty(), "{reason}: {events:?}");
-            let info = format!("Couldn't update RS3 ({reason}); using the installed version");
+            let info = format!("Couldn't update RuneScape ({reason}); using the installed version");
             assert!(events.contains(&Event::Info(info)), "{events:?}");
             assert_eq!(launcher.launched.lock().unwrap().len(), 1, "{reason}");
         }
@@ -1979,7 +1979,7 @@ mod tests {
             rs3_version: Some("9.9".into()),
             old_school_version: None,
         }));
-        assert!(events.contains(&Event::Info("RS3 updated to 9.9".into())));
+        assert!(events.contains(&Event::Info("RuneScape updated to 9.9".into())));
         let settings = h.settings();
         assert_eq!(settings.rs3_installed_id.as_deref(), Some("ab12"));
         assert_eq!(settings.rs3_installed_version.as_deref(), Some("9.9"));

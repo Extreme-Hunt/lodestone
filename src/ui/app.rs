@@ -1354,7 +1354,8 @@ impl LodestoneApp {
             region(ui, "play", right, |ui| self.play_panel(ui));
             region(ui, "news", left, |ui| self.news(ui, wide));
         }
-        super::top_bar::ornament(ui, bar, wide);
+        // In a narrow window the tabs reach the middle.
+        super::top_bar::ornament(ui, bar, wide || self.prefs.simple_view);
 
         self.dialogs(&ctx);
         self.messages(&ctx);

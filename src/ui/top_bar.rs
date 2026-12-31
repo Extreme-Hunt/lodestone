@@ -329,13 +329,11 @@ fn link_color(response: &egui::Response) -> Color32 {
 /// The copper edge, and on it the stone between two compass needles: a
 /// lodestone is what the first compasses were made with. They hang over what is
 /// below the bar.
-pub fn ornament(ui: &egui::Ui, bar: Rect, wide: bool) {
+pub fn ornament(ui: &egui::Ui, bar: Rect, has_room: bool) {
     let painter = ui.painter();
     let edge = bar.with_min_y(bar.bottom() - EDGE);
     painter.rect_filled(edge, 0.0, theme::COPPER);
-    let below = Stroke::new(1.0, theme::COPPER.gamma_multiply(0.53));
-    painter.hline(bar.x_range(), bar.bottom() + 5.0, below);
-    if !wide {
+    if !has_room {
         return;
     }
     let center = edge.center();

@@ -841,6 +841,33 @@ fn choices_that_are_still_there_are_not_overwritten() {
 }
 
 #[test]
+fn the_stone_hangs_in_both_views_with_no_line_below() {
+    use eframe::egui::Shape;
+    let at = super::top_bar::HEIGHT;
+    let drawn = |w: &Window| {
+        let shapes = w.harness.output().shapes.iter().map(|s| &s.shape);
+        let shapes: Vec<_> = shapes.collect();
+        let middle = w.harness.ctx.content_rect().center().x;
+        // The frame around the stone has six corners.
+        let stone = shapes.iter().any(|shape| {
+            matches!(shape, Shape::Path(p) if p.points.len() == 6
+                && (p.visual_bounding_rect().center().x - middle).abs() < 1.0)
+        });
+        let line = shapes.iter().any(|shape| {
+            matches!(shape, Shape::LineSegment { points: [a, b], .. }
+                if a.y == b.y && b.x - a.x > 600.0 && (at..at + 9.0).contains(&a.y))
+        });
+        (stone, line)
+    };
+    let mut w = Window::new().with_accounts();
+    assert_eq!(drawn(&w), (true, false));
+    w.click("Simple view");
+    assert_eq!(drawn(&w), (true, false));
+    // Also in the small window that it opens with.
+    assert_eq!(drawn(&simple(FakeWeb::default())), (true, false));
+}
+
+#[test]
 fn silent_servers_are_soon_asked_less_often() {
     let web = FakeWeb::default();
     let mut w = simple(web.clone());

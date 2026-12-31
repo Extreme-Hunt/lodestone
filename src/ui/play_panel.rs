@@ -73,14 +73,14 @@ impl LodestoneApp {
         let mut job = egui::text::LayoutJob::simple(
             title.into(),
             theme::carved(26.0),
-            theme::now().carved,
+            theme::now().heading,
             rect.width(),
         );
         job.halign = Align::Center;
         job.sections[0].format.line_height = Some(30.0);
         let galley = ui.painter().layout_job(job);
         let at = pos2(rect.center().x, rect.center().y - galley.size().y / 2.0);
-        ui.painter().galley(at, galley, theme::now().carved);
+        ui.painter().galley(at, galley, theme::now().heading);
     }
 
     fn play_card(&mut self, ui: &mut Ui) {
@@ -186,7 +186,6 @@ impl LodestoneApp {
                 account.needs_sign_in,
             ),
         };
-        let running = self.current().and_then(|(_, c)| self.running_client(c?));
         let is_menu = !self.accounts.is_empty();
         let sense = if is_menu {
             Sense::click()
@@ -195,8 +194,8 @@ impl LodestoneApp {
         };
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), FIELD), sense);
         let mut spoken = format!("Character: {name}, {account}");
-        if let Some(client) = running {
-            spoken += &format!(", {client} running");
+        if warn {
+            spoken += ", sign-in needed";
         }
         response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, is_menu, &spoken));
         surface::field(ui.painter(), rect, is_menu, response.hovered());
@@ -208,35 +207,12 @@ impl LodestoneApp {
         let second = inside.with_min_y(inside.bottom() - 18.0);
         let (big, small) = (theme::regular(18.0), theme::regular(14.0));
         widgets::line_in(ui, first, Align::Min, &name, big, theme::now().text);
-        if warn {
-            let text = "Sign-in needed";
-            widgets::line_in(
-                ui,
-                second,
-                Align::Max,
-                text,
-                small.clone(),
-                theme::now().warn,
-            );
-        } else if let Some(client) = &running {
-            let text = format!("{client} running");
-            widgets::line_in(
-                ui,
-                second,
-                Align::Max,
-                &text,
-                small.clone(),
-                theme::now().good,
-            );
-        }
-        widgets::line_in(
-            ui,
-            second,
-            Align::Min,
-            &account,
-            small,
-            theme::now().weak_text,
-        );
+        // Next to each other they don't always fit.
+        let (text, color) = match warn {
+            true => ("Sign-in needed", theme::now().warn),
+            false => (account.as_str(), theme::now().weak_text),
+        };
+        widgets::line_in(ui, second, Align::Min, text, small, color);
         widgets::focus_ring(ui, &response);
         if is_menu {
             let response = response.on_hover_cursor(CursorIcon::PointingHand);
@@ -267,11 +243,9 @@ impl LodestoneApp {
         }
     }
 
-    /// The last started one that is still open.
-    fn running_client(&self, character: &Character) -> Option<&'static str> {
-        let mut games = self.running.iter().rev();
-        let game = games.find(|game| game.character_id == character.account_id)?;
-        Some(game.client)
+    fn is_running(&self, character: &Character) -> bool {
+        let mut games = self.running.iter();
+        games.any(|game| game.character_id == character.account_id)
     }
 
     fn character_menu(&mut self, field: &egui::Response) {
@@ -323,7 +297,7 @@ impl LodestoneApp {
                     for character in &account.characters {
                         let this = (account.sub.clone(), character.account_id.clone());
                         let is_now = now.as_ref() == Some(&this);
-                        let running = self.running_client(character).is_some();
+                        let running = self.is_running(character);
                         let row = widgets::menu_choice(ui, character.name(), running, is_now);
                         if is_now && just_opened {
                             row.scroll_to_me(Some(Align::Center));

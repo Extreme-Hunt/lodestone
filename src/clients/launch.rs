@@ -123,7 +123,7 @@ fn clean_command_with(
 const FAMILY_CHECK: Duration = Duration::from_secs(1);
 /// Nobody played it yet.
 const AT_ONCE: Duration = Duration::from_secs(10);
-/// Long enough for a launcher that first downloads the game.
+/// Long enough for a launcher that first updates itself.
 const LAUNCHER_AT_MOST: Duration = Duration::from_secs(5 * 60);
 
 /// Brings the window of a started game to the front.
@@ -182,13 +182,15 @@ impl Running {
 /// Start the child on its own, detached from our stdio, so it keeps running
 /// when Lodestone closes.
 pub fn spawn_detached(cmd: Command) -> Result<Running, LaunchError> {
-    spawn_detached_then(cmd, || {})
+    spawn_detached_then(cmd, LAUNCHER_AT_MOST, || {})
 }
 
-/// The same. `then` is done when the program itself ends, which a launcher
-/// does long before its game. It is dropped when the start fails.
+/// The same. A program that ends within `launcher_at_most` is a launcher, whose
+/// game goes on. `then` is done when the program itself ends. It is dropped
+/// when the start fails.
 pub fn spawn_detached_then(
     mut cmd: Command,
+    launcher_at_most: Duration,
     then: impl FnOnce() + Send + 'static,
 ) -> Result<Running, LaunchError> {
     platform::detach(&mut cmd);
@@ -212,7 +214,7 @@ pub fn spawn_detached_then(
         // RuneLite's launcher ends once it has started the game itself. What is
         // left after a longer time is something else, such as a browser that
         // was opened from the game.
-        let was_launcher = started.elapsed() < LAUNCHER_AT_MOST;
+        let was_launcher = started.elapsed() < launcher_at_most;
         while was_launcher && family.is_running() {
             std::thread::sleep(FAMILY_CHECK);
         }

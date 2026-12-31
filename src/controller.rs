@@ -10,9 +10,9 @@ use std::cell::{Cell, RefCell};
 use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,7 @@ use crate::clients::rs3::install::InstallOutcome;
 use crate::clients::runelite::RuneLiteError;
 use crate::clients::wrapper::Wrapper;
 use crate::clients::{Client, Launcher, Program, Rs3Installer, RuneLite, Step};
-use crate::ipc::{HelperRequest, HelperResponse, blocked_host_in, blocked_host_reason};
+use crate::ipc::{HelperRequest, HelperResponse};
 use crate::log;
 use crate::platform::{self, LOGIN_START_MESSAGE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STORE_MESSAGE};
 use crate::settings::{AccountEntry, Settings, SettingsError};
@@ -144,6 +144,8 @@ pub fn spawn(
     let (ev_tx, ev_rx) = channel::<Event>();
     let signing_in = Arc::new(AtomicBool::new(false));
     let finish_signing_in = signing_in.clone();
+    let renewing = Arc::new(Mutex::new(()));
+    let finish_renewing = renewing.clone();
     let thread = std::thread::Builder::new()
         .name("lodestone-worker".into())
         .spawn(move || {
@@ -155,6 +157,7 @@ pub fn spawn(
                 },
                 games: Cell::new(0),
                 signing_in,
+                renewing,
             };
             worker.startup();
             for cmd in cmd_rx {
@@ -174,6 +177,7 @@ pub fn spawn(
     let finish = Finish {
         thread,
         signing_in: finish_signing_in,
+        renewing: finish_renewing,
     };
     (cmd_tx, ev_rx, finish)
 }
@@ -182,6 +186,7 @@ pub fn spawn(
 pub struct Finish {
     thread: JoinHandle<()>,
     signing_in: Arc<AtomicBool>,
+    renewing: Arc<Mutex<()>>,
 }
 
 impl Finish {
@@ -196,6 +201,9 @@ impl Finish {
         {
             std::thread::sleep(Duration::from_millis(20));
         }
+        // Jagex may have ended the old login already, so the new one must be
+        // saved, however long that takes. From now on none is renewed.
+        std::mem::forget(self.renewing.lock());
     }
 }
 
@@ -220,6 +228,7 @@ struct Worker {
     games: Cell<u64>,
     /// While the sign-in window is open.
     signing_in: Arc<AtomicBool>,
+    renewing: Arc<Mutex<()>>,
 }
 
 /// A failure already turned into the text the user sees.
@@ -272,7 +281,8 @@ impl From<AuthError> for Shown {
                 log::note("signing in", &e);
                 UNREACHABLE.into()
             }
-            _ => format!("Sign-in failed: {e}"),
+            AuthError::WrongClock | AuthError::JwksUnavailable => format!("Sign-in failed: {e}"),
+            _ => format!("Sign-in failed: {e} — try again"),
         })
     }
 }
@@ -479,6 +489,7 @@ impl Worker {
             store: self.deps.store.as_ref(),
             api: self.deps.api.as_ref(),
             jwks: self.deps.jwks.as_ref(),
+            renewing: &self.renewing,
         }
     }
 
@@ -589,13 +600,12 @@ impl Worker {
                 return Ok(());
             }
             Err(AuthError::Helper(reason)) => {
-                // Helper reasons stay hidden, except a blocked host: rebuilt
-                // here from the validated host name alone.
                 log::note("signing in", &reason);
-                return Err(Shown(match blocked_host_in(&reason) {
-                    Some(host) => blocked_host_reason(host),
-                    None => LOGIN_START_MESSAGE.into(),
-                }));
+                return Err(LOGIN_START_MESSAGE.into());
+            }
+            Err(e @ AuthError::BlockedHost(_)) => {
+                log::note("signing in", &e);
+                return Err(e.to_string().into());
             }
             Err(e) => return Err(e.into()),
         };
@@ -924,7 +934,6 @@ fn nickname(settings: &Settings, sub: &str) -> Result<String, Shown> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
     use std::time::Duration;
 
     use jsonwebtoken::Algorithm::RS256;
@@ -1541,6 +1550,56 @@ mod tests {
         assert!(events.contains(&Event::Idle), "{events:?}");
     }
 
+    /// Takes its time to save.
+    struct SlowStore {
+        logins: MemoryStore,
+        saving: Sender<()>,
+        saved: Arc<AtomicBool>,
+    }
+
+    impl SecretStore for SlowStore {
+        fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
+            self.logins.load(sub)
+        }
+        fn save(&self, sub: &str, login: &AccountSecrets) -> Result<(), StoreError> {
+            let _ = self.saving.send(());
+            std::thread::sleep(Duration::from_millis(300));
+            self.logins.save(sub, login)?;
+            self.saved.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+        fn delete(&self, sub: &str) -> Result<(), StoreError> {
+            self.logins.delete(sub)
+        }
+    }
+
+    #[test]
+    fn closing_the_window_never_loses_a_renewed_login() {
+        let mut s = Setup::new().with_account("old");
+        let old = s.store.load("u1").unwrap().unwrap();
+        let logins = MemoryStore::new();
+        logins.save("u1", &old).unwrap();
+        s.api.set_refresh_response(Ok(TokenSet {
+            access_token: Secret::new("access"),
+            refresh_token: Some(Secret::new("new")),
+            id_token: None,
+        }));
+        let (saving, is_saving) = channel();
+        let saved = Arc::new(AtomicBool::new(false));
+        s.store = Box::new(SlowStore {
+            logins,
+            saving,
+            saved: saved.clone(),
+        });
+        let h = s.start();
+        h.tx.send(launch_rl()).unwrap();
+        is_saving.recv().unwrap();
+        drop(h.tx);
+        // However long it takes.
+        h.finish.wait(Duration::ZERO);
+        assert!(saved.load(Ordering::Relaxed));
+    }
+
     #[test]
     fn closing_the_window_does_not_wait_for_a_sign_in() {
         let mut s = Setup::new();
@@ -1713,8 +1772,8 @@ mod tests {
     #[test]
     fn blocked_host_failure_names_the_host() {
         let mut s = Setup::new();
-        s.helper = Box::new(|_| HelperResponse::Failed {
-            reason: crate::ipc::blocked_host_reason("www.jagex.com"),
+        s.helper = Box::new(|_| HelperResponse::BlockedHost {
+            host: "www.jagex.com".into(),
         });
         let events = s.start().run(Command::AddAccount);
         assert_eq!(
@@ -1724,19 +1783,15 @@ mod tests {
     }
 
     #[test]
-    fn helper_failure_that_only_resembles_a_blocked_host_stays_hidden() {
-        let mut s = Setup::new();
-        s.helper = Box::new(|_| {
-            HelperResponse::Failed {
-            reason: "The sign-in page needed https://x.example/?code=SECRET, which Lodestone doesn't allow yet".into(),
-        }
-        });
-        let events = s.start().run(Command::AddAccount);
-        assert_eq!(errors(&events), [LOGIN_START_MESSAGE]);
-    }
-
-    #[test]
     fn common_failures_have_actionable_messages() {
+        for e in [
+            AuthError::MissingField("code"),
+            AuthError::WrongClock,
+            AuthError::JwksUnavailable,
+        ] {
+            let text = Shown::from(e).0;
+            assert_eq!(text.matches("try again").count(), 1, "{text}");
+        }
         assert_eq!(
             Shown::from(AccountError::Store(StoreError::Refused(-128))).0,
             STORE_MESSAGE

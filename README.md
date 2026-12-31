@@ -3,7 +3,11 @@
 A launcher for RuneScape and Old School RuneScape with several Jagex accounts. Sign in once per
 account, then start any of your characters with one click, on Windows, Linux and Mac.
 
-![Lodestone's window: the news of Old School RuneScape, and next to it the Play button with a menu of the characters of three accounts](docs/full-view.png)
+| RuneScape theme | Old School theme |
+|---|---|
+| ![Lodestone's window: the news of Old School RuneScape, and next to it the Play button with a menu of the characters of three accounts](docs/full-view.png) | ![The same window in the Old School theme: darker, with the small letters of that game](docs/full-view-old-school.png) |
+
+You choose the theme in **Settings**, under **General**.
 
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
 a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.
@@ -209,7 +213,8 @@ close it. That is a mistake in the game: it happens with Jagex's own launcher to
 
 Small copies of news pictures are kept for 30 days: in `cache` in the settings folder
 on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone` on
-macOS. You can delete them at any time.
+macOS. You can delete them at any time. That also goes for `backgrounds` in the settings folder, with your own background
+and the official ones that you used.
 
 HDOS keeps its game and settings in `hdos` in your home folder, for all accounts, and some small files next to it. For
 other plugins per character, make a profile in HDOS and set it as that character's default.
@@ -231,7 +236,7 @@ also switch off "Start Lodestone when you sign in to your computer" before you m
   you close them or start something else.
 - `log.txt` in the settings folder has the cause of what went wrong, without your logins or account names. It stays
   on your computer and is at most 200 KB. Look through it before you add it to a report.
-- Ctrl and + make everything in the window larger, Ctrl and - smaller.
+- Ctrl (on a Mac Cmd) and + make everything in the window larger, with - smaller.
 - RuneLite's own logs are in `.runelite/logs` in your home folder.
 - Settings file damaged: Lodestone names the file. Delete it and add the accounts again.
 - Overlays that work through `LD_PRELOAD` don't reach the games on Linux:

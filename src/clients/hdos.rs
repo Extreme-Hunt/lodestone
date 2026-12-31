@@ -41,6 +41,8 @@ const LOCK: &str = "hdos/gettingdown.lock";
 /// A launcher that was just started may not hold it yet.
 const LOCKS_WITHIN: Duration = Duration::from_secs(5);
 const WAIT_AT_MOST: Duration = Duration::from_secs(15);
+/// Its launcher first downloads the game, about 420 MB.
+const LAUNCHER_AT_MOST: Duration = Duration::from_secs(60 * 60);
 const LOOK: Duration = Duration::from_millis(250);
 /// The launcher ends when the game has started; this is for a slow computer.
 const READ_WITHIN: Duration = Duration::from_secs(5);
@@ -126,7 +128,7 @@ impl Hdos {
                 "HDOS first downloads the game itself, in its own window".into(),
             ));
         }
-        let running = spawn_detached_then(wrapper.around(cmd), move || {
+        let running = spawn_detached_then(wrapper.around(cmd), LAUNCHER_AT_MOST, move || {
             std::thread::spawn(move || {
                 std::thread::sleep(READ_WITHIN);
                 drop(login);

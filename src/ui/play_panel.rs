@@ -135,24 +135,23 @@ impl LodestoneApp {
         let works = play == Play::InSteam || (self.can_act() && play != Play::NoCharacter);
         let (text, progress) = self.play_text(&play);
         let ours = self.task == Some(Task::Launch(self.prefs.game));
-        ui.add_enabled_ui(works, |ui| {
-            let size = vec2(ui.available_width(), 62.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &text));
-            let (hot, down) = (response.hovered(), response.is_pointer_button_down_on());
-            paint_play(ui, rect, &text, works || ours, hot && !down, progress);
-            widgets::focus_ring(ui, &response);
-            let why = match play {
+        let size = vec2(ui.available_width(), 62.0);
+        let (rect, response) = ui.allocate_exact_size(size, widgets::clicks(works));
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &text));
+        let (hot, down) = (response.hovered(), response.is_pointer_button_down_on());
+        let is_hot = works && hot && !down;
+        paint_play(ui, rect, &text, works || ours, is_hot, progress);
+        widgets::focus_ring(ui, &response);
+        if !works {
+            response.on_hover_text(match play {
+                _ if ours => &self.busy_text,
                 Play::NoCharacter if self.is_all_hidden() => ALL_HIDDEN,
                 Play::NoCharacter => "This account has no characters yet",
                 _ => "Lodestone is busy with something else",
-            };
-            let response =
-                response.on_disabled_hover_text(if ours { &self.busy_text } else { why });
-            if works && response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                self.do_play(ui.ctx());
-            }
-        });
+            });
+        } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            self.do_play(ui.ctx());
+        }
     }
 
     fn character_field(&mut self, ui: &mut Ui) {
@@ -261,7 +260,7 @@ impl LodestoneApp {
                 for account in self.shown_accounts() {
                     group(ui, &account.nickname, account.needs_sign_in);
                     if account.needs_sign_in {
-                        ui.add_enabled_ui(self.can_act(), |ui| {
+                        widgets::only_when(ui, self.can_act(), |ui| {
                             let again = widgets::menu_row(ui, "Sign in again", None);
                             widgets::role(&again, Role::MenuItem);
                             let name = format!("Sign in to {} again", account.nickname);
@@ -293,6 +292,7 @@ impl LodestoneApp {
                 }
             });
         });
+        widgets::back_from_menu(field);
     }
 
     fn links(&mut self, ui: &mut Ui) {
@@ -418,6 +418,7 @@ pub(super) fn choice_field(ui: &mut Ui, label: &str, all: &[&str], now: usize) -
         }
         chosen
     });
+    widgets::back_from_menu(&response);
     shown?.inner
 }
 
@@ -462,7 +463,7 @@ fn panel_link(ui: &mut Ui, text: &str) -> bool {
 }
 
 fn paint_play(ui: &Ui, rect: Rect, text: &str, lit: bool, hot: bool, progress: Option<f32>) {
-    let painter = widgets::undimmed(ui);
+    let painter = ui.painter();
     let (top, bottom, edge) = if !lit {
         (0xA89E8A, 0x8E8470, 0xA89E8A)
     } else if hot {
@@ -475,7 +476,7 @@ fn paint_play(ui: &Ui, rect: Rect, text: &str, lit: bool, hot: bool, progress: O
     let inside = rect.shrink(3.0);
     painter.rect_filled(inside, 0.0, theme::hex(0xA8651C));
     let face = inside.shrink(2.0);
-    widgets::gradient(&painter, face, theme::hex(top), theme::hex(bottom));
+    widgets::gradient(painter, face, theme::hex(top), theme::hex(bottom));
     if let Some(done) = progress {
         let left = face.with_min_x(face.left() + face.width() * done);
         painter.rect_filled(left, 0.0, theme::hex(0xA9834A));

@@ -1951,7 +1951,7 @@ fn news_that_failed_comes_soon_after_the_internet_is_back() {
     w.settle();
     *w.web.offline.lock().unwrap() = false;
     let time = w.harness.ctx.input(|i| i.time);
-    w.harness.input_mut().time = Some(time + 31.0);
+    w.harness.input_mut().time = Some(time + 61.0);
     w.harness.run_steps(1);
     w.settle();
     let end = Instant::now() + Duration::from_secs(10);
@@ -2000,6 +2000,81 @@ fn everything_works_with_the_keyboard() {
     w.press(Key::ArrowDown);
     w.press(Key::Enter);
     assert!(!w.sees("Character: Stonecutter, Main#1234"));
+}
+
+/// With Enter on `button`, which is then called `after`.
+fn press_with_the_keyboard(w: &mut Window, button: &str, after: &str) {
+    w.harness.get_by_label(button).focus();
+    w.harness.run_steps(2);
+    w.press(Key::Enter);
+    w.harness.run_steps(2);
+    let node = w.harness.get_by_label(after);
+    assert!(node.is_focused(), "{after}");
+}
+
+#[test]
+fn the_keyboard_stays_on_a_button_that_was_just_used() {
+    let mut w = simple(FakeWeb::default());
+    let (play, busy) = (
+        "Play RuneLite as Stonecutter",
+        "Starting RuneLite as Stonecutter",
+    );
+    press_with_the_keyboard(&mut w, play, busy);
+    let node = w.harness.get_by_label(busy);
+    assert!(
+        node.accesskit_node().is_disabled(),
+        "said to be unavailable"
+    );
+    // Enter again starts nothing more.
+    w.press(Key::Enter);
+    assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
+    assert!(w.commands.try_recv().is_err());
+    // The next character is right behind it.
+    w.press(Key::Tab);
+    let next = w.harness.get_by_label("Play RuneScape as Copperling");
+    assert!(next.is_focused());
+    w.tell([Event::Idle]);
+
+    let sign_in = "Sign in to Old one#9012 again";
+    press_with_the_keyboard(&mut w, sign_in, sign_in);
+    w.tell([Event::Idle]);
+    w.click("Full view");
+    press_with_the_keyboard(&mut w, "Play", "Starting…");
+    w.tell([Event::Idle]);
+    assert!(w.harness.get_by_label("Play").is_focused());
+    open_settings(&mut w, "Old School");
+    let configure = "Configure RuneLite";
+    press_with_the_keyboard(&mut w, configure, configure);
+}
+
+#[test]
+fn the_keyboard_goes_back_to_the_button_of_a_closed_menu() {
+    let mut w = Window::new().with_accounts();
+    let field = "Character: Stonecutter, Main#1234";
+    for button in ["Accounts", field, "Game client: RuneLite"] {
+        w.harness.get_by_label(button).focus();
+        w.harness.run_steps(2);
+        w.press(Key::Enter);
+        w.press(Key::ArrowDown);
+        assert!(!w.harness.get_by_label(button).is_focused(), "{button}");
+        w.press(Key::Escape);
+        w.harness.run_steps(2);
+        assert!(w.harness.get_by_label(button).is_focused(), "{button}");
+    }
+    w.press(Key::Tab);
+    w.harness.get_by_label(field).focus();
+    w.harness.run_steps(2);
+    for key in [Key::Enter, Key::ArrowDown, Key::ArrowDown, Key::Enter] {
+        w.press(key);
+    }
+    w.harness.run_steps(2);
+    let now = w.harness.get_by_label_contains("Character: ");
+    assert!(now.is_focused());
+    // With the mouse, nothing gets a ring around it.
+    w.click("Accounts");
+    w.press(Key::Escape);
+    w.harness.run_steps(2);
+    assert!(!w.harness.get_by_label("Accounts").is_focused());
 }
 
 #[test]

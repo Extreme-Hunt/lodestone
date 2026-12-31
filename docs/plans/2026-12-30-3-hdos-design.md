@@ -143,5 +143,5 @@ Items 1 to 3 come first in the build, as a small trial.
 
 ## Before it is released
 
-Ask the HDOS team whether they are fine with this. Its licence only lets Flathub and hdos.dev hand it out. Lodestone
-has each user download it from HDOS, but that is their call, and they can say when the launcher changes.
+The HDOS team isn't asked: that was decided on 31 December 2026. Its licence only lets Flathub and hdos.dev hand HDOS
+out, and Lodestone doesn't: every user downloads it from hdos.dev.

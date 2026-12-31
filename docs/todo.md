@@ -22,9 +22,10 @@
    - Small things the review found, for later:
      - A launch command that returns at once: the file with the login goes 5 seconds later, perhaps too early
      - Settings doesn't show the version of HDOS's launcher
-   - [ ] Ask the HDOS team before a release
 4. **Asked for in between**, 30 December 2026
    - [x] Click a running game to bring it to the front: [plan](plans/2026-12-30-4-running-games-to-the-front.md)
    - [x] Hide the dots for moving; the order stays
    - [x] A settings page for the simple view: which buttons in which order, Dragonwilds, and whose maintenance notices
    - [x] No cut-off text in the settings
+5. **One saved login for all accounts (macOS)**
+   - [x] Built, and tried with two accounts and a new build

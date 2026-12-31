@@ -17,6 +17,7 @@ use crate::store::{AccountSecrets, SecretStore, StoreError};
 pub struct PasswordStore;
 
 const NO_STORE: &str = "Lodestone keeps logins in your desktop's password store, but none is running — set up GNOME Keyring or KDE Wallet and try again";
+const NO_KEYRING: &str = "Your password store has no open keyring — open or make one, such as your KeePassXC database, and try again";
 const LOCKED: &str = "Your password store is locked — unlock it when asked, then try again";
 const NO_ANSWER: &str =
     "Your password store didn't answer or couldn't save — check your free disk space and try again";
@@ -24,7 +25,8 @@ const NO_ANSWER: &str =
 fn store_error(e: Error) -> StoreError {
     crate::log::note("asking the password store", &e);
     StoreError::Unavailable(match e {
-        Error::Unavailable | Error::NoResult => NO_STORE,
+        Error::Unavailable => NO_STORE,
+        Error::NoResult => NO_KEYRING,
         Error::Locked | Error::Prompt | Error::PromptDisconnected => LOCKED,
         _ => NO_ANSWER,
     })
@@ -123,6 +125,9 @@ impl SecretStore for PasswordStore {
 
     fn delete(&self, sub: &str) -> Result<(), StoreError> {
         let service = connect()?;
+        // A closed keyring doesn't tell which logins it has.
+        let keyring = service.get_default_collection().map_err(store_error)?;
+        keyring.unlock().map_err(store_error)?;
         for item in items(&service, sub)? {
             unlock(&item)?;
             item.delete().map_err(store_error)?;
@@ -147,7 +152,7 @@ mod tests {
     fn every_failure_tells_what_to_do() {
         for (error, message) in [
             (Error::Unavailable, NO_STORE),
-            (Error::NoResult, NO_STORE),
+            (Error::NoResult, NO_KEYRING),
             (Error::Locked, LOCKED),
             (Error::Prompt, LOCKED),
             (Error::Crypto("detail"), NO_ANSWER),
@@ -157,11 +162,12 @@ mod tests {
     }
 
     /// Such as KeePassXC without an open database. Taken for a missing login,
-    /// it would ask the user to sign in again.
+    /// it would ask the user to sign in again, and a removed one would stay.
     #[test]
     #[ignore = "needs a running password store without a keyring"]
-    fn live_a_store_without_a_keyring_is_no_missing_login() {
+    fn without_a_keyring_no_login_counts_as_missing() {
         assert!(PasswordStore.load("test").is_err());
+        assert!(PasswordStore.delete("test").is_err());
     }
 
     #[test]

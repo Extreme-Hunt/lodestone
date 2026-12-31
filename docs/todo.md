@@ -36,6 +36,8 @@
    - [x] Round 3: three reviewers, nothing critical, 1 important and 7 smaller points, all fixed
    - [x] Round 4: two reviewers, nothing critical or important, 2 small points about password stores on Linux, both fixed
    - [x] Round 5, after the themes: three reviewers, nothing critical or important, 13 small points, all fixed
+   - [x] Round 6, after the Flatpak: six reviewers. In the Flatpak 3 important points; in the rest 1 important point
+     (removing an account while KeePassXC is closed) and about 15 small ones. All fixed, except the two below
    - Known and left: in a Flatpak, switching "start by itself" can hold the window for 3 seconds,
      and RuneScape's unpacked files stay in memory until Lodestone and all its games are closed, when Lodestone was
      closed and opened again while RuneScape ran
@@ -49,6 +51,6 @@
    - [x] Tried on a Mac. Not on Windows and Linux yet (smoke test P47 to P49)
 9. **A Flatpak with every release**: [design](plans/2026-12-31-3-flatpak-design.md)
    - [x] Recipe, build and test
-   - [ ] Review
+   - [x] Review: together with round 6
    - [ ] Tried by hand on Linux, with real accounts (smoke test P50 to P55)
    - Later, if wanted: Flathub, which needs an account there, builds from source, and then updates Lodestone too

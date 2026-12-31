@@ -14,11 +14,11 @@
      - On Windows, clicking a minimised game that hangs can freeze Lodestone's window
 2. **One RuneLite folder**: [design](plans/2026-12-30-2-runelite-settings-design.md)
    - [x] Built
-   - [ ] Tried by hand: smoke test 8 to 8c
+   - [x] Tried with two accounts on macOS. Not on Windows and Linux yet (smoke test 8 to 8c)
 3. **HDOS**: [design](plans/2026-12-30-3-hdos-design.md), [plan](plans/2026-12-31-1-hdos-plan.md)
    - [x] Tasks 1 to 5
    - [x] Review
-   - [ ] Task 6: tried with real logins (P40 to P46)
+   - [x] Task 6: tried with two logged-in characters on macOS. Not on Windows and Linux yet (P40 to P45)
    - Small things the review found, for later:
      - A launch command that returns at once: the file with the login goes 5 seconds later, perhaps too early
      - Settings doesn't show the version of HDOS's launcher

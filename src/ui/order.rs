@@ -206,7 +206,7 @@ impl LodestoneApp {
         }
     }
 
-    /// The grip of a client in the settings of the simple view.
+    /// The grip of a client in the settings of Quick launch.
     pub(super) fn client_grip(&mut self, ui: &mut Ui, order: &Order, rect: Rect, at: usize) {
         let all = self.prefs.clients_in_order();
         let name = all[at].name();

@@ -28,11 +28,11 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P17 | Start a game and look at Lodestone again, then close the game | Lodestone stays open, or minimises when that is switched on in the settings; "Running now" lists it and stops doing so when it closes | | |
 | P18 | Dragonwilds tab, Play on Steam | Steam opens the game or offers to install it | | |
 | P19 | Background: the official wall, your own picture, a text file renamed to `.png` | the first two show at once and after a restart; the third gives a message and changes nothing | | |
-| P20 | With a maintenance notice of Jagex active (usually Wednesday morning, UTC) | the red bar shows it on the tab of that game and in the simple view; closed with the cross it stays away, also after a restart | | |
-| P21 | Simple view: click RuneLite for a character of each account, right after each other | both start, one after the other; the window stays open; "RuneLite running" shows below both names until they close | | |
+| P20 | With a maintenance notice of Jagex active (usually Wednesday morning, UTC) | the red bar shows it on the tab of that game and in Quick launch; closed with the cross it stays away, also after a restart | | |
+| P21 | Quick launch: click RuneLite for a character of each account, right after each other | both start, one after the other; the window stays open; "RuneLite running" shows below both names until they close | | |
 | P22 | Windows installer: open it on a computer without Rust | installs without asking for an administrator, "Open Lodestone" starts it, listed with its icon under Settings, Apps | | n/a |
 | P23 | Open a newer installer while Lodestone is open | asks to close it first, then updates; accounts and settings are still there | | n/a |
-| P24 | Settings, Characters: drag an account and a character by their dots, and untick a character | the same order in the character menu and the simple view, without that character, also after a restart; Play starts one that is shown | | |
+| P24 | Settings, Characters: drag an account and a character by their dots, and untick a character | the same order in the character menu and Quick launch, without that character, also after a restart; Play starts one that is shown | | |
 | P25 | During a weekly update of a game: the light above Play | orange once Jagex announces it, red while the worlds are down, green and without the red bar within a minute after they are back | | |
 | P26 | Settings, Old School: Configure RuneLite; set a scale and save; start that account and another one | RuneLite's options open; both games have the new scale, because the accounts share the folder | | |
 | P27 | Choose your own RuneLite jar and press Play, then Use official and press Play | first your own RuneLite starts, logged in; then the official one | | |
@@ -40,14 +40,14 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P29 | Settings, Background: Official torches | the preview and the background load | | |
 | P30 | Windows, macOS: choose Official client below Play and press Play | "Downloading Old School (first time, ~20 MB)…", then it starts, logged in as the character | | |
 | P31 | Start the official client for a second character, while the first is open | record whether both run | | |
-| P32 | Simple view with the official client chosen | the button says Old School; "Old School running" shows below the name | | |
+| P32 | Quick launch with the official client chosen | the button says Old School; "Old School running" shows below the name | | |
 | P33 | Settings, Startup and closing: start Lodestone when you sign in; restart the computer | Lodestone opens by itself, and the news appears once there is internet | | |
 | P34 | Windows: switch Lodestone off in Task Manager, Startup apps, then open Lodestone's settings | the box is no longer ticked; ticking it switches it on again | | n/a |
 | P35 | Windows: choose to keep it in the system tray and close the window; click the icon; close again and start Lodestone from the Start menu; close again, right-click the icon and quit | the icon appears as soon as it is chosen and stays while the window is open; the window comes back to the front both times; quitting removes the icon | | n/a |
 | P36 | With a newer version published: press Update in the notice, with a game open that Lodestone started | it downloads, closes, installs and opens again as the new version, and says so; the game stays open; accounts and settings are still there. On Ubuntu and Debian it asks for your password | | |
 | P37 | Update again, but press Cancel: in the download; on Windows in the installer; on Ubuntu in the password question | the old version stays or opens again, says what happened, and offers Download after the last two | | |
-| P38 | macOS and Windows: start RuneLite for two characters and RuneScape for one, minimise one of them, and click each in "Running now" and in the simple view | the right window comes to the front each time, also the minimised one; on Linux the list can't be clicked | | |
-| P39 | Settings, Simple view: tick all buttons, drag RuneScape to the top, and switch off the Old School notices | each character has the buttons in the new order and each starts its own client; the notice of P20 is only on its own tab | | |
+| P38 | macOS and Windows: start RuneLite for two characters and RuneScape for one, minimise one of them, and click each in "Running now" and in Quick launch | the right window comes to the front each time, also the minimised one; on Linux the list can't be clicked | | |
+| P39 | Settings, Quick launch: tick all buttons, drag RuneScape to the top, and switch off the Old School notices | each character has the buttons in the new order and each starts its own client; the notice of P20 is only on its own tab | | |
 | P40 | Choose HDOS below Play and press Play | "Downloading HDOS…", then HDOS downloads the game in its own window and starts, logged in as the character | | |
 | P41 | While HDOS is open: look for the session in the command lines (`ps -axww`, or Task Manager's column "Command line"), in the environment, in `hdos-logins` and in all files in `hdos` | nowhere; `hdos-logins` is empty some seconds after the game opened | | |
 | P42 | Start HDOS for a second character right after the first | it waits some seconds and starts; both stay open and logged in | | |

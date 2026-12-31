@@ -16,7 +16,7 @@ a window that Lodestone opens, and Jagex sees it as a sign-in by its own launche
   start. For HDOS that is only its launcher, which gets the game itself.
 - Gives all your accounts the same RuneLite plugins and settings.
 - Shows whether the servers work, how many people are playing, the news, and maintenance notices.
-- Has a simple view, with only your characters and their buttons.
+- Has a Quick launch view, with only your characters and their buttons.
 
 ## Install
 
@@ -103,20 +103,20 @@ To build it yourself instead, see [Developing Lodestone](docs/developing.md#buil
 1. Press "Sign in to Jagex" and sign in in the window that opens. Add more accounts under **Accounts**.
 2. Choose a character and press Play. The first start downloads the game.
 
-**Simple view**, at the top, shows every character with a button per game. You can click the next one straight
+**Quick launch**, at the top, shows every character with a button per game. You can click the next one straight
 away: it starts after the one before it.
 
-<img src="docs/simple-view.png" width="480" alt="The simple view: three accounts, each character with a button for RuneLite and one for RuneScape">
+<img src="docs/simple-view.png" width="480" alt="Quick launch: three accounts, each character with a button for RuneLite and one for RuneScape">
 
 In **Settings**, under **Characters**, you choose which characters you see: untick the ones you don't play. They stay on
 your Jagex account, and you can show them again at any time. There you also drag your accounts and characters by their
 dots into the order you want. The up and down keys work too, after a click on the dots.
 
-In **Settings**, **Simple view**, you choose which buttons it has and in which order, for example only RuneScape, or
+In **Settings**, **Quick launch**, you choose which buttons it has and in which order, for example only RuneScape, or
 RuneLite next to the official Old School client.
 
 On macOS and Windows, a click on a running game brings its window to the front: under **Running now**, or below the
-character in the simple view.
+character in Quick launch.
 
 In **Settings**, **Startup and closing**, you can let Lodestone open by itself when you sign in to your computer. On
 Windows it can also stay in the system tray when you close it: its icon is then always next to the clock. Click it to

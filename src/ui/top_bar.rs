@@ -97,13 +97,13 @@ impl LodestoneApp {
         }
     }
 
-    /// Between the simple view and everything. Only a picture where the tabs
+    /// Between Home and Quick launch. Only a picture where the tabs
     /// need the room.
     fn view_button(&mut self, ui: &mut egui::Ui, bar: Rect, right: f32, with_text: bool) {
         let name = if self.prefs.simple_view {
-            "Full view"
+            "Home"
         } else {
-            "Simple view"
+            "Quick launch"
         };
         let font = theme::semibold(16.0);
         let text = widgets::lines(ui, name, font, theme::LINK, f32::INFINITY, 1);
@@ -119,7 +119,12 @@ impl LodestoneApp {
             button = button.on_hover_text(name);
         }
         let color = link_color(&button);
-        paint_list(ui.painter(), rect.left_center() + vec2(22.0, 0.0), color);
+        let paint = if self.prefs.simple_view {
+            paint_house
+        } else {
+            paint_list
+        };
+        paint(ui.painter(), rect.left_center() + vec2(22.0, 0.0), color);
         if with_text {
             let at = pos2(rect.left() + 38.0, rect.center().y - text.size().y / 2.0);
             ui.painter()
@@ -329,13 +334,11 @@ fn link_color(response: &egui::Response) -> Color32 {
 /// The copper edge, and on it the stone between two compass needles: a
 /// lodestone is what the first compasses were made with. They hang over what is
 /// below the bar.
-pub fn ornament(ui: &egui::Ui, bar: Rect, wide: bool) {
+pub fn ornament(ui: &egui::Ui, bar: Rect, has_room: bool) {
     let painter = ui.painter();
     let edge = bar.with_min_y(bar.bottom() - EDGE);
     painter.rect_filled(edge, 0.0, theme::COPPER);
-    let below = Stroke::new(1.0, theme::COPPER.gamma_multiply(0.53));
-    painter.hline(bar.x_range(), bar.bottom() + 5.0, below);
-    if !wide {
+    if !has_room {
         return;
     }
     let center = edge.center();
@@ -367,6 +370,16 @@ fn paint_list(painter: &egui::Painter, center: Pos2, color: Color32) {
         let line = [center + vec2(-3.0, y), center + vec2(8.0, y)];
         painter.line_segment(line, Stroke::new(2.0, color));
     }
+}
+
+fn paint_house(painter: &egui::Painter, center: Pos2, color: Color32) {
+    let line = |points: &[(f32, f32)]| {
+        let points = points.iter().map(|&(x, y)| center + vec2(x, y)).collect();
+        painter.add(Shape::line(points, Stroke::new(2.0, color)));
+    };
+    line(&[(-9.0, 0.0), (0.0, -8.0), (9.0, 0.0)]);
+    line(&[(-6.0, -1.5), (-6.0, 7.0), (6.0, 7.0), (6.0, -1.5)]);
+    line(&[(0.0, 7.0), (0.0, 2.0)]);
 }
 
 fn paint_gear(painter: &egui::Painter, center: Pos2, color: Color32) {

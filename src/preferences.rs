@@ -77,8 +77,8 @@ pub struct Preferences {
     /// Closing the window leaves Lodestone in the system tray.
     pub close_to_tray: bool,
     pub show_notices: bool,
-    /// The clients with a button in the simple view. `None` before the first
-    /// choice: then those of the full view.
+    /// The clients with a button in Quick launch. `None` before the first
+    /// choice: then those of Home.
     pub buttons: Option<BTreeSet<Client>>,
     /// The clients from left to right, once the user has moved one.
     pub button_order: Vec<Client>,
@@ -160,7 +160,7 @@ impl Preferences {
         }
     }
 
-    /// All clients of this system, from left to right in the simple view.
+    /// All clients of this system, from left to right in Quick launch.
     pub fn clients_in_order(&self) -> Vec<Client> {
         let place = |client: &Client| {
             let at = self.button_order.iter().position(|c| c == client);
@@ -172,7 +172,7 @@ impl Preferences {
         all
     }
 
-    /// Those with a button in the simple view.
+    /// Those with a button in Quick launch.
     pub fn simple_clients(&self) -> Vec<Client> {
         let mut all = self.clients_in_order();
         all.retain(|client| match &self.buttons {

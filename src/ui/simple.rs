@@ -186,14 +186,7 @@ impl LodestoneApp {
         };
         let (rect, response) = ui.allocate_exact_size(size, widgets::clicks(works));
         response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &spoken));
-        // One gold button for each character: the first client in the settings.
-        let is_first = self.prefs.simple_clients().first() == Some(&start.client);
-        match state {
-            StartState::Ready if works && !is_first => {
-                widgets::paint_quiet(ui, rect, &text, response.hovered());
-            }
-            _ => paint(ui, rect, &text, state, works, response.hovered(), progress),
-        }
+        paint(ui, rect, &text, state, works, response.hovered(), progress);
         widgets::focus_ring(ui, &response);
         if !works {
             response.on_hover_text(match state {

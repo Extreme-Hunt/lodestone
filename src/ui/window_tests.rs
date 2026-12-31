@@ -905,7 +905,6 @@ fn only_pictures_of_the_news_that_is_shown_are_kept() {
     }
     let post = Post {
         title: "Post".into(),
-        summary: String::new(),
         date: String::new(),
         link: url("post"),
         picture: Some(url("new")),

@@ -10,14 +10,11 @@ pub const MAX_BYTES: u64 = 4 * 1024 * 1024;
 /// One large story and at most twelve cards.
 pub const MAX_POSTS: usize = 13;
 const MAX_TITLE: usize = 200;
-const MAX_SUMMARY: usize = 200;
 const PICTURE_HOSTS: [&str; 3] = [".runescape.com", ".jagex.com", ".steamstatic.com"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Post {
     pub title: String,
-    /// One or two sentences; empty when the feed has none, or a whole article.
-    pub summary: String,
     /// Such as "21 December 2026"; empty when the feed's date is unreadable.
     pub date: String,
     pub link: Url,
@@ -50,18 +47,13 @@ fn post(item: Node<'_, '_>) -> Option<Post> {
     let child = |name: &str| item.children().find(|n| n.has_tag_name(name));
     let text = |name: &str| child(name).and_then(|n| n.text()).unwrap_or_default();
     // One line, whatever white space the feed has in it.
-    let line = |name: &str| text(name).split_whitespace().collect::<Vec<_>>().join(" ");
-    let title: String = line("title").chars().take(MAX_TITLE).collect();
+    let title: Vec<&str> = text("title").split_whitespace().collect();
+    let title: String = title.join(" ").chars().take(MAX_TITLE).collect();
     if title.is_empty() {
         return None;
     }
-    // Steam sends the article itself, with its layout.
-    let is_short = |text: &String| !text.contains('<') && text.chars().count() <= MAX_SUMMARY;
     Some(Post {
         title,
-        summary: Some(line("description"))
-            .filter(is_short)
-            .unwrap_or_default(),
         date: long_date(text("pubDate")).unwrap_or_default(),
         link: web_address(text("link"))?,
         picture: child("enclosure")
@@ -125,11 +117,9 @@ mod tests {
             feed(
                 "<item><title>Free Trial &amp;\n More &#8217;26</title>\
                  <enclosure type='image/png' length='0' url='https://cdn.runescape.com/a.png' />\
-                 <description>\nPlay for free &#8211;\n this weekend.\n</description>\
                  <link>https://secure.runescape.com/m=news/a?oldschool=1</link>\
                  <pubDate>Mon, 07 Dec 2026 00:00:00 GMT</pubDate></item>\
                  <item><title>Update | 1.1</title>\
-                 <description><![CDATA[<p>A whole article</p>]]></description>\
                  <link><![CDATA[https://store.steampowered.com/news/app/1/view/2]]></link>\
                  <pubDate>Fri, 18 Dec 2026 16:18:39 +0000</pubDate></item>",
             )
@@ -137,8 +127,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(posts[0].title, "Free Trial & More ’26");
-        assert_eq!(posts[0].summary, "Play for free – this weekend.");
-        assert_eq!(posts[1].summary, "");
         assert_eq!(posts[0].date, "7 December 2026");
         assert_eq!(
             posts[0].picture.as_ref().unwrap().as_str(),

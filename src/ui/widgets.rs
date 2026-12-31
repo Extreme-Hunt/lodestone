@@ -282,26 +282,6 @@ fn small_button(ui: &mut Ui, text: &str, name: &str, is_gold: bool) -> Response 
     }
 }
 
-/// How a quiet button looks, for one that has a fixed size.
-pub fn paint_quiet(ui: &Ui, rect: Rect, text: &str, hot: bool) {
-    let (fill, color) = match hot {
-        true => (theme::HOVER, Color32::WHITE),
-        false => (Color32::TRANSPARENT, theme::GOLD),
-    };
-    let stroke = Stroke::new(1.0, theme::FIELD_STROKE);
-    let painter = ui.painter();
-    painter.rect(rect, 3.0, fill, stroke, StrokeKind::Inside);
-    let galley = lines(
-        ui,
-        text,
-        theme::semibold(16.0),
-        color,
-        rect.width() - 8.0,
-        1,
-    );
-    painter.galley(rect.center() - galley.size() / 2.0, galley, color);
-}
-
 /// Text to click that opens something.
 pub fn link(ui: &mut Ui, text: &str, name: &str) -> Response {
     let font = theme::regular(16.0);

@@ -55,7 +55,7 @@ impl LodestoneApp {
                     .show(ui, |ui| self.play_card(ui));
                 ui.add_space(12.0);
                 self.links(ui);
-                self.running_now(ui);
+                self.running_now(ui, panel.bottom() - 20.0);
             });
     }
 
@@ -336,12 +336,13 @@ impl LodestoneApp {
         }
     }
 
-    /// Below the rest, so that nothing moves when a game starts.
-    fn running_now(&mut self, ui: &mut Ui) {
+    /// At the bottom when there is room, else after the rest.
+    fn running_now(&mut self, ui: &mut Ui, bottom: f32) {
         if self.running.is_empty() {
             return;
         }
-        ui.add_space(18.0);
+        let height = 26.0 + 30.0 * self.running.len() as f32;
+        ui.add_space((bottom - height - ui.cursor().top()).max(16.0));
         let title = RichText::new("Running now")
             .font(theme::semibold(16.0))
             .color(theme::GOLD);

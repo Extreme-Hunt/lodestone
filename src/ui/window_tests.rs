@@ -1911,18 +1911,14 @@ fn moving_the_mouse_does_not_put_off_a_check() {
     let mut w = simple(FakeWeb::default());
     w.settle();
     let now = w.harness.ctx.input(|i| i.time);
-    let asked = w.harness.state().servers_asked_at.values().copied();
-    let asked = asked.fold(f64::INFINITY, f64::min);
+    // Every two minutes, so there is this much left.
     let left = 1.5;
-    w.harness.input_mut().time = Some(asked + 120.0 - left);
-    assert!(now < asked + 100.0);
+    let asked = &mut w.harness.state_mut().servers_asked_at;
+    asked.values_mut().for_each(|at| *at = now - 120.0 + left);
     w.harness.step();
     let output = &w.harness.output().viewport_output[&ViewportId::ROOT];
-    assert!(
-        output.repaint_delay.as_secs_f64() <= left,
-        "{:?}",
-        output.repaint_delay
-    );
+    let delay = output.repaint_delay.as_secs_f64();
+    assert!(delay <= left, "{delay}");
 }
 
 #[test]

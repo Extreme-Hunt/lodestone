@@ -129,7 +129,7 @@ In **Settings**, under **Old School** and **RuneScape**:
 
 - **Game client** chooses between RuneLite and Jagex's official client for Old School (Windows and Mac). The same menu
   is below Play. In the simple view, the button then says Old School instead of RuneLite.
-- **Configure RuneLite** opens RuneLite's own launch options for one account, such as memory, scale and safe mode.
+- **Configure RuneLite** opens RuneLite's own launch options for all accounts, such as memory, scale and safe mode.
 - **Your own RuneLite jar** starts a RuneLite that you built yourself (Windows and Linux). Lodestone can't check
   that file, and it gets your login, so only use one that you trust.
 - **Launch command** starts a game through another program, as in Steam. `%command%` stands for the game:
@@ -198,11 +198,11 @@ on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone
 macOS. You can delete them at any time.
 
 All accounts use your normal RuneLite folder, `.runelite` in your home folder, so they share plugins, settings and
-launch options. For other plugins per character, link a RuneLite profile to that character. You can still choose another
-folder for an account, in Settings under Old School.
+launch options. For other plugins per character, link a RuneLite profile to that character.
 
 Up to version 0.5.0 every account after the first had its own folder, in `Games/Jagex-Profiles` in your home folder.
-Lodestone doesn't use those any more, but they are still there. To go back to one, choose it with **Change folder**.
+Lodestone doesn't use those any more, but they are still there. To take a profile along, import it in RuneLite: its file
+is in `.runelite/profiles2` of the old folder.
 
 Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first. On a Mac,
 also switch off "Start Lodestone when you sign in to your computer" before you move Lodestone to the Bin.

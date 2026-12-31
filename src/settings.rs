@@ -28,20 +28,8 @@ pub struct Settings {
 pub struct AccountEntry {
     pub sub: String,
     pub nickname: String,
-    /// Only when the user chose one. Up to 0.5.0 every account had its own, in
-    /// `runelite_home`; that isn't read any more.
-    #[serde(default)]
-    pub runelite_folder: Option<PathBuf>,
     pub characters: Vec<Character>,
     pub needs_sign_in: bool,
-}
-
-impl AccountEntry {
-    /// The folder that RuneLite sees as the home folder, and puts `.runelite`
-    /// in. `home` is the user's own.
-    pub fn runelite_home<'a>(&'a self, home: &'a Path) -> &'a Path {
-        self.runelite_folder.as_deref().unwrap_or(home)
-    }
 }
 
 impl Settings {
@@ -77,7 +65,6 @@ mod tests {
         AccountEntry {
             sub: "sub-1".into(),
             nickname: "Main".into(),
-            runelite_folder: Some("/tmp/home".into()),
             characters: vec![Character {
                 account_id: "a1".into(),
                 display_name: "Zezima".into(),
@@ -87,34 +74,15 @@ mod tests {
     }
 
     #[test]
-    fn every_account_of_older_settings_uses_the_home_folder() {
+    fn settings_of_0_5_0_load() {
+        // Every account had a RuneLite folder of its own.
+        let old = r#"{"accounts":[{"sub":"1","nickname":"Main","runelite_home":"/old/Alt",
+            "characters":[],"needs_sign_in":false}],"runelite_app":null,"rs3_installed_id":null,
+            "rs3_installed_version":null,"old_school_installed_id":null,"old_school_installed_version":null}"#;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        let account = |sub: &str, home: &str| {
-            format!(
-                r#"{{"sub":"{sub}","nickname":"Main","runelite_home":"{home}","characters":[],"needs_sign_in":false}}"#
-            )
-        };
-        let (first, second) = (account("1", "/home/me"), account("2", "/old/Alt"));
-        let old = format!(
-            r#"{{"accounts":[{first},{second}],"runelite_app":null,"rs3_installed_id":null,
-            "rs3_installed_version":null,"old_school_installed_id":null,"old_school_installed_version":null}}"#
-        );
         std::fs::write(&path, old).unwrap();
-        let mut settings = Settings::load(&path).unwrap();
-        let home = Path::new("/home/me");
-        for account in &settings.accounts {
-            assert_eq!(account.runelite_home(home), home);
-        }
-        // One that is chosen from now on counts, also after a restart.
-        settings.accounts[1].runelite_folder = Some("/old/Alt".into());
-        settings.save(&path).unwrap();
-        let settings = Settings::load(&path).unwrap();
-        assert_eq!(settings.accounts[0].runelite_home(home), home);
-        assert_eq!(
-            settings.accounts[1].runelite_home(home),
-            Path::new("/old/Alt")
-        );
+        assert_eq!(Settings::load(&path).unwrap().accounts[0].sub, "1");
     }
 
     #[test]

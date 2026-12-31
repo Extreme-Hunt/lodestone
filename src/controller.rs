@@ -61,16 +61,10 @@ pub enum Command {
         character_id: String,
         wrapper: Wrapper,
     },
-    /// Opens RuneLite's own launch options for this account.
-    ConfigureRuneLite {
-        sub: String,
-    },
+    /// Opens RuneLite's own launch options, which all accounts share.
+    ConfigureRuneLite,
     UpdateRs3,
     UpdateOldSchool,
-    SetRuneLiteHome {
-        sub: String,
-        path: PathBuf,
-    },
     SetRuneLiteApp {
         path: Option<PathBuf>,
     },
@@ -454,10 +448,9 @@ impl Worker {
                 let game = Game::Official(Official::OldSchool);
                 self.launch(&sub, &character_id, game, &wrapper)
             }
-            Command::ConfigureRuneLite { sub } => self.configure_runelite(&sub),
+            Command::ConfigureRuneLite => self.configure_runelite(),
             Command::UpdateRs3 => self.update(Official::Rs3, false).map(drop),
             Command::UpdateOldSchool => self.update(Official::OldSchool, false).map(drop),
-            Command::SetRuneLiteHome { sub, path } => self.set_runelite_home(&sub, path),
             Command::SetRuneLiteApp { path } => self.set_runelite_app(path),
         };
         if let Err(Shown(msg)) = result {
@@ -572,21 +565,15 @@ impl Worker {
         }
     }
 
-    fn configure_runelite(&self, sub: &str) -> Result<(), Shown> {
+    fn configure_runelite(&self) -> Result<(), Shown> {
         let settings = self.load()?;
-        let account = settings
-            .accounts
-            .iter()
-            .find(|a| a.sub == sub)
-            .ok_or(AccountError::NotFound)?;
-        let nick = &account.nickname;
-        let opening = format!("Opening RuneLite’s options for {nick}…");
+        let opening = "Opening RuneLite’s options…".to_owned();
         self.emit(Event::Busy(opening.clone()));
         let launcher = &self.deps.launcher;
         let before = launcher.runelite_version();
         let result = launcher.configure_runelite(
             settings.runelite_app.as_deref(),
-            account.runelite_home(&self.deps.home),
+            &self.deps.home,
             &|step| self.tell(step, &opening),
         );
         if launcher.runelite_version() != before {
@@ -596,9 +583,10 @@ impl Worker {
             log_launch(&e);
             Shown(launch_message(&e))
         })?;
-        self.emit(Event::Info(format!(
-            "RuneLite’s options for {nick} open in their own window. Changes count from the next start."
-        )));
+        self.emit(Event::Info(
+            "RuneLite’s options open in their own window. Changes count from the next start."
+                .into(),
+        ));
         Ok(())
     }
 
@@ -650,19 +638,13 @@ impl Worker {
         let note = RefCell::new(unsaved);
         let launched = match &game {
             Game::RuneLite { jar } => {
-                let home = settings
-                    .accounts
-                    .iter()
-                    .find(|a| a.sub == sub)
-                    .ok_or(AccountError::NotFound)?
-                    .runelite_home(&self.deps.home);
                 let starting = format!("Starting RuneLite as {name}…");
                 self.emit(Event::Busy(starting.clone()));
                 let before = self.deps.launcher.runelite_version();
                 let which = RuneLite {
                     app: settings.runelite_app.as_deref(),
                     jar: jar.as_deref(),
-                    home,
+                    home: &self.deps.home,
                     wrapper,
                 };
                 let result = self.deps.launcher.runelite(which, &id, &|step| {
@@ -799,21 +781,6 @@ impl Worker {
             self.emit(Event::Info(format!("{name} is up to date")));
         }
         Ok(None)
-    }
-
-    fn set_runelite_home(&self, sub: &str, path: PathBuf) -> Result<(), Shown> {
-        let mut settings = self.load()?;
-        let entry = settings
-            .accounts
-            .iter_mut()
-            .find(|a| a.sub == sub)
-            .ok_or(AccountError::NotFound)?;
-        entry.runelite_folder = Some(path);
-        let msg = format!("{}’s RuneLite home folder changed", entry.nickname);
-        self.save(&settings)?;
-        self.publish(&settings);
-        self.emit(Event::Info(msg));
-        Ok(())
     }
 
     fn set_runelite_app(&self, path: Option<PathBuf>) -> Result<(), Shown> {
@@ -959,6 +926,7 @@ mod tests {
             id: &LaunchIdentity,
             tell: &dyn Fn(Step),
         ) -> Result<Running, LaunchError> {
+            assert!(which.home.ends_with("home"));
             self.extras.lock().unwrap().push((
                 which.wrapper.program().map(str::to_owned),
                 which.jar.map(Path::to_owned),
@@ -1113,7 +1081,6 @@ mod tests {
             self.accounts.push(AccountEntry {
                 sub: "u1".into(),
                 nickname: "Main".into(),
-                runelite_folder: None,
                 characters: vec![Character {
                     account_id: "a1".into(),
                     display_name: "Zezima".into(),
@@ -1274,34 +1241,6 @@ mod tests {
         assert_eq!(launcher.launched.lock().unwrap().len(), 1);
         // Asked for on its own, it is an error.
         assert_eq!(errors(&h.run(Command::UpdateRs3)).len(), 1);
-    }
-
-    #[test]
-    fn all_accounts_share_runelites_folder_until_another_is_chosen() {
-        let mut s = Setup::new().with_account("x");
-        s.helper = Box::new(|req| captured(req, "u2"));
-        s.api.launcher_id_token = Some(token("u2", LAUNCHER_CLIENT_ID, None));
-        let launched = s.launcher.launched.clone();
-        let h = s.start();
-        let events = h.run(Command::AddAccount);
-        let infos: Vec<_> = events
-            .iter()
-            .filter(|e| matches!(e, Event::Info(_)))
-            .collect();
-        assert_eq!(infos, [&Event::Info("Signed in as Main".into())]);
-        let configure = |sub: &str| {
-            h.run(Command::ConfigureRuneLite { sub: sub.into() });
-            launched.lock().unwrap().pop().unwrap().1
-        };
-        let home = configure("u1");
-        assert!(Path::new(&home).ends_with("home"), "{home}");
-        assert_eq!(configure("u2"), home);
-        h.run(Command::SetRuneLiteHome {
-            sub: "u2".into(),
-            path: "/other".into(),
-        });
-        assert_eq!(configure("u2"), "/other");
-        assert_eq!(configure("u1"), home);
     }
 
     #[test]
@@ -1795,14 +1734,14 @@ mod tests {
         let mut s = Setup::new().with_account("session-1");
         // Not even a session that works is needed.
         s.accounts[0].needs_sign_in = true;
-        s.accounts[0].runelite_folder = Some("/chosen".into());
         let launcher = s.launcher.clone();
         let h = s.start();
-        let events = h.run(Command::ConfigureRuneLite { sub: "u1".into() });
-        let opened = |e: &Event| matches!(e, Event::Info(t) if t.contains("options for Main"));
+        let events = h.run(Command::ConfigureRuneLite);
+        let opened = |e: &Event| matches!(e, Event::Info(t) if t.contains("options open"));
         assert!(events.iter().any(opened), "{events:?}");
-        let home = ("configure".to_owned(), "/chosen".to_owned());
-        assert_eq!(*launcher.launched.lock().unwrap(), [home]);
+        let launched = launcher.launched.lock().unwrap();
+        assert_eq!(launched[0].0, "configure");
+        assert!(Path::new(&launched[0].1).ends_with("home"));
     }
 
     #[test]
@@ -1875,7 +1814,6 @@ mod tests {
         s.accounts.push(AccountEntry {
             sub: "u2".into(),
             nickname: "Second".into(),
-            runelite_folder: None,
             characters: vec![character("b1"), character("b2")],
             // Its characters come back after a new sign-in.
             needs_sign_in: true,
@@ -1892,14 +1830,6 @@ mod tests {
     #[test]
     fn remove_and_settings_commands_update_settings() {
         let h = Setup::new().with_account("session-1").start();
-        h.run(Command::SetRuneLiteHome {
-            sub: "u1".into(),
-            path: "/tmp/rl-home".into(),
-        });
-        assert_eq!(
-            h.settings().accounts[0].runelite_folder,
-            Some(PathBuf::from("/tmp/rl-home"))
-        );
         let events = h.run(Command::SetRuneLiteApp {
             path: Some("/Applications/RuneLite.app".into()),
         });

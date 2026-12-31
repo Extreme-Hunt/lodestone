@@ -83,11 +83,13 @@ impl SecretStore for PasswordStore {
     fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
         let service = connect()?;
         // Logins are saved here. Unlocked, it comes before other keyrings.
-        if let Ok(keyring) = service.get_default_collection() {
+        let default = service.get_default_collection();
+        if let Ok(keyring) = &default {
             keyring.unlock().map_err(store_error)?;
         }
         let Some(item) = items(&service, sub)?.into_iter().next() else {
-            return Ok(None);
+            // Without that keyring, nobody can tell that it has no login.
+            return default.map(|_| None).map_err(store_error);
         };
         unlock(&item)?;
         let json = Zeroizing::new(item.get_secret().map_err(store_error)?);
@@ -152,6 +154,14 @@ mod tests {
         ] {
             assert_eq!(store_error(error).to_string(), message);
         }
+    }
+
+    /// Such as KeePassXC without an open database. Taken for a missing login,
+    /// it would ask the user to sign in again.
+    #[test]
+    #[ignore = "needs a running password store without a keyring"]
+    fn live_a_store_without_a_keyring_is_no_missing_login() {
+        assert!(PasswordStore.load("test").is_err());
     }
 
     #[test]

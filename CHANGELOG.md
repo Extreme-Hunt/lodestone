@@ -32,6 +32,7 @@ text of its release.
 - **Your logins are safer:** before Lodestone renews one, it makes sure that the new one can be saved, also on a full disk. Only KDE Wallet can’t tell that in time. Quitting at that moment no longer loses it either.
 - **Your choices are safer:** when the file with them can’t be read, it is kept as `window.json.bad` and no longer replaced, and Lodestone says so.
 - **Windows with UTF-8 for all programs:** RuneLite no longer refuses to start there.
+- **Linux:** a password store that isn’t open yet, such as KeePassXC without its database, no longer looks as if you have to sign in again.
 - **Settings:** in a narrow window, long texts are no longer cut off. The folders of RuneLite and HDOS are written the short way, such as `~/.runelite`, on macOS and Linux.
 
 ## 0.5.0

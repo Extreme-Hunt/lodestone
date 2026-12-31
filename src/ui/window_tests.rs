@@ -2752,15 +2752,25 @@ fn pictures_of_moving_characters() {
 
 /// Makes the pictures in README.md. Nothing in them was made by Jagex.
 #[test]
-#[ignore = "writes docs/full-view.png and docs/simple-view.png"]
+#[ignore = "writes the pictures in docs"]
 fn readme_images() {
     let docs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs");
-    let mut w = Window::with(FakeWeb::default(), ExampleWeb, SIZE).with_accounts();
-    w.settle();
-    w.click("Character: Stonecutter, Main#1234");
-    w.settle();
-    let picture = w.harness.render().unwrap();
-    picture.save(docs.join("full-view.png")).unwrap();
+    let home = |theme, file: &str| {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        let mut w =
+            Window::remembering(FakeWeb::default(), ExampleWeb, SIZE, &prefs).with_accounts();
+        w.settle();
+        w.click("Character: Stonecutter, Main#1234");
+        w.settle();
+        let picture = w.harness.render().unwrap();
+        picture.save(docs.join(file)).unwrap();
+        w
+    };
+    home(Theme::OldSchool, "full-view-old-school.png");
+    let mut w = home(Theme::RuneScape, "full-view.png");
     w.press(Key::Escape);
     w.click("Quick launch");
     w.harness.set_size(SIMPLE_SIZE);

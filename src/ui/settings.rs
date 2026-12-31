@@ -1,6 +1,7 @@
 //! The settings, in Jagex's own layout: sections on the left, one page on the
 //! right.
 
+use std::path::Path;
 use std::time::Duration;
 
 use eframe::egui::accesskit::{Live, Node, Role};
@@ -12,7 +13,7 @@ use eframe::egui::{
 
 use super::app::{Check, Dialog, Draft, LodestoneApp, Pick, Picture, Task};
 use super::order::Order;
-use super::play_panel::choice_field;
+use super::play_panel::{STEAM, choice_field};
 use super::{theme, widgets};
 use crate::clients::{Client, wrapper};
 use crate::controller::Command;
@@ -179,7 +180,7 @@ impl LodestoneApp {
                     Page::OldSchool => self.old_school(ui),
                     Page::RuneScape => self.runescape(ui),
                     Page::Dragonwilds => {
-                        ui.label("Steam handles buying, installing and updating this game.");
+                        ui.label(STEAM);
                     }
                     Page::About => self.about(ui),
                 }
@@ -525,7 +526,7 @@ impl LodestoneApp {
         let folder = platform::games_home().join("hdos");
         let about = format!(
             "Made by others, and closed source. Lodestone checks its launcher, not the game that it downloads. Its settings are in {}, for all accounts. For other plugins per character, make a profile in HDOS and set it as that character’s default.",
-            folder.display()
+            short_path(&folder)
         );
         entry(ui, "HDOS", &about, |_| {});
         advanced(ui);
@@ -542,7 +543,7 @@ impl LodestoneApp {
     fn runelite_jar(&mut self, ui: &mut Ui) {
         let jar = self.prefs.runelite_jar.clone();
         let detail = match &jar {
-            Some(jar) => jar.display().to_string(),
+            Some(jar) => short_path(jar),
             None => "For a RuneLite that you built yourself".into(),
         };
         let can_choose = !self.is_picking();
@@ -557,7 +558,7 @@ impl LodestoneApp {
                 }
             });
             if jar.is_some()
-                && widgets::button(ui, "Use official", "Use the official RuneLite").clicked()
+                && widgets::quiet_button(ui, "Use official", "Use the official RuneLite").clicked()
             {
                 self.prefs.runelite_jar = None;
                 self.save_preferences();
@@ -636,7 +637,7 @@ impl LodestoneApp {
         let folder = platform::games_home().join(".runelite");
         let about = format!(
             "{}, for all accounts. For other plugins per character, link a RuneLite profile to that character.",
-            folder.display()
+            short_path(&folder)
         );
         entry(ui, "RuneLite’s settings", &about, |ui| {
             widgets::only_when(ui, self.can_act(), |ui| {
@@ -654,7 +655,7 @@ impl LodestoneApp {
     fn runelite_choice(&mut self, ui: &mut Ui) {
         let detail = match (&self.runelite_app, &self.runelite_found) {
             (Some(_), Some(p)) => {
-                format!("Using {}. Clients can share one Dock icon", p.display())
+                format!("Using {}. Clients can share one Dock icon", short_path(p))
             }
             (Some(_), None) => {
                 "The RuneLite.app you chose isn’t there. Choose it again or use the official one."
@@ -671,14 +672,15 @@ impl LodestoneApp {
         let is_own_choice = self.runelite_app.is_some();
         entry(ui, "RuneLite", &detail, |ui| {
             widgets::only_when(ui, can_choose, |ui| {
-                if widgets::button(ui, "Choose", "Choose RuneLite.app").clicked() {
+                if widgets::quiet_button(ui, "Choose", "Choose RuneLite.app").clicked() {
                     self.pick = Some(Pick::RuneLiteApp);
                 }
             });
         });
         if is_own_choice {
             widgets::only_when(ui, can_choose, |ui| {
-                if widgets::button(ui, "Use official", "Use the official RuneLite").clicked() {
+                if widgets::quiet_button(ui, "Use official", "Use the official RuneLite").clicked()
+                {
                     self.send(Task::Other, Command::SetRuneLiteApp { path: None });
                 }
             });
@@ -719,7 +721,7 @@ impl LodestoneApp {
         };
         entry(ui, title, &detail, |ui| {
             widgets::only_when(ui, self.can_act(), |ui| {
-                if widgets::button(ui, action, &spoken).clicked() {
+                if widgets::quiet_button(ui, action, &spoken).clicked() {
                     self.send(task, command);
                 }
             });
@@ -894,13 +896,22 @@ fn example(ui: &mut Ui, clients: &[Client]) {
     widgets::line_in(ui, inside, Align::Min, "Character", font, theme::TEXT);
 }
 
+/// With ~ for the user's own folder, as macOS and Linux write it.
+fn short_path(path: &Path) -> String {
+    let home = std::env::home_dir().filter(|_| cfg!(unix));
+    match home.and_then(|home| path.strip_prefix(home).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
 fn segment(ui: &mut Ui, count: usize, is_chosen: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(vec2(44.0, widgets::ROW), Sense::click());
     let name = format!("{count} recent updates");
     response.widget_info(|| WidgetInfo::labeled(Role::RadioButton, true, &name));
     widgets::chosen(&response, Role::RadioButton, is_chosen);
     let (fill, color) = match (is_chosen, response.hovered()) {
-        (true, _) => (theme::TEXT, theme::DARK_TEXT),
+        (true, _) => (theme::GOLD, theme::DARK_TEXT),
         (false, true) => (theme::FIXED_STROKE, theme::TEXT),
         (false, false) => (theme::MENU, theme::TEXT),
     };

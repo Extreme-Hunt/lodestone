@@ -336,8 +336,19 @@ pub fn menu_row(ui: &mut Ui, text: &str, right: Option<(&str, Color32)>) -> Resp
 }
 
 /// A line in a menu that is one of several choices.
-pub fn menu_choice(ui: &mut Ui, text: &str, is_chosen: bool) -> Response {
-    let response = menu_row(ui, text, is_chosen.then_some(("   ", theme::GOLD)));
+pub fn menu_choice(ui: &mut Ui, text: &str, is_running: bool, is_chosen: bool) -> Response {
+    let right = match (is_running, is_chosen) {
+        // The spaces are for the tick.
+        (true, true) => Some(("Running       ", theme::GOOD)),
+        (true, false) => Some(("Running", theme::GOOD)),
+        (false, true) => Some(("   ", theme::GOLD)),
+        (false, false) => None,
+    };
+    let response = menu_row(ui, text, right);
+    if is_running {
+        let name = format!("{text}, running");
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+    }
     chosen(&response, Role::MenuItemRadio, is_chosen);
     if is_chosen {
         let at = response.rect.right_center() - vec2(18.0, 0.0);

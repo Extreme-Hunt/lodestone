@@ -3,7 +3,7 @@
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{
-    self, Align, CursorIcon, Margin, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
+    self, Align, Color32, CursorIcon, Margin, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
     WidgetInfo, vec2,
 };
 
@@ -70,7 +70,7 @@ impl LodestoneApp {
 
     fn no_accounts(&mut self, ui: &mut Ui) {
         plate(ui, |ui| {
-            row(ui, "Your characters appear here", None, |ui| {
+            row(ui, "Your characters appear here", theme::TEXT, |ui| {
                 widgets::only_when(ui, self.can_act(), |ui| {
                     let text = "Sign in to Jagex";
                     if widgets::button(ui, text, text).clicked() {
@@ -83,7 +83,7 @@ impl LodestoneApp {
 
     fn all_hidden(&mut self, ui: &mut Ui) {
         plate(ui, |ui| {
-            row(ui, ALL_HIDDEN, None, |ui| {
+            row(ui, ALL_HIDDEN, theme::TEXT, |ui| {
                 let text = "Choose characters";
                 let choose = widgets::button(ui, text, text);
                 if choose.clicked() {
@@ -97,7 +97,7 @@ impl LodestoneApp {
         heading(ui, &account.nickname);
         if account.needs_sign_in {
             let name = format!("Sign in to {} again", account.nickname);
-            row(ui, "Sign-in needed", None, |ui| {
+            row(ui, "Sign-in needed", theme::WARN, |ui| {
                 widgets::only_when(ui, self.can_act(), |ui| {
                     if widgets::button(ui, "Sign in again", &name).clicked() {
                         let sub = account.sub.clone();
@@ -108,7 +108,7 @@ impl LodestoneApp {
             return;
         }
         if account.characters.is_empty() {
-            row(ui, "No characters yet", None, |_| {});
+            row(ui, "No characters yet", theme::TEXT, |_| {});
         }
         let button = self.button_size(ui);
         for character in &account.characters {
@@ -126,7 +126,7 @@ impl LodestoneApp {
                 .collect();
             let names: Vec<_> = running.iter().map(|(client, _)| *client).collect();
             let detail = (!names.is_empty()).then(|| format!("{} running", names.join(", ")));
-            let below = row_with_detail(ui, name, detail.as_deref(), |ui| {
+            let below = row_with_detail(ui, name, theme::TEXT, detail.as_deref(), |ui| {
                 // From the right.
                 for client in self.prefs.simple_clients().into_iter().rev() {
                     let start = Start {
@@ -200,7 +200,7 @@ impl LodestoneApp {
     }
 
     fn dragonwilds_row(&mut self, ui: &mut Ui) {
-        row(ui, Game::Dragonwilds.name(), None, |ui| {
+        row(ui, Game::Dragonwilds.name(), theme::TEXT, |ui| {
             let name = "Play Dragonwilds on Steam";
             if widgets::quiet_button(ui, "Play on Steam", name).clicked() {
                 self.open_dragonwilds(ui.ctx());
@@ -230,16 +230,17 @@ fn name_width(ui: &Ui, name: &str) -> f32 {
     galley.size().x.ceil().max(1.0)
 }
 
-/// A name, something small below it, and buttons on the right. The name gets
-/// the space that the buttons leave.
-fn row(ui: &mut Ui, name: &str, detail: Option<&str>, buttons: impl FnOnce(&mut Ui)) {
-    row_with_detail(ui, name, detail, buttons);
+/// A name, and buttons on the right. The name gets the space that the buttons
+/// leave.
+fn row(ui: &mut Ui, name: &str, color: Color32, buttons: impl FnOnce(&mut Ui)) {
+    row_with_detail(ui, name, color, None, buttons);
 }
 
-/// Returns where the small text is.
+/// Also something small below the name. Returns where that is.
 fn row_with_detail(
     ui: &mut Ui,
     name: &str,
+    color: Color32,
     detail: Option<&str>,
     buttons: impl FnOnce(&mut Ui),
 ) -> Rect {
@@ -265,15 +266,15 @@ fn row_with_detail(
     let fits = (text.width() / name_width(ui, name)).clamp(0.7, 1.0);
     let font = theme::regular((NAME_SIZE * fits).floor());
     let Some(detail) = detail else {
-        widgets::line_in(ui, text, Align::Min, name, font, theme::TEXT);
+        widgets::line_in(ui, text, Align::Min, name, font, color);
         return text;
     };
     let (above, below) = text
         .shrink2(vec2(0.0, 6.0))
         .split_top_bottom_at_fraction(0.56);
-    widgets::line_in(ui, above, Align::Min, name, font, theme::TEXT);
+    widgets::line_in(ui, above, Align::Min, name, font, color);
     let small = theme::regular(14.0);
-    widgets::line_in(ui, below, Align::Min, detail, small, theme::WEAK_TEXT);
+    widgets::line_in(ui, below, Align::Min, detail, small, theme::GOOD);
     below
 }
 

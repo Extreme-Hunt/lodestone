@@ -35,6 +35,7 @@ nowhere else:
 | Fedora | `lodestone-<version>-linux-x86_64.rpm` |
 | Arch and other Linux, x86-64 | `lodestone-<version>-linux-x86_64.tar.gz` |
 | Any of these Linux systems, without installing | `lodestone-<version>-linux-x86_64.AppImage` |
+| Linux with Flatpak | `lodestone-<version>-linux-x86_64.flatpak` |
 | Mac with Apple Silicon or Intel, macOS 15 or newer | `lodestone-<version>-macos-universal.dmg` |
 
 To make sure that a file is the real one, compare its SHA-256 with the one on the release page. When there
@@ -86,6 +87,22 @@ The **AppImage** needs no installing and no libraries. Put it in a folder of you
 It has its own WebKit, the part that shows Jagex's sign-in page. Your system's updates don't reach that one, so
 always use the newest Lodestone. With the `.deb`, the `.rpm` and the `.tar.gz`, your system keeps WebKit up to date. To remove
 the AppImage, switch off starting by itself in **Settings** and delete the file.
+
+The **Flatpak** runs Lodestone and its games in a sandbox: they can't read the files in your home folder. The first time
+it also downloads GNOME's libraries from Flathub, several hundred MB. Flatpak keeps those, and WebKit in them, up to date with
+`flatpak update`, but not Lodestone itself. When there is a newer version, Lodestone tells you: download the new file
+and install it the same way.
+
+    flatpak install --user ./lodestone-*-linux-x86_64.flatpak
+    flatpak run io.github.extreme_hunt.lodestone
+
+It doesn't see the accounts, plugins and settings of another Lodestone, RuneLite or HDOS on your computer, and launch
+commands such as `gamemoderun` don't work in it. To remove it, first remove your accounts in Lodestone and switch off starting
+by itself. This also deletes the games and the settings of RuneLite and HDOS in the sandbox:
+
+    flatpak uninstall --user --delete-data io.github.extreme_hunt.lodestone
+
+The Flatpak is new, and only passed its automatic tests so far.
 
 Lodestone needs a password store, such as GNOME Keyring or KDE Wallet, which most desktops have. RuneScape 3 also
 needs the ALSA library (`libasound2` or `alsa-lib`).
@@ -210,6 +227,10 @@ close it. That is a mistake in the game: it happens with Jagex's own launcher to
 | Settings | `%LOCALAPPDATA%\Lodestone` | `~/.config/lodestone` | `~/Library/Application Support/Lodestone` |
 | Games and Java | `%LOCALAPPDATA%\Lodestone\games` | `~/.local/share/lodestone/games` | the same folder |
 | Logins | `%LOCALAPPDATA%\Lodestone\accounts` | password store, with one empty item that checks whether it can save | login keychain |
+
+The Flatpak keeps everything except the logins in `~/.var/app/io.github.extreme_hunt.lodestone`: the settings in
+`config/lodestone`, the games in `data/lodestone/games`, and what RuneLite, HDOS and RuneScape keep in your home folder
+in `data/lodestone/home`.
 
 Small copies of news pictures are kept for 30 days: in `cache` in the settings folder
 on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone` on

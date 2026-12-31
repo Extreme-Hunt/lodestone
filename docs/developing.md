@@ -111,7 +111,7 @@ Those on a Mac only run for a release, with `[mac]` in the commit message, or wi
 | Running RS3 from an app per character (macOS) | `src/platform/macos/rs3_game.rs` |
 | Download of Jagex's own clients: RS3 and Old School (Windows, macOS) | `src/clients/rs3/` |
 | RS3 download and Jagex's key (Linux) | `src/platform/linux/rs3.rs`, `appimage.rs` |
-| The Flatpak that isn't there yet | `src/platform/linux/flatpak.rs`, `portal.rs` and `packaging/linux/flatpak/`. Lodestone already works inside one; the file that builds it is still to come |
+| The Flatpak | `packaging/linux/flatpak.sh`, with `test-flatpak.sh` and the recipe in `flatpak/`; `src/platform/linux/flatpak.rs`, `portal.rs` |
 | What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |
 | Allow another host in the sign-in window (the error names it) | `LOGIN_ALLOWED_HOSTS` in `src/auth/consts.rs`. First check what the named host is: the first blocked host may be an unrelated frame, not the cause. Only add hosts the Jagex sign-in genuinely needs |
 | Updating itself | `src/update.rs`, and `update.rs` per system. Only copies made by `packaging/` do it, and only with a list signed by the key in `assets/keys/lodestone-update.der` |
@@ -158,6 +158,12 @@ that, so `release.yml` then refuses to build. To move it:
 3. Programs don't start on systems with an older glibc than they were built with. Take those systems out of the
    tests in `release.yml`, the README and the text of the release.
 4. Change the date in `release.yml` to the end of support of the new one.
+
+### The runtime of the Flatpak
+
+The Flatpak uses the libraries of a GNOME version, `runtime-version` in `packaging/linux/flatpak/*.yml`. GNOME fixes each
+version for about a year; version 51 came out in September 2026. After that Flatpak warns everyone who has it. So raise it
+once a year, and look whether the new one still has WebKitGTK 4.1: `test-flatpak.sh` fails without it.
 
 ### Making the Windows installer yourself
 

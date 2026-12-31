@@ -1,6 +1,8 @@
 //! Account lifecycle: add (with re-auth subject check), validate/renew the
 //! game session, and remove. Secrets live only in the `SecretStore`.
 
+use std::sync::Mutex;
+
 use crate::auth::AuthError;
 use crate::auth::api::{AuthApi, Character};
 use crate::auth::consts::LAUNCHER_CLIENT_ID;
@@ -47,6 +49,8 @@ pub struct Accounts<'a> {
     pub store: &'a dyn SecretStore,
     pub api: &'a dyn AuthApi,
     pub jwks: &'a dyn JwksSource,
+    /// Held from asking for a new login until it is saved.
+    pub renewing: &'a Mutex<()>,
 }
 
 enum Renewal {
@@ -145,6 +149,10 @@ impl Accounts<'_> {
             .find(|a| a.sub == sub)
             .ok_or(AccountError::NotFound)?;
         let Some(secrets) = self.store.load(sub).map_err(AccountError::Store)? else {
+            log::note(
+                "starting a game",
+                &"there is no saved login that can be read",
+            );
             entry.needs_sign_in = true;
             return Ok(SessionStatus::NeedsSignIn);
         };
@@ -208,6 +216,7 @@ impl Accounts<'_> {
         // The answer may be the only login that still works, so first make sure
         // that it can be kept.
         self.store.check().map_err(AccountError::Store)?;
+        let renewing = self.renewing.lock();
         let tokens = match self.api.refresh(&refresh) {
             Ok(t) => t,
             // RFC 6749 §5.2: a dead refresh token is answered with 400 invalid_grant.
@@ -234,6 +243,7 @@ impl Accounts<'_> {
                 .save(sub, &secrets)
                 .map_err(AccountError::Store)?;
         }
+        drop(renewing);
 
         let checked = match tokens.id_token {
             None => Err(AuthError::MissingField("id_token")),
@@ -351,6 +361,7 @@ mod tests {
         store: MemoryStore,
         api: FakeApi,
         jwks: StaticJwks,
+        renewing: Mutex<()>,
     }
 
     impl Fixture {
@@ -359,6 +370,7 @@ mod tests {
                 store: MemoryStore::new(),
                 api: FakeApi::new(None),
                 jwks: StaticJwks::fixture(),
+                renewing: Mutex::default(),
             }
         }
 
@@ -367,6 +379,7 @@ mod tests {
                 store: &self.store,
                 api: &self.api,
                 jwks: &self.jwks,
+                renewing: &self.renewing,
             }
         }
 
@@ -490,6 +503,7 @@ mod tests {
             store: &f.store,
             api: &f.api,
             jwks: &DownJwks,
+            renewing: &f.renewing,
         };
         let st = acc.ensure_session(&mut s, "u1", NOW).unwrap();
         assert!(matches!(st, SessionStatus::Offline));
@@ -878,6 +892,7 @@ mod tests {
             store: &store,
             api: &OfflineApi,
             jwks: &jwks,
+            renewing: &Mutex::default(),
         };
         let mut s = Settings::default();
         acc.add(&mut s, new_account("u1", "Main")).unwrap();

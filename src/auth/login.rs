@@ -11,7 +11,7 @@ use super::idtoken::{JwksSource, verify_id_token};
 use super::pkce::{Pkce, random_token};
 use super::urls::{consent_auth_url, launcher_auth_url};
 use super::{AuthError, Stage};
-use crate::ipc::{HelperRequest, HelperResponse};
+use crate::ipc::{HelperRequest, HelperResponse, sanitize_host};
 use crate::secret::Secret;
 
 /// A signed-in Jagex account, ready to store.
@@ -79,6 +79,12 @@ impl LoginAttempt {
                 consent_callback,
             } => (launcher_callback, consent_callback),
             HelperResponse::Cancelled => return Err(AuthError::Cancelled),
+            HelperResponse::BlockedHost { host } => {
+                return Err(match sanitize_host(&host) {
+                    Some(host) => AuthError::BlockedHost(host),
+                    None => AuthError::Helper("it named no host".into()),
+                });
+            }
             HelperResponse::Failed { reason } => return Err(AuthError::Helper(reason)),
         };
 
@@ -493,6 +499,13 @@ mod tests {
             run(LoginAttempt::new(), HelperResponse::Cancelled, &api),
             Err(AuthError::Cancelled)
         ));
+        let blocked = HelperResponse::BlockedHost {
+            host: "a.example/?code=\n1".into(),
+        };
+        match run(LoginAttempt::new(), blocked, &api) {
+            Err(AuthError::BlockedHost(host)) => assert_eq!(host, "a.examplecode1"),
+            other => panic!("expected BlockedHost, got {other:?}"),
+        }
         let failed = HelperResponse::Failed {
             reason: "boom".into(),
         };

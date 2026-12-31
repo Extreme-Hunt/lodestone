@@ -18,7 +18,7 @@ use wry::{NewWindowResponse, WebViewBuilder};
 use zeroize::Zeroizing;
 
 use crate::auth::callback::{NavDecision, Stage, classify_navigation};
-use crate::ipc::{HelperRequest, HelperResponse, blocked_host_reason, sanitize_host};
+use crate::ipc::{HelperRequest, HelperResponse, sanitize_host};
 use crate::platform::login;
 use crate::secret::Secret;
 
@@ -116,9 +116,7 @@ fn window_icon() -> Option<Icon> {
 /// in which case the user learns which one (no silent dead end).
 fn closed_response(blocked_host: Option<String>) -> HelperResponse {
     match blocked_host {
-        Some(host) => HelperResponse::Failed {
-            reason: blocked_host_reason(&host),
-        },
+        Some(host) => HelperResponse::BlockedHost { host },
         None => HelperResponse::Cancelled,
     }
 }
@@ -289,11 +287,8 @@ mod tests {
     #[test]
     fn closing_after_a_blocked_host_names_it() {
         match closed_response(Some("www.jagex.com".into())) {
-            HelperResponse::Failed { reason } => assert_eq!(
-                reason,
-                "The sign-in page needed www.jagex.com, which Lodestone doesn't allow yet"
-            ),
-            other => panic!("expected Failed, got {other:?}"),
+            HelperResponse::BlockedHost { host } => assert_eq!(host, "www.jagex.com"),
+            other => panic!("expected BlockedHost, got {other:?}"),
         }
     }
 

@@ -7,7 +7,9 @@ use std::path::PathBuf;
 pub enum VerifyError {
     #[error("{app} failed code-signature verification: {detail}")]
     BadSignature { app: PathBuf, detail: String },
-    #[error("RuneLite's config requests a JVM argument that is not allowed: {arg}")]
+    #[error(
+        "RuneLite's config.json has a Java option that Lodestone doesn't allow, {arg} — update Lodestone, or remove the option there"
+    )]
     ForbiddenVmArg { arg: String },
     #[error(
         "RuneLite's launch options contain an unsafe entry, {key} — change it with Configure RuneLite, in Settings under Old School"

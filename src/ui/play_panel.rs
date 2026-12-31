@@ -73,14 +73,14 @@ impl LodestoneApp {
         let mut job = egui::text::LayoutJob::simple(
             title.into(),
             theme::carved(26.0),
-            theme::now().carved,
+            theme::now().heading,
             rect.width(),
         );
         job.halign = Align::Center;
         job.sections[0].format.line_height = Some(30.0);
         let galley = ui.painter().layout_job(job);
         let at = pos2(rect.center().x, rect.center().y - galley.size().y / 2.0);
-        ui.painter().galley(at, galley, theme::now().carved);
+        ui.painter().galley(at, galley, theme::now().heading);
     }
 
     fn play_card(&mut self, ui: &mut Ui) {

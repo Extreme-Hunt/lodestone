@@ -129,6 +129,12 @@ pub(super) fn pane(ui: &mut Ui, rect: Rect, name: &str, content: impl FnOnce(&mu
     });
 }
 
+/// An explanation.
+fn small(text: impl Into<String>) -> RichText {
+    let font = theme::regular(14.0);
+    RichText::new(text).font(font).color(theme::now().weak_text)
+}
+
 /// A line between what comes next and what is above it, if anything is.
 fn line_above(ui: &mut Ui) {
     if ui.min_rect().height() > 0.0 {
@@ -148,9 +154,7 @@ pub(super) fn entry(ui: &mut Ui, title: &str, detail: &str, action: impl FnOnce(
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(title);
-                let detail = RichText::new(detail)
-                    .font(theme::regular(14.0))
-                    .color(theme::now().weak_text);
+                let detail = small(detail);
                 ui.add(egui::Label::new(detail).wrap());
             });
         },
@@ -220,11 +224,7 @@ impl LodestoneApp {
             self.set_starts_by_itself(!by_itself);
         }
         if let Some(text) = platform::STARTUP_HINT.filter(|_| by_itself) {
-            ui.label(
-                RichText::new(text)
-                    .font(theme::regular(14.0))
-                    .color(theme::now().weak_text),
-            );
+            ui.label(small(text));
             ui.add_space(6.0);
         }
         let minimise = "Minimise Lodestone when a game starts (not in Quick launch)";
@@ -249,21 +249,12 @@ impl LodestoneApp {
         if self.prefs.close_to_tray {
             ui.add_space(8.0);
             let text = "Click the icon next to the clock to open Lodestone again, or right-click it to quit.";
-            ui.label(
-                RichText::new(text)
-                    .font(theme::regular(14.0))
-                    .color(theme::now().weak_text),
-            );
+            ui.label(small(text));
         }
     }
 
     /// Which ones the views show, and in which order.
     fn characters(&mut self, ui: &mut Ui) {
-        let small = |text: &str| {
-            RichText::new(text)
-                .font(theme::regular(14.0))
-                .color(theme::now().weak_text)
-        };
         if self.accounts.is_empty() {
             ui.label("Your characters appear here when you have signed in.");
             return;
@@ -323,11 +314,6 @@ impl LodestoneApp {
 
     fn simple_view_page(&mut self, ui: &mut Ui) {
         let before = self.prefs.clone();
-        let small = |text: &str| {
-            RichText::new(text)
-                .font(theme::regular(14.0))
-                .color(theme::now().weak_text)
-        };
         ui.label("Buttons for every character");
         ui.label(small(
             "Tick the ones you use, and drag them by their dots into the order you want.",
@@ -634,10 +620,9 @@ impl LodestoneApp {
         line_above(ui);
         ui.spacing_mut().item_spacing.y = 4.0;
         let label = ui.label(format!("{name} launch command"));
-        let small = |text: &str| RichText::new(text).font(theme::regular(14.0));
         let detail = "Starts the game through another program. %command% stands for the game. \
                       That program can use your login, so only add one that you trust.";
-        ui.label(small(detail).color(theme::now().weak_text));
+        ui.label(small(detail));
         ui.add_space(4.0);
 
         let mut text = match self.drafts.get(&client) {
@@ -783,11 +768,7 @@ impl LodestoneApp {
         ui.add_space(4.0);
         if self.updated_by_system {
             let text = "New versions come with the updates of your other apps";
-            ui.label(
-                RichText::new(text)
-                    .font(theme::regular(14.0))
-                    .color(theme::now().weak_text),
-            );
+            ui.label(small(text));
         } else {
             self.newest_version(ui);
         }
@@ -797,11 +778,7 @@ impl LodestoneApp {
         let credits = "Castle wall and Torchlit ruin are made from free textures by Poly Haven. \
                        The lettering is Noto Sans and Cinzel, under the SIL Open Font License, and \
                        the free RuneScape fonts by RuneStar.";
-        ui.label(
-            RichText::new(credits)
-                .font(theme::regular(14.0))
-                .color(theme::now().weak_text),
-        );
+        ui.label(small(credits));
     }
 
     /// Also after the notice in the window was closed. Its lines keep their
@@ -850,11 +827,7 @@ impl LodestoneApp {
                 ui.add(egui::Spinner::new().size(16.0).color(theme::now().gold));
             }
         });
-        ui.label(
-            RichText::new(detail)
-                .font(theme::regular(14.0))
-                .color(theme::now().weak_text),
-        );
+        ui.label(small(detail));
         ui.add_space(8.0);
         if let Some(version) = newer {
             ui.horizontal(|ui| {
@@ -960,8 +933,10 @@ fn example(ui: &mut Ui, clients: &[Client]) {
         StrokeKind::Inside,
     );
     let mut inside = rect.shrink2(vec2(12.0, 10.0));
+    // What is left is for "Character".
+    let width = ((inside.width() - 80.0) / names.len().max(1) as f32 - 8.0).min(94.0);
     for name in names.iter().rev() {
-        let button = inside.with_min_x(inside.right() - 94.0);
+        let button = inside.with_min_x(inside.right() - width);
         let color = surface::button(painter, button, surface::Kind::Main, false);
         let font = theme::semibold(15.0);
         widgets::line_in(ui, button, Align::Center, name, font, color);

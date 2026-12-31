@@ -20,7 +20,7 @@ text of its release.
 - **Your own list of characters:** Settings has a new page, **Characters**. Untick the characters you don’t want to see: they stay on your account, but no longer show on Home and in Quick launch. You also change the order of your accounts and characters there now. The dots for that are gone from the Accounts menu, the character menu and Quick launch; your order stays.
 - **Home and Quick launch:** these are the new names of the full view and the simple view. The names now say what each is for; nothing else about them changes.
 - **Running games stand out:** they are green now, on Home and in Quick launch. On Home you also see which characters are playing where you choose one.
-- **Calmer scroll bars:** thin and grey, and gold when you point at them.
+- **Calmer scroll bars:** thin and quiet, and gold when you point at them.
 - **Your own Quick launch:** Settings has a page for it. Choose which buttons your characters get (RuneLite, the Old School official client, RuneScape) and drag them into the order you want. You can also leave out Dragonwilds, and choose which games show their maintenance notices there.
 - **The stone in the top bar** now also hangs in Quick launch, and the thin line below the bar is gone.
 - **Long names:** in Quick launch the names of your characters are no longer cut off when you show many buttons.
@@ -28,7 +28,7 @@ text of its release.
 - **Without a mouse:** the keyboard stays on a button after you used it, and goes back to it when its menu closes. Before, you started at the top of the window again.
 - **When something goes wrong:** `log.txt` now also says why Jagex refused a login and why an update of Lodestone or the news failed. A full disk is named as such, a game that stops right after its start is no longer silent, and without internet no empty sign-in window opens.
 - **Removing an account:** Lodestone tells you when Jagex couldn’t be told. When you sign in again, your older login ends.
-- **Your logins are safer:** before Lodestone renews one, it makes sure that the new one can be saved, also on a full disk. Only KDE Wallet can’t tell that in time.
+- **Your logins are safer:** before Lodestone renews one, it makes sure that the new one can be saved, also on a full disk. Only KDE Wallet can’t tell that in time. Quitting at that moment no longer loses it either.
 - **Your choices are safer:** when the file with them can’t be read, it is kept as `window.json.bad` and no longer replaced, and Lodestone says so.
 - **Windows with UTF-8 for all programs:** RuneLite no longer refuses to start there.
 - **Settings:** in a narrow window, long texts are no longer cut off. The folders of RuneLite and HDOS are written the short way, such as `~/.runelite`, on macOS and Linux.

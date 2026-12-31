@@ -1579,28 +1579,36 @@ fn names_in_the_simple_view_are_never_cut_off() {
 
 #[test]
 fn nothing_in_the_settings_is_cut_off() {
-    for mut w in [
-        Window::new().with_accounts(),
-        simple(FakeWeb::default()).with_accounts(),
-    ] {
-        *w.startup.0.lock().unwrap() = true;
-        let before = cut_off(&w);
-        for page in [
-            "General",
-            "Characters",
-            "Quick launch",
-            "Startup and closing",
-            "Background",
-            "Old School",
-            "RuneScape",
-            "Dragonwilds",
-            "About",
-        ] {
-            open_settings(&mut w, page);
-            let mut cut = cut_off(&w);
-            cut.retain(|text| !before.contains(text));
-            assert!(cut.is_empty(), "{page}: {cut:?}");
-            w.press(Key::Escape);
+    let small = vec2(720.0, 560.0);
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for (size, simple_view) in [(SIZE, false), (small, false), (small, true)] {
+            let prefs = Preferences {
+                theme,
+                simple_view,
+                buttons: Some(Client::ALL.into()),
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+            *w.startup.0.lock().unwrap() = true;
+            let before = cut_off(&w);
+            for page in [
+                "General",
+                "Characters",
+                "Quick launch",
+                "Startup and closing",
+                "Background",
+                "Old School",
+                "RuneScape",
+                "Dragonwilds",
+                "About",
+            ] {
+                open_settings(&mut w, page);
+                let mut cut = cut_off(&w);
+                cut.retain(|text| !before.contains(text));
+                assert!(cut.is_empty(), "{theme:?}, {size}, {page}: {cut:?}");
+                w.press(Key::Escape);
+            }
         }
     }
 }

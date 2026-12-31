@@ -42,6 +42,8 @@ pub enum AuthError {
     Offline,
     #[error("sign-in was cancelled")]
     Cancelled,
+    #[error("The sign-in page needed {0}, which Lodestone doesn't allow yet")]
+    BlockedHost(String),
     #[error("the helper failed: {0}")]
     Helper(String),
 }

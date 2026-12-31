@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::download::{HttpWeb, Web};
 use super::hdos::{Hdos, HdosError};
 use super::launch::{LaunchError, LaunchIdentity, Running, spawn_detached};
+use super::runelite::install::Installed;
 use super::runelite::{self, RuneLiteError, install, options, release};
 use super::wrapper::Wrapper;
 use super::{Launcher, RuneLite, Step};
@@ -52,10 +53,14 @@ impl ManagedLauncher {
         if !readable(&self.dir) {
             return Err(RuneLiteError::UnreadableUserFolder);
         }
-        let mut installed = install::ensure(self.web.as_ref(), &self.dir, now(), tell)?;
-        if let Some(jar) = own_jar {
-            installed.jar = jar.into();
-        }
+        let (web, dir) = (self.web.as_ref(), &self.dir);
+        let installed = match own_jar {
+            None => install::ensure(web, dir, now(), tell)?,
+            Some(jar) => Installed {
+                jar: jar.into(),
+                java: install::ensure_java(web, dir, &release::java_url(), now(), tell)?,
+            },
+        };
         let work = options::folder(home);
         let cmd = runelite::command(&installed, &work, home, id)?;
         for dir in [home, &work] {
@@ -149,7 +154,7 @@ impl Launcher for ManagedLauncher {
 mod tests {
     use super::*;
     use crate::clients::launch::tests::id;
-    use crate::clients::runelite::install::tests::published;
+    use crate::clients::runelite::install::tests::{only_java, published};
 
     #[test]
     fn starts_the_checked_files_with_the_options_of_that_home() {
@@ -196,6 +201,16 @@ mod tests {
         let own_cmd = with_own().unwrap();
         assert_eq!(own_cmd.get_program(), cmd.get_program());
         assert_eq!(own_cmd.get_args().last(), Some(own.as_os_str()));
+        // Which needs nothing of RuneLite's makers.
+        let without = ManagedLauncher {
+            hdos: Hdos::new(dir.path().join("java")),
+            dir: dir.path().join("java"),
+            web: Box::new(only_java()),
+            start_rs3: |_, _, _| unreachable!(),
+            start_old_school: |_, _, _| unreachable!(),
+        };
+        let own_cmd = without.prepare(Some(&own), &home, Some(&id()), &|_| {});
+        assert_eq!(own_cmd.unwrap().get_args().last(), Some(own.as_os_str()));
         let strange = dir.path().join("Жук 日本.jar");
         std::fs::write(&strange, "jar").unwrap();
         let result = launcher.prepare(Some(&strange), &home, Some(&id()), &|_| {});

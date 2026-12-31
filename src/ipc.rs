@@ -33,6 +33,9 @@ pub enum HelperResponse {
     },
     /// The user closed the window.
     Cancelled,
+    /// The user closed the window after the page needed a host outside
+    /// `LOGIN_ALLOWED_HOSTS`. Never a URL.
+    BlockedHost { host: String },
     /// The helper could not complete. `reason` must never contain a secret.
     Failed { reason: String },
 }
@@ -42,16 +45,14 @@ impl fmt::Debug for HelperResponse {
         match self {
             Self::Captured { .. } => f.debug_struct("Captured").finish_non_exhaustive(),
             Self::Cancelled => f.write_str("Cancelled"),
+            Self::BlockedHost { host } => {
+                f.debug_struct("BlockedHost").field("host", host).finish()
+            }
             Self::Failed { reason } => f.debug_struct("Failed").field("reason", reason).finish(),
         }
     }
 }
 
-/// The one `Failed` reason the main process shows to the user: the login page
-/// tried to load a host outside `LOGIN_ALLOWED_HOSTS`. It carries a
-/// host name only, never a URL; every other `Failed` reason stays hidden.
-const BLOCKED_HOST_PREFIX: &str = "The sign-in page needed ";
-const BLOCKED_HOST_SUFFIX: &str = ", which Lodestone doesn't allow yet";
 /// The longest DNS name.
 const MAX_HOST_LEN: usize = 253;
 
@@ -69,22 +70,6 @@ pub fn sanitize_host(host: &str) -> Option<String> {
         .take(MAX_HOST_LEN)
         .collect();
     (!clean.is_empty()).then_some(clean)
-}
-
-/// The user-facing reason for a sign-in that stopped at a blocked host.
-/// `host` must come from `sanitize_host`.
-pub fn blocked_host_reason(host: &str) -> String {
-    format!("{BLOCKED_HOST_PREFIX}{host}{BLOCKED_HOST_SUFFIX}")
-}
-
-/// The host in a reason made by `blocked_host_reason`, if `reason` is exactly
-/// that shape with a sanitised host; `None` for any other text.
-pub fn blocked_host_in(reason: &str) -> Option<&str> {
-    let host = reason
-        .strip_prefix(BLOCKED_HOST_PREFIX)?
-        .strip_suffix(BLOCKED_HOST_SUFFIX)?;
-    let valid = !host.is_empty() && host.len() <= MAX_HOST_LEN && host.chars().all(is_host_char);
-    valid.then_some(host)
 }
 
 /// Upper bound on the helper's reply. A real `Captured` line is a few KiB.
@@ -209,28 +194,6 @@ mod tests {
         assert_eq!(sanitize_host(" /\n\u{e9}"), None);
         let long = "a".repeat(400);
         assert_eq!(sanitize_host(&long).unwrap().len(), MAX_HOST_LEN);
-    }
-
-    #[test]
-    fn blocked_host_reason_round_trips_and_rejects_other_text() {
-        let reason = blocked_host_reason("www.jagex.com");
-        assert_eq!(
-            reason,
-            "The sign-in page needed www.jagex.com, which Lodestone doesn't allow yet"
-        );
-        assert_eq!(blocked_host_in(&reason), Some("www.jagex.com"));
-        for other in [
-            "could not load the consent page",
-            "The sign-in page needed , which Lodestone doesn't allow yet",
-            "The sign-in page needed https://x.example/?code=SECRET, which Lodestone doesn't allow yet",
-            "The sign-in page needed a b, which Lodestone doesn't allow yet",
-            "The sign-in page needed x.example, which Lodestone doesn't allow yet!",
-            "Hi. The sign-in page needed x.example, which Lodestone doesn't allow yet",
-        ] {
-            assert_eq!(blocked_host_in(other), None, "{other}");
-        }
-        let too_long = blocked_host_reason(&"a".repeat(MAX_HOST_LEN + 1));
-        assert_eq!(blocked_host_in(&too_long), None);
     }
 
     /// A helper that records its arguments and input, then prints `reply` and

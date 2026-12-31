@@ -1499,7 +1499,9 @@ impl eframe::App for AlreadyOpen {
             .frame(egui::Frame::new().fill(theme::now().card).inner_margin(18))
             .show(ui, |ui| {
                 ui.label(egui::RichText::new("Lodestone is already open").font(theme::bold(18.0)));
-                ui.label("Switch to the window that is open.");
+                ui.label(
+                    "Switch to its window. If you just closed it, try again in a few seconds.",
+                );
                 ui.add_space(8.0);
                 let close = widgets::button(ui, "Close", "Close");
                 if close.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {

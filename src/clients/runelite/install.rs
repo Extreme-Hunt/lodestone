@@ -409,6 +409,14 @@ pub mod tests {
         web
     }
 
+    pub fn only_java() -> FakeWeb {
+        let web = published();
+        for url in [RUNELITE_RELEASE_URL, JAR_URL] {
+            web.set(url, "gone");
+        }
+        web
+    }
+
     struct Setup {
         web: FakeWeb,
         dir: tempfile::TempDir,

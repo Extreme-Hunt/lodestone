@@ -457,7 +457,8 @@ mod tests {
     /// So nothing stays behind when a test fails.
     impl Drop for Setup {
         fn drop(&mut self) {
-            self.stop();
+            // The file that tells them to stop goes away with the folder.
+            kill_all(self.dir.path());
         }
     }
 
@@ -670,7 +671,7 @@ mod tests {
     }
 
     fn kill_all(folder: &Path) {
-        for pid in programs_in(folder).unwrap() {
+        for pid in programs_in(folder).unwrap_or_default() {
             let _ = kill_process(Pid::from_raw(pid).unwrap(), Signal::KILL);
         }
     }

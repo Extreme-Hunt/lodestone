@@ -1,9 +1,10 @@
 //! The panel on the right: Play, and with whom.
 
 use eframe::egui::accesskit::Role;
+use eframe::egui::epaint::RectShape;
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Margin, Popup, PopupCloseBehavior, Rect, RichText,
-    ScrollArea, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
 use super::app::{Dialog, LodestoneApp, Play, Task, utc_clock};
@@ -16,6 +17,8 @@ use crate::controller::Command;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 
 const FIELD: f32 = 58.0;
+/// The space above the title.
+const TOP: i8 = 15;
 /// The height of the bar with the name of the game.
 const TITLE: f32 = 98.0;
 const OFFICIAL: &str = "Official client";
@@ -30,7 +33,7 @@ impl LodestoneApp {
         let left = panel.with_max_x(panel.left() + 2.0);
         painter.rect_filled(left, 0.0, now.frame);
         // Painted last, when it is known where there is room for the symbol.
-        let cloth = painter.add(Shape::Noop);
+        let cloth = [(); 5].map(|()| painter.add(Shape::Noop));
         let god = self.prefs.god;
         if god.is_none() {
             let title = panel.with_max_y(panel.top() + TITLE);
@@ -47,11 +50,12 @@ impl LodestoneApp {
             .content_margin(Margin {
                 left: 16,
                 right: 16,
-                top: 15,
+                top: TOP,
                 bottom: 20,
             })
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                let top = ui.cursor().top();
                 on_cloth(ui, &mut |ui| self.game_title(ui));
                 ui.add_space(28.0);
                 // Dragonwilds has no servers of Jagex; it keeps the space.
@@ -71,18 +75,17 @@ impl LodestoneApp {
                     .show(ui, |ui| self.play_card(ui));
                 ui.add_space(12.0);
                 on_cloth(ui, &mut |ui| self.links(ui));
-                let free = ui.cursor().top();
-                let mut until = panel.bottom();
-                on_cloth(ui, &mut |ui| {
-                    until = self.running_now(ui, panel.bottom() - 20.0);
-                });
-                free..=until
+                // The cloth doesn't scroll, so neither does the symbol on it.
+                let free = panel.top() + f32::from(TOP) + ui.cursor().top() - top;
+                let bottom = panel.bottom() - 20.0;
+                on_cloth(ui, &mut |ui| self.running_now(ui, bottom));
+                free..=bottom
             });
         if let Some(god) = god {
             let side = panel.with_min_x(left.right());
             let free = side
                 .with_min_y(*shown.inner.start())
-                .with_max_y(shown.inner.end().min(panel.bottom()));
+                .with_max_y(*shown.inner.end());
             self.hang_cloth(&ui.painter().clone(), cloth, side, free, god);
         }
     }
@@ -150,10 +153,11 @@ impl LodestoneApp {
     }
 
     /// What the button says, and how far a download is.
-    fn play_text(&self, play: &Play) -> (String, Option<f32>) {
+    fn play_text(&self, play: &Play, now: f64) -> (String, Option<f32>) {
         if self.task == Some(Task::Launch(self.prefs.game)) {
-            return match self.progress {
-                Some(p) => (format!("Downloading {:.0}%", p * 100.0), Some(p)),
+            return match &self.download {
+                Some(d) if d.is_silent(now) => ("Waiting for data…".into(), Some(d.part)),
+                Some(d) => (format!("Downloading {:.0}%", d.part * 100.0), Some(d.part)),
                 None => ("Starting…".into(), None),
             };
         }
@@ -170,7 +174,7 @@ impl LodestoneApp {
     fn play_button(&mut self, ui: &mut Ui) {
         let play = self.play();
         let works = play == Play::InSteam || (self.can_act() && play != Play::NoCharacter);
-        let (text, progress) = self.play_text(&play);
+        let (text, progress) = self.play_text(&play, ui.input(|i| i.time));
         let ours = self.task == Some(Task::Launch(self.prefs.game));
         let size = vec2(ui.available_width(), 62.0);
         let (rect, response) = ui.allocate_exact_size(size, widgets::clicks(works));
@@ -355,15 +359,15 @@ impl LodestoneApp {
         }
     }
 
-    /// At the bottom when there is room, else after the rest. Returns where it
-    /// starts.
-    fn running_now(&mut self, ui: &mut Ui, bottom: f32) -> f32 {
+    /// At the bottom when there is room, else after the rest.
+    fn running_now(&mut self, ui: &mut Ui, bottom: f32) {
         if self.running.is_empty() {
-            return bottom;
+            return;
         }
         let height = 26.0 + 30.0 * self.running.len() as f32;
         ui.add_space((bottom - height - ui.cursor().top()).max(16.0));
         let top = ui.cursor().top();
+        let backdrop = ui.painter().add(Shape::Noop);
         let title = RichText::new("Running now")
             .font(theme::semibold(16.0))
             .color(theme::now().gold);
@@ -411,7 +415,15 @@ impl LodestoneApp {
         if let Some((client, front)) = clicked {
             self.show_game(client, &front);
         }
-        top
+        if self.prefs.god.is_some() {
+            // The symbol of the banner can be behind it.
+            let rect = Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
+            let (fill, edge) = (theme::now().card, theme::now().frame);
+            let edge = Stroke::new(1.0, edge.gamma_multiply(0.6));
+            let rect = rect.expand2(vec2(9.0, 7.0));
+            let shape = RectShape::new(rect, 2, fill.gamma_multiply(0.9), edge, StrokeKind::Inside);
+            ui.painter().set(backdrop, shape);
+        }
     }
 }
 
@@ -428,10 +440,12 @@ fn only_if(shown: bool) -> UiBuilder {
     }
 }
 
+/// Between two choices.
+pub(super) const CHOICE_GAP: f32 = 6.0;
+
 /// All choices next to each other: what each is called, and the text on it.
 /// Returns a new choice.
 pub(super) fn choices(ui: &mut Ui, label: &str, all: &[(&str, &str)], now: usize) -> Option<usize> {
-    const GAP: f32 = 6.0;
     /// The least that belongs around the text.
     const AROUND: f32 = 8.0;
     let size = vec2(ui.available_width(), 48.0);
@@ -444,7 +458,7 @@ pub(super) fn choices(ui: &mut Ui, label: &str, all: &[(&str, &str)], now: usize
     });
     let texts: Vec<_> = texts.collect();
     let count = all.len() as f32;
-    let room = row.width() - GAP * (count - 1.0);
+    let room = row.width() - CHOICE_GAP * (count - 1.0);
     let widest = texts.iter().map(|t| t.size().x).fold(0.0, f32::max);
     let together: f32 = texts.iter().map(|t| t.size().x).sum();
     let works = widgets::is_available(ui);
@@ -458,7 +472,7 @@ pub(super) fn choices(ui: &mut Ui, label: &str, all: &[(&str, &str)], now: usize
             text.size().x + (room - together) / count
         };
         let part = row.with_min_x(left).with_max_x(left + width);
-        left += width + GAP;
+        left += width + CHOICE_GAP;
         let (name, short) = all[n];
         let spoken = format!("{label}: {name}");
         let button = widgets::area_when(ui, works, part, (label, n), &spoken);

@@ -11,12 +11,13 @@ use eframe::egui::{
 };
 
 use super::app::{Dialog, LodestoneApp, Picture};
-use super::play_panel::choices;
+use super::banner::{Roll, Unrolling};
+use super::play_panel::{CHOICE_GAP, choices};
 use super::settings::{Page, small};
 use super::theme::{self, hex, mix};
-use super::{top_bar, widgets};
+use super::{banner, top_bar, widgets};
 use crate::feeds::loader::{Piece, Want};
-use crate::gods::{God, GodStyle};
+use crate::gods::{God, GodStyle, GodWall};
 
 /// The space around the symbol on the cloth.
 const AROUND: f32 = 18.0;
@@ -34,7 +35,7 @@ fn tinted(
     rows: &[(f32, Color32)],
 ) -> Shape {
     let mut mesh = Mesh::with_texture(picture.map_or(TextureId::default(), TextureHandle::id));
-    for (n, &(y, color)) in rows.iter().enumerate() {
+    for &(y, color) in rows {
         let color = match picture {
             Some(_) => color,
             None => mix(color, Color32::BLACK, 0.55),
@@ -51,25 +52,23 @@ fn tinted(
                 color,
             });
         }
-        if n > 0 {
-            let first = 2 * n as u32 - 2;
-            mesh.add_triangle(first, first + 1, first + 2);
-            mesh.add_triangle(first + 1, first + 3, first + 2);
-        }
     }
+    banner::strips(&mut mesh);
     Shape::mesh(mesh)
 }
 
 /// The whole symbol in the middle of `space`.
-fn symbol(painter: &Painter, space: Rect, picture: &TextureHandle) {
+fn symbol(space: Rect, picture: &TextureHandle) -> Shape {
     let size = picture.resolution_vec2();
     let size = size * (space.size() / size).min_elem();
     let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
     let rect = Rect::from_center_size(space.center(), size);
     let shadow = Color32::from_black_alpha(120);
     let down = vec2(0.0, size.y * 0.025);
-    painter.image(picture.id(), rect.translate(down), whole, shadow);
-    painter.image(picture.id(), rect, whole, Color32::WHITE);
+    Shape::Vec(vec![
+        Shape::image(picture.id(), rect.translate(down), whole, shadow),
+        Shape::image(picture.id(), rect, whole, Color32::WHITE),
+    ])
 }
 
 /// Where the symbol goes in what is free on the cloth, if it fits.
@@ -137,16 +136,31 @@ impl LodestoneApp {
         }
         self.god_found = false;
         let now = self.prefs.god;
+        // The page with the backgrounds also shows it while it is covered.
+        let on_page = matches!(self.dialog, Some(Dialog::Settings(Page::Background)));
+        let shows_wall = now.is_some() && (on_page || self.wall_shown().is_none());
         self.god_pictures.retain(|piece, _| match piece {
-            Piece::Wall | Piece::Cloth => now.is_some(),
+            Piece::Wall(wall) => shows_wall && *wall == self.prefs.god_wall,
+            Piece::Cloth => now.is_some(),
             Piece::Symbol(god) | Piece::SmallSymbol(god) => now == Some(*god),
             Piece::SmallCloth => false,
         });
     }
 
-    /// Behind everything, in place of the background.
+    /// Behind everything, unless a background is chosen.
     pub(super) fn god_wall(&mut self, painter: &Painter, rect: Rect, god: God) {
-        let picture = self.god_piece(Piece::Wall);
+        let chosen = self.prefs.god_wall;
+        let picture = match self.god_piece(Piece::Wall(chosen)) {
+            Some(picture) => {
+                self.painted_wall = chosen;
+                Some(picture)
+            }
+            // Until it is loaded, the one before it stays.
+            None => match self.god_pictures.get(&Piece::Wall(self.painted_wall)) {
+                Some(Picture::Ready(before)) => Some(before.clone()),
+                _ => None,
+            },
+        };
         let part = widgets::cover_part(vec2(1600.0, 770.0), rect.size());
         let color = hex(god.colors().wall);
         let rows = [0.2, 0.53].map(|dark| mix(color, Color32::BLACK, dark));
@@ -154,12 +168,12 @@ impl LodestoneApp {
         painter.add(tinted(rect, picture.as_ref(), part, &rows));
     }
 
-    /// The cloth behind the Play panel. It goes to `at`, which is below what
-    /// is in the panel. `free` is where nothing else is.
+    /// The cloth behind the Play panel, as far as it is down. It goes below
+    /// what is in the panel. `free` is where nothing else is.
     pub(super) fn hang_cloth(
         &mut self,
         painter: &Painter,
-        at: ShapeIdx,
+        [cloth_at, symbol_at, shadow_at, roll_at, shine_at]: [ShapeIdx; 5],
         panel: Rect,
         free: Rect,
         god: God,
@@ -181,21 +195,30 @@ impl LodestoneApp {
         }
         rows.push((1.0, calm));
         let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-        painter.set(at, tinted(panel, cloth.as_ref(), whole, &rows));
+        let roll = Roll::new(panel, self.unrolling.shown);
+        let end = roll.map_or(panel.bottom(), |roll| roll.y);
+        let clip = painter.clip_rect();
+        let above = painter.with_clip_rect(clip.with_max_y(end.min(clip.bottom())));
+        above.set(cloth_at, tinted(panel, cloth.as_ref(), whole, &rows));
         if let (Some(place), Some(picture)) = (place, picture) {
-            symbol(painter, place, &picture);
+            above.set(symbol_at, symbol(place, &picture));
+        }
+        if let Some(roll) = roll {
+            painter.set(shadow_at, roll.shadow(panel));
+            painter.set(roll_at, roll.shape(panel, cloth.as_ref(), calm));
+            painter.set(shine_at, roll.shine(panel));
         }
     }
 
     /// In the stone below the top bar.
     pub(super) fn god_in_stone(&mut self, painter: &Painter, space: Rect, god: God) {
         if let Some(picture) = self.god_piece(Piece::SmallSymbol(god)) {
-            symbol(painter, space, &picture);
+            painter.add(symbol(space, &picture));
         }
     }
 
     pub(super) fn god_page(&mut self, ui: &mut Ui) {
-        /// For the style, below the banners.
+        /// For the style and the wall, below the banners.
         const BELOW: f32 = 104.0;
         const GAP: f32 = 10.0;
         /// The longest word of a name fits in this.
@@ -228,23 +251,58 @@ impl LodestoneApp {
                 }
             });
         ui.add_space(10.0);
-        ui.label("Style");
-        ui.add_space(6.0);
         let styles = [GodStyle::Banner, GodStyle::Temple];
-        let now = styles
-            .iter()
-            .position(|style| *style == self.prefs.god_style);
+        let walls = [GodWall::Smooth, GodWall::Stone, GodWall::Rough];
+        let style = styles.iter().position(|s| *s == self.prefs.god_style);
+        let wall = walls.iter().position(|w| *w == self.prefs.god_wall);
+        // Side by side, with all buttons as wide.
+        const APART: f32 = 18.0;
+        let gaps = |buttons: usize| CHOICE_GAP * (buttons as f32 - 1.0);
+        let room = ui.available_width() - APART - gaps(styles.len()) - gaps(walls.len());
+        let button = room / (styles.len() + walls.len()) as f32;
+        let has_god = self.prefs.god.is_some();
+        let is_covered = has_god && self.wall_shown().is_some();
+        let group = |ui: &mut Ui, title: &str, names: &[(&str, &str)], now: Option<usize>| {
+            let is_covered = is_covered && title == "Wall";
+            let width = button * names.len() as f32 + gaps(names.len());
+            let group = ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    ui.label(title);
+                    if is_covered {
+                        ui.label(small("Behind your background"));
+                    }
+                });
+                ui.add_space(6.0);
+                widgets::only_when(ui, has_god && !is_covered, |ui| {
+                    choices(ui, title, names, now.unwrap_or(0))
+                })
+            });
+            group.inner
+        };
         let names = [("Banner", "Banner"), ("Temple", "Temple")];
-        let chosen = widgets::only_when(ui, self.prefs.god.is_some(), |ui| {
-            choices(ui, "Style", &names, now.unwrap_or(0))
-        });
-        if let Some(chosen) = chosen {
+        let kinds = [("Smooth", "Smooth"), ("Stone", "Stone"), ("Rough", "Rough")];
+        let (style, wall) = ui
+            .horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = APART;
+                (
+                    group(ui, "Style", &names, style),
+                    group(ui, "Wall", &kinds, wall),
+                )
+            })
+            .inner;
+        if let Some(chosen) = style {
             self.prefs.god_style = styles[chosen];
         }
+        if let Some(chosen) = wall {
+            self.prefs.god_wall = walls[chosen];
+        }
         if self.prefs != before {
+            if self.prefs.god != before.god {
+                self.unrolling = Unrolling::ROLLED_UP;
+            }
             theme::recolor(ui.ctx(), &self.prefs);
             self.save_preferences();
-            self.ask_wall();
             ui.ctx().request_repaint();
         }
     }
@@ -275,7 +333,7 @@ impl LodestoneApp {
                 Some(god) => {
                     let space = Rect::from_center_size(middle, Vec2::splat(width * 0.66));
                     if let Some(picture) = self.god_piece(Piece::SmallSymbol(god)) {
-                        symbol(painter, space, &picture);
+                        painter.add(symbol(space, &picture));
                     }
                 }
                 None => top_bar::cube(painter, middle, width * 0.0055),

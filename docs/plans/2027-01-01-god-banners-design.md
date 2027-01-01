@@ -5,7 +5,7 @@ Date: 1 January 2027. Status: approved. Tried out first in two clickable mock-up
 ## Why
 
 Lodestone looks the same for everybody. Who follows a god can show it, like a skin that you put on yourself. Nobody who
-doesn't choose one sees a difference, except for the new look of Play.
+doesn't choose one sees a difference, except for the new look of Play and a larger stone below the top bar.
 
 ## 1. God banners
 
@@ -16,7 +16,10 @@ doesn't choose one sees a difference, except for the new look of Play.
   chosen client and the ornament under the top bar get the god's colours too. The rest stays as the theme has it.
 - **Temple**: bars, frames, titles and Play follow the god as well.
 
-Style can't be clicked while the god is None.
+Next to it, **Wall**: what the wall behind everything is made of. **Smooth**, **Stone** (default) or **Rough**, the three
+walls of god-banners.
+
+Style and Wall can't be clicked while the god is None.
 
 Every banner has the name of its design, except two: Entity is **Kreath Takla** in Lodestone and Void is **Breach**. The
 row is sorted by the names that it shows.
@@ -24,8 +27,9 @@ row is sorted by the names that it shows.
 - It works in both themes. The cloth and the symbol are the same smooth pictures in Old School; letters and edges stay
   those of the theme.
 - Quick launch has no Play panel, so it gets the wall, the ornament and the colours, but no cloth.
-- The god's wall replaces the chosen background. That choice is kept and comes back with None. The Background page says
-  so while a banner hangs.
+- A background that the user chose goes before the god's wall. Without one the god's wall is there: in the settings
+  "Plain" is then called "None, your god's wall". While a background is chosen, Wall can't be clicked and says why.
+- The running games are on top of the symbol, on a dark backdrop. So the symbol stays where it is when a game starts.
 - Without room for the whole symbol, in a low window, it is left out rather than squeezed. Nothing in the panel moves:
   every button stays where it is today.
 - Text on cloth has to stay readable for every god: at least 4.5 to 1.
@@ -34,14 +38,15 @@ Not included: a banner for each character, and a theme or god that follows the o
 
 ### Unrolling
 
-- While RuneLite downloads, the cloth comes down with it, from a roll that gets thinner. It follows the real percentage
-  calmly: never ahead of it and never back.
+- While RuneLite (or Java, for HDOS) downloads, the cloth comes down with it, from a roll that gets thinner. It follows
+  the real percentage calmly: never ahead of it and never back.
 - The roll lies in front of the cloth, so its front turns down while it comes down, exactly as far as the cloth it lays
   down: a thinner roll turns faster. Rolling up is the same the other way round.
 - After 5 seconds without data, Play says "Waiting for data…". After 30 seconds Lodestone stops, as it does now, and
   the banner hangs again, with the message that exists today.
 - Choosing another god drops its banner in about a second.
-- Not for a download that is done within a second, a normal start, or clients that download in their own window (HDOS,
+- Every download starts with a banner that rolls up. A short one is done by then, and the banner drops at once.
+- Not for a normal start, or what clients download in their own window (HDOS,
   RuneScape). Starting a game never waits for the cloth.
 - With less movement set on the computer, the banner only hangs.
 
@@ -65,7 +70,7 @@ button is above the choices, because the settings cover the real one.
 
 ## How
 
-- **Pictures** in `assets/gods`: one grey cloth, one grey wall and 38 symbols, together less than 1 MB. The grey ones are
+- **Pictures** in `assets/gods`: one grey cloth, three grey walls and 38 symbols, together 1.3 MB. The grey ones are
   coloured while painting, so there is no picture per god. Only the symbol in use is unpacked, and the whole row only
   while its page is open.
 - **`gods.rs`** (new): the list of gods with their three colours (symbol, cloth, wall) and their symbols.
@@ -73,11 +78,11 @@ button is above the choices, because the settings cover the real one.
 - **`ui/theme.rs`**: `now()` returns a palette that belongs to the theme, the god and the style together. Computed when
   one of them changes, not on every frame. Everything that already asks `theme::now()` follows by itself; the fixed
   colours in `surface.rs` for bars, buttons and Play move into the palette.
-- **`ui/banner.rs`** (new): the cloth, the roll and its movement. The movement is a small piece without a window: time
+- **`ui/banner.rs`** (new): the roll and the movement of the cloth. The movement is a small piece without a window: time
   and percentage in, position out. So its tests need no clock and give the same answer at any frame rate.
 - **`ui/wear.rs`** (new): from a wear between 0 and 1 to shapes, always the same ones. The four looks are 0, 1/3, 2/3
   and 1, so there is one drawing and not four.
-- **`preferences.rs`**: `god`, `god_style`, `play_button`, `wear_speed`, `renewal`, `clicks` and `worn_since`. A god or
+- **`preferences.rs`**: `god`, `god_style`, `god_wall`, `play_button`, `wear_speed`, `renewal`, `clicks` and `worn_since`. A god or
   choice that this version doesn't know counts as the default and doesn't damage the rest of the file.
 - **Less movement**: egui doesn't tell, so each system is asked once, when Lodestone starts: `NSWorkspace` on macOS,
   `SystemParametersInfo` on Windows and the desktop's settings portal on Linux. No answer means movement.
@@ -98,14 +103,14 @@ button is above the choices, because the settings cover the real one.
 - No crack touches the text, and a little more wear never changes the picture by more than a little.
 - Renewal around Monday, the first of the month, New Year, a clock that goes back, and after weeks without Lodestone.
 - Contrast for all 38 gods in both styles and both themes.
-- With None, the window is the same as before, apart from Play.
+- With None, the window is the same as before, apart from Play and the larger stone below the top bar.
 - By hand, on macOS, Windows and Linux: how the movement feels, and what it costs while nothing moves (nothing).
 
 ## Other ways
 
 - **38 finished banners as pictures**: no colouring in the code, but at least ten times as large, and the cloth can't
   stretch with the window.
-- **The banners as a download**: a smaller Lodestone, but another thing that can fail, for less than a megabyte.
+- **The banners as a download**: a smaller Lodestone, but another thing that can fail, for little more than a megabyte.
 - **A theme for each god**: the banner is something on top of both themes. As themes it would be 76 of them.
 
 ## Credits

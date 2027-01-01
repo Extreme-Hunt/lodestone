@@ -18,7 +18,7 @@ use super::servers::{self, Servers};
 use super::update::{self, Version};
 use super::{Game, pictures};
 use crate::clients::download::{Reply, Web, sha256_hex};
-use crate::gods::God;
+use crate::gods::{God, GodWall};
 use crate::preferences::Background;
 use crate::{files, log, platform};
 
@@ -39,7 +39,9 @@ const CASTLE: &[u8] = include_bytes!("../../assets/backgrounds/castle.jpg");
 const RUIN: &[u8] = include_bytes!("../../assets/backgrounds/ruin.jpg");
 /// Grey: each god gives them its colours when they are painted.
 const CLOTH: &[u8] = include_bytes!("../../assets/gods/cloth.webp");
-const STONE: &[u8] = include_bytes!("../../assets/gods/wall.webp");
+const SMOOTH: &[u8] = include_bytes!("../../assets/gods/wall_smooth.webp");
+const STONE: &[u8] = include_bytes!("../../assets/gods/wall_stone.webp");
+const ROUGH: &[u8] = include_bytes!("../../assets/gods/wall_rough.webp");
 /// Twice as wide as a banner in the settings.
 const SMALL_CLOTH: u32 = 170;
 /// Twice as wide as a symbol there.
@@ -48,7 +50,7 @@ const SMALL_SYMBOL: u32 = 112;
 /// What the banner of a god is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Piece {
-    Wall,
+    Wall(GodWall),
     Cloth,
     Symbol(God),
     /// For the settings. A large picture looks rough when it is made this small.
@@ -361,7 +363,14 @@ fn god(piece: Piece) -> Option<Got> {
         Some(Got::Symbol(small.into_rgba8()))
     };
     match piece {
-        Piece::Wall => pictures::read(STONE, WALL_WIDTH).map(Got::Picture),
+        Piece::Wall(wall) => {
+            let bytes = match wall {
+                GodWall::Smooth => SMOOTH,
+                GodWall::Stone => STONE,
+                GodWall::Rough => ROUGH,
+            };
+            pictures::read(bytes, WALL_WIDTH).map(Got::Picture)
+        }
         Piece::Cloth => pictures::read(CLOTH, WALL_WIDTH).map(Got::Picture),
         Piece::SmallCloth => pictures::read(CLOTH, SMALL_CLOTH).map(Got::Picture),
         Piece::Symbol(god) => symbol(god, u32::MAX),
@@ -528,7 +537,9 @@ mod tests {
             Some(Got::Symbol(symbol)) => symbol.dimensions(),
             _ => panic!("{piece:?}"),
         };
-        assert_eq!(size(Piece::Wall), (1600, 770));
+        for wall in [GodWall::Smooth, GodWall::Stone, GodWall::Rough] {
+            assert_eq!(size(Piece::Wall(wall)), (1600, 770), "{wall:?}");
+        }
         assert_eq!(size(Piece::Cloth), (584, 1556));
         assert_eq!(size(Piece::SmallCloth).0, SMALL_CLOTH);
         let (width, height) = size(Piece::Symbol(God::Saradomin));

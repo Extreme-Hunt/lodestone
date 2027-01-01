@@ -70,7 +70,10 @@
    - [x] Play button: second round, three reviewers, against the list of concerns. A start that fails no longer counts
    - [ ] Play button: tried by hand (smoke test P56 and P57)
    - [x] [Plan](plans/2027-01-01-gods-plan.md) for the gods
-   - [x] Gods: pictures, page in Settings, Banner and Temple
+   - [x] Gods: pictures, page in Settings, Banner and Temple, three walls
    - [ ] Gods: tried by hand (smoke test P58 and P59)
-   - [ ] Unrolling
+   - [x] [Plan](plans/2027-01-01-unrolling-plan.md) for the unrolling
+   - [x] Unrolling: with a download and when another god is chosen
+   - [x] Unrolling: one reviewer, 2 medium and 3 small points, all fixed
+   - [ ] Unrolling: tried by hand (smoke test P60 and P61)
    - [ ] Review, and tried on macOS, Windows and Linux

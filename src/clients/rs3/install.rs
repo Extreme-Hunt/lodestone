@@ -87,18 +87,19 @@ impl<F: Fetch> Rs3Installer for FetchInstaller<F> {
 }
 
 pub trait Fetch: Send + Sync {
-    fn get(&self, url: &Url) -> Result<Vec<u8>, Rs3Error>;
+    /// Calls `received` each time that data comes in.
+    fn get(&self, url: &Url, received: &dyn Fn()) -> Result<Vec<u8>, Rs3Error>;
 }
 
 /// Everything comes from one host, so there `HttpWeb::without_redirects`.
 impl Fetch for HttpWeb {
-    fn get(&self, url: &Url) -> Result<Vec<u8>, Rs3Error> {
+    fn get(&self, url: &Url, received: &dyn Fn()) -> Result<Vec<u8>, Rs3Error> {
         let limit = if url.path().ends_with(".solidpiece") {
             MAX_PIECE_DOWNLOAD
         } else {
             MAX_DOCUMENT
         };
-        Ok(Web::get(self, url, limit, &|_| {})?.body)
+        Ok(Web::get(self, url, limit, &|_| received())?.body)
     }
 }
 
@@ -203,7 +204,7 @@ pub enum InstallOutcome {
 }
 
 fn fetch_doc(fetch: &dyn Fetch, url: &Url) -> Result<serde_json::Value, Rs3Error> {
-    let bytes = fetch.get(url)?;
+    let bytes = fetch.get(url, &|| {})?;
     let text = std::str::from_utf8(&bytes)
         .map_err(|_| Rs3Error::Malformed("document is not UTF-8".into()))?;
     decode_jwt_payload(text)
@@ -296,13 +297,16 @@ fn stage_and_swap(
 ) -> Result<(), Rs3Error> {
     let mut pieces = Vec::with_capacity(meta.digests.len());
     let mut done = 0u64;
+    let share = |done: u64| (done as f32 / total.max(1) as f32).min(1.0);
     progress(0.0);
     for digest in &meta.digests {
         let url = piece_url(&catalog.base_url, &catalog.piece_format, digest);
         if url.scheme() != "https" || url.host_str() != catalog.base_url.host_str() {
             return Err(Rs3Error::BadUrl(url.to_string()));
         }
-        let piece = decode_piece(&fetch.get(&url)?, digest)?;
+        // A piece counts when it is there. Until then this shows that data comes in.
+        let piece = fetch.get(&url, &|| progress(share(done)))?;
+        let piece = decode_piece(&piece, digest)?;
         done += piece.len() as u64;
         if done > total {
             return Err(Rs3Error::SizeMismatch {
@@ -311,7 +315,7 @@ fn stage_and_swap(
             });
         }
         pieces.push(piece);
-        progress((done as f32 / total.max(1) as f32).min(1.0));
+        progress(share(done));
     }
 
     if staging.exists() {
@@ -640,7 +644,8 @@ pub mod tests {
     }
 
     impl Fetch for FakeFetch {
-        fn get(&self, url: &Url) -> Result<Vec<u8>, Rs3Error> {
+        fn get(&self, url: &Url, received: &dyn Fn()) -> Result<Vec<u8>, Rs3Error> {
+            received();
             self.calls.lock().unwrap().push(url.to_string());
             self.docs
                 .get(url.as_str())
@@ -754,6 +759,27 @@ pub mod tests {
             Err(Rs3Error::Malformed(_))
         ));
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_slow_piece_shows_that_data_still_comes_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        let told = std::cell::RefCell::new(vec![]);
+        let tell = |part| told.borrow_mut().push(part);
+        let layout = Layout {
+            parts: &[Part {
+                name: "RuneScape.app",
+                verify: |_| Ok(()),
+            }],
+            ..LAYOUT
+        };
+        ensure_installed(&synthetic(), &layout, tmp.path(), None, &tell).unwrap();
+        let told = told.into_inner();
+        // At the start, twice for each piece, and when it is in its place.
+        let pieces = told.len() - 2;
+        assert!(pieces >= 2 && pieces.is_multiple_of(2), "{told:?}");
+        assert_eq!(told[..2], [0.0, 0.0], "the first piece isn't there yet");
+        assert!(told.is_sorted() && told.ends_with(&[1.0, 1.0]), "{told:?}");
     }
 
     #[test]

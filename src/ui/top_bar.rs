@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 
 use super::app::{Dialog, LodestoneApp, Task};
-use super::{settings, surface, theme, widgets};
+use super::{surface, theme, widgets};
 use crate::controller::Command;
 use crate::feeds::Game;
 
@@ -57,15 +57,12 @@ impl LodestoneApp {
 
     /// On the edge, the stone between two compass needles: a lodestone is what
     /// the first compasses were made with. They hang over what is below the
-    /// bar. With a banner the symbol is in the stone, which is larger when
-    /// nothing is right below it.
+    /// bar. With a banner the symbol is in the stone. It is smaller when a
+    /// notice is right below it.
     pub(super) fn ornament(&mut self, ui: &egui::Ui, bar: Rect, has_room: bool) {
         let painter = ui.painter();
         let center = bar.with_min_y(bar.bottom() - EDGE).center();
-        let size = match self.prefs.god {
-            Some(_) if has_room => 24.0,
-            _ => 13.5,
-        };
+        let size = if has_room { 24.0 } else { 13.5 };
         let shape = |points: Vec<Pos2>, color, stroke| {
             painter.add(Shape::convex_polygon(points, color, stroke));
         };
@@ -82,7 +79,7 @@ impl LodestoneApp {
         let frame = Stroke::new(1.8, theme::now().needle[0]);
         let Some(god) = self.prefs.god else {
             shape(corners, Color32::from_gray(0x1B), frame);
-            return cube(painter, center, 0.2);
+            return cube(painter, center, size / 67.5);
         };
         let cloth = theme::hex(god.colors().cloth);
         shape(corners, theme::mix(cloth, Color32::BLACK, 0.45), frame);
@@ -130,7 +127,7 @@ impl LodestoneApp {
         paint_gear(ui.painter(), center, link_color(&gear));
         widgets::focus_ring(ui, &gear);
         if gear.clicked() {
-            self.open_dialog(Dialog::Settings(settings::Page::General), &gear, gear.id);
+            self.open_dialog(Dialog::Settings(self.settings_page), &gear, gear.id);
         }
     }
 

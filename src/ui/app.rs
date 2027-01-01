@@ -18,6 +18,8 @@ use eframe::egui::{
 use image::RgbImage;
 use url::Url;
 
+use super::banner::Unrolling;
+use super::settings::Page;
 use super::status::Light;
 use super::updating::Updating;
 use super::wear::Wearing;
@@ -33,6 +35,7 @@ use crate::feeds::notice::{Notice, Restart};
 use crate::feeds::servers::Servers;
 use crate::feeds::update::Version;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
+use crate::gods::GodWall;
 use crate::platform;
 use crate::preferences::{Background, Chosen, Lost, Preferences, Saver, Theme};
 use crate::settings::AccountEntry;
@@ -147,7 +150,7 @@ pub(super) enum Picture {
 }
 
 pub(super) enum Dialog {
-    Settings(super::settings::Page),
+    Settings(Page),
     Account { sub: String, removing: bool },
 }
 
@@ -202,6 +205,32 @@ pub(super) struct RunningGame {
     pub front: Option<Front>,
 }
 
+/// A download that goes on. The times are those of egui, in seconds.
+pub(super) struct Download {
+    /// From 0 to 1.
+    pub(super) part: f32,
+    /// When data last came in. Filled in when the window is drawn: the clock
+    /// stands still while it is hidden.
+    latest: Option<f64>,
+}
+
+impl Download {
+    const SILENT: f64 = 5.0;
+
+    /// Nothing comes in, while there is more to come.
+    pub(super) fn is_silent(&self, now: f64) -> bool {
+        let is_late = self.latest.is_some_and(|at| now - at >= Self::SILENT);
+        self.part < 1.0 && is_late
+    }
+
+    /// Returns when it becomes silent, if nothing else happens.
+    fn look(&mut self, now: f64) -> Option<Duration> {
+        let latest = *self.latest.get_or_insert(now);
+        let left = latest + Self::SILENT - now;
+        (left > 0.0).then(|| Duration::from_secs_f64(left))
+    }
+}
+
 pub struct LodestoneApp {
     commands: Sender<Command>,
     events: Receiver<Event>,
@@ -214,6 +243,7 @@ pub struct LodestoneApp {
     pub(super) less_motion: Arc<AtomicBool>,
     /// What Play looks like now.
     pub(super) wearing: Wearing,
+    pub(super) unrolling: Unrolling,
     startup: Box<dyn Startup>,
     tray: Option<Box<dyn Tray>>,
     pub(super) updater: Option<Arc<dyn Updater>>,
@@ -255,7 +285,7 @@ pub struct LodestoneApp {
     /// `Idle` of its own.
     pub(super) queued: usize,
     pub(super) busy_text: String,
-    pub(super) progress: Option<f32>,
+    pub(super) download: Option<Download>,
     pub(super) worker_gone: bool,
     placed: bool,
     /// To go back to from Quick launch.
@@ -273,8 +303,12 @@ pub struct LodestoneApp {
     restarts: BTreeMap<Game, Restart>,
     wall: Option<(Background, TextureHandle)>,
     pub(super) god_pictures: HashMap<Piece, Picture>,
+    /// Where the settings open: as they were left.
+    pub(super) settings_page: Page,
     /// The page with the banners has scrolled to the one that hangs.
     pub(super) god_found: bool,
+    /// The wall of a god that was painted last.
+    pub(super) painted_wall: GodWall,
     /// The background that is being loaded, and what to go back to.
     pub(super) wall_wanted: Option<Background>,
     /// A picture of the user's own is being read and copied.
@@ -341,7 +375,8 @@ impl LodestoneApp {
             starts: VecDeque::new(),
             queued: 0,
             busy_text: String::new(),
-            progress: None,
+            download: None,
+            unrolling: Unrolling::HANGS,
             worker_gone: false,
             placed: false,
             full_size: None,
@@ -356,7 +391,9 @@ impl LodestoneApp {
             restarts: BTreeMap::new(),
             wall: None,
             god_pictures: HashMap::new(),
+            settings_page: Page::General,
             god_found: false,
+            painted_wall: GodWall::default(),
             wall_wanted: None,
             copying_wall: false,
             previews: BTreeMap::new(),
@@ -398,7 +435,7 @@ impl LodestoneApp {
 
     pub(super) fn send(&mut self, task: Task, command: Command) {
         self.message = None;
-        self.progress = None;
+        self.download = None;
         self.busy_text.clear();
         if self.commands.send(command).is_ok() {
             self.task = Some(task);
@@ -539,10 +576,15 @@ impl LodestoneApp {
                 self.old_school_version = old_school_version;
             }
             Event::Busy(text) => {
-                self.progress = None;
+                self.download = None;
                 self.busy_text = text;
             }
-            Event::Progress(p) => self.progress = Some(p.clamp(0.0, 1.0)),
+            Event::Progress(part) => {
+                self.download = Some(Download {
+                    part: part.clamp(0.0, 1.0),
+                    latest: None,
+                });
+            }
             // With several starts in a row, what went wrong with one stays
             // readable while the next one succeeds. A click clears it.
             Event::Info(_) if self.message.as_ref().is_some_and(|m| m.is_error) => {}
@@ -607,7 +649,7 @@ impl LodestoneApp {
         if let Some(Task::Launch(_)) = self.task.take() {
             self.starts.pop_front();
         }
-        self.progress = None;
+        self.download = None;
         self.busy_text.clear();
         if self.queued > 0 {
             self.queued -= 1;
@@ -765,10 +807,9 @@ impl LodestoneApp {
         self.pictures.retain(|url, _| used.contains(&url));
     }
 
-    /// The chosen background, unless a banner covers it.
+    /// The chosen background.
     pub(super) fn ask_wall(&mut self) {
-        let is_seen = self.prefs.god.is_none() && self.prefs.background != Background::Plain;
-        if is_seen && self.wall.is_none() {
+        if self.prefs.background != Background::Plain && self.wall.is_none() {
             self.loader.ask(Want::Wall(self.prefs.background));
         }
     }
@@ -1133,7 +1174,7 @@ impl LodestoneApp {
         match self.starts.iter().position(|s| s == start) {
             None => StartState::Ready,
             Some(0) if self.task == Some(Task::Launch(start.client.game())) => {
-                StartState::Starting(self.progress)
+                StartState::Starting(self.progress())
             }
             Some(_) => StartState::Waiting,
         }
@@ -1406,6 +1447,7 @@ impl LodestoneApp {
         self.take_failures();
         self.load_what_is_due(&ctx);
         self.follow_wear(&ctx);
+        self.follow_download(&ctx);
         self.drop_god_pieces();
 
         let window = ui.max_rect();
@@ -1419,9 +1461,9 @@ impl LodestoneApp {
         body.min.y += self.update_bar(ui, body, is_first);
         let side = if wide { 310.0 } else { 270.0 };
         let (left, right) = body.split_left_right_at_x(body.right() - side);
-        match (self.prefs.god, &self.wall) {
-            (Some(god), _) => self.god_wall(ui.painter(), body, god),
-            (None, Some((_, wall))) => widgets::cover(ui.painter(), body, wall),
+        match (&self.wall, self.prefs.god) {
+            (Some((_, wall)), _) => widgets::cover(ui.painter(), body, wall),
+            (None, Some(god)) => self.god_wall(ui.painter(), body, god),
             (None, None) => surface::plain(ui.painter(), body),
         }
         if self.prefs.simple_view {
@@ -1450,6 +1492,29 @@ impl LodestoneApp {
             .wearing
             .follow(wear, ctx.input(|i| i.stable_dt).min(0.1))
         {
+            ctx.request_repaint();
+        }
+    }
+
+    pub(super) fn progress(&self) -> Option<f32> {
+        self.download.as_ref().map(|download| download.part)
+    }
+
+    /// Lets the banner come down with the download of a game that starts.
+    fn follow_download(&mut self, ctx: &egui::Context) {
+        let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.1)));
+        let is_start = matches!(self.task, Some(Task::Launch(_)));
+        let mut download = self.download.as_mut().filter(|_| is_start);
+        if let Some(next) = download.as_mut().and_then(|d| d.look(now)) {
+            ctx.request_repaint_after(next);
+        }
+        let part = download.map(|download| download.part);
+        if self.less_motion.load(Ordering::Relaxed) {
+            self.unrolling = Unrolling::HANGS;
+        } else if self.prefs.god.is_none() || self.prefs.simple_view {
+            // Nobody sees it. When Home opens it is where it has to be.
+            self.unrolling = Unrolling::at(part);
+        } else if self.unrolling.follow(part, dt) {
             ctx.request_repaint();
         }
     }

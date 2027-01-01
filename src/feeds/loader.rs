@@ -20,6 +20,7 @@ use super::{Game, pictures};
 use crate::clients::download::{Reply, Web, sha256_hex};
 use crate::clients::game_log::{Logs, Start};
 use crate::gods::{God, GodWall};
+use crate::graphics::Found;
 use crate::preferences::Background;
 use crate::{files, log, platform};
 
@@ -80,6 +81,7 @@ pub enum Want {
     GameLog(String),
     /// Which of these are there.
     Folders(Vec<PathBuf>),
+    Graphics,
 }
 
 pub enum Got {
@@ -95,6 +97,11 @@ pub enum Got {
     Starts(Vec<Start>),
     GameLog(String),
     Folders(Vec<PathBuf>),
+    Graphics {
+        found: Found,
+        /// On which card RuneLite ran the last time.
+        runelite: Option<String>,
+    },
 }
 
 /// What was asked, and what came of it. `None` when it failed.
@@ -171,7 +178,8 @@ impl Loader {
             | Want::God(_)
             | Want::Starts
             | Want::GameLog(_)
-            | Want::Folders(_) => true,
+            | Want::Folders(_)
+            | Want::Graphics => true,
             Want::News(_)
             | Want::Notice(_)
             | Want::Servers(_)
@@ -208,6 +216,8 @@ pub struct Sources {
     pub walls: PathBuf,
     pub failing: Failing,
     pub logs: Logs,
+    /// Looks for the graphics cards.
+    pub graphics: Box<dyn Fn() -> Found + Send + Sync>,
 }
 
 /// Which addresses fail, and why. Only something new goes to the log: without
@@ -271,6 +281,10 @@ impl Sources {
                 let there = all.iter().filter(|folder| folder.is_dir());
                 Some(Got::Folders(there.cloned().collect()))
             }
+            Want::Graphics => Some(Got::Graphics {
+                found: (self.graphics)(),
+                runelite: self.logs.card_of_runelite(),
+            }),
         }
     }
 
@@ -439,6 +453,7 @@ mod tests {
         let sources = Sources {
             web: Box::new(FakeWeb(body.to_vec(), asked.clone())),
             answers: Box::new(|_| true),
+            graphics: Box::new(Found::default),
             cache: dir.join("cache"),
             walls: dir.join("walls"),
             logs: Logs::new(dir.join("logs"), dir),

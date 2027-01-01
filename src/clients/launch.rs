@@ -154,9 +154,11 @@ impl Way<'_> {
     /// See `spawn_detached_then`.
     pub fn start_then(
         &self,
-        game: Command,
+        mut game: Command,
         then: impl FnOnce() + Send + 'static,
     ) -> Result<Running, LaunchError> {
+        // Before the launch command, so that its own variables win.
+        platform::use_graphics(&mut game, self.wrapper.graphics());
         spawn_detached_then(
             self.wrapper.around(game),
             self.log,

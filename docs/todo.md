@@ -97,3 +97,10 @@
    - [x] Fourth round, two reviewers: nothing important, 7 small points, all fixed
    - [x] Fifth round, one reviewer: nothing important, 4 small points, all fixed; the tests take 22 seconds instead of 106
    - [ ] Tried by hand
+13. **Graphics**: [design](plans/2027-01-01-graphics-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] The cards, the choice on Windows and Linux, the fix for RuneScape, and the page
+   - [x] Sharp text in RuneLite on Windows: already there, so no setting (see the design)
+   - [x] README, CHANGELOG and smoke test
+   - [ ] Review
+   - [ ] Tried by hand (smoke test P69 to P73)

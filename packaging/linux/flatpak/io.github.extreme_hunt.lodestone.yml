@@ -20,6 +20,8 @@ finish-args:
   # RuneLite's notifications, and what it tells Discord.
   - --talk-name=org.freedesktop.Notifications
   - --filesystem=xdg-run/discord-ipc-0
+  # Tells how to start a game on the other graphics card. It changes nothing.
+  - --system-talk-name=net.hadess.SwitcherooControl
 modules:
   - name: lodestone
     buildsystem: simple

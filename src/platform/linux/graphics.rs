@@ -1,0 +1,257 @@
+//! Which graphics card a program uses: variables that the driver reads. What
+//! they are, the system's own service says.
+
+use std::path::Path;
+use std::process::Command;
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+use zbus::{Connection, OwnedVariant, Proxy};
+
+use super::flatpak;
+use crate::graphics::{Card, Driver, Found, Graphics, Kind};
+
+const SERVICE: &str = "net.hadess.SwitcherooControl";
+/// A game shouldn't wait for a service that doesn't answer.
+const AT_MOST: Duration = Duration::from_secs(3);
+/// What the service may set. A variable can also load code into a program.
+const KNOWN: [&str; 7] = [
+    "DRI_PRIME",
+    "MESA_VK_DEVICE_SELECT",
+    "VK_LOADER_DRIVERS_SELECT",
+    "__GLX_VENDOR_LIBRARY_NAME",
+    "__NV_PRIME_RENDER_OFFLOAD",
+    "__NV_PRIME_RENDER_OFFLOAD_PROVIDER",
+    "__VK_LAYER_NV_optimus",
+];
+/// Jagex's own advice: OpenGL by way of Vulkan.
+const FIX: [(&str, &str); 2] = [
+    ("MESA_LOADER_DRIVER_OVERRIDE", "zink"),
+    ("GALLIUM_DRIVER", "zink"),
+];
+/// The driver in the kernel, which a sandbox shares.
+const NVIDIA: &str = "/proc/driver/nvidia/version";
+/// The drivers of a Flatpak.
+const DRIVERS: &str = "/usr/lib/x86_64-linux-gnu/GL";
+
+#[derive(Debug, Clone, PartialEq)]
+struct Way {
+    kind: Kind,
+    variables: Vec<(String, String)>,
+}
+
+pub fn graphics(cards: Vec<Card>) -> Found {
+    let ways = ways();
+    let has = |kind| ways.iter().any(|way| way.kind == kind);
+    let nvidia = nvidia_version();
+    Found {
+        can_choose: has(Kind::Fast) && has(Kind::Economical),
+        driver: nvidia
+            .as_deref()
+            .filter(|_| flatpak::id().is_some())
+            .map(|version| driver(version, Path::new(DRIVERS))),
+        needs_fix: needs_fix(nvidia.as_deref()),
+        cards,
+    }
+}
+
+pub fn use_graphics(game: &mut Command, graphics: Graphics) {
+    match graphics {
+        Graphics::Any => {}
+        Graphics::Card(kind) => match ways().into_iter().find(|way| way.kind == kind) {
+            Some(way) => {
+                game.envs(way.variables);
+            }
+            None => crate::log::note(
+                "choosing a graphics card",
+                &"the system no longer offers it",
+            ),
+        },
+        // The same settings can be used on another computer or desktop.
+        Graphics::NvidiaFix if needs_fix(nvidia_version().as_deref()) => {
+            game.envs(FIX);
+        }
+        Graphics::NvidiaFix => {}
+    }
+}
+
+fn needs_fix(nvidia: Option<&str>) -> bool {
+    let is_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty());
+    nvidia.is_some() && is_wayland
+}
+
+fn nvidia_version() -> Option<String> {
+    version_in(&std::fs::read_to_string(NVIDIA).ok()?)
+}
+
+/// "580.95.05" from a line with much more.
+fn version_in(text: &str) -> Option<String> {
+    let line = text.lines().find(|line| line.starts_with("NVRM"))?;
+    let is_version = |word: &&str| {
+        let parts = word.split('.');
+        word.contains('.') && { parts }
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    line.split_whitespace().find(is_version).map(str::to_owned)
+}
+
+/// Flatpak has a package for every version, and games only work with the same.
+fn driver(version: &str, drivers: &Path) -> Driver {
+    let name = format!("nvidia-{}", version.replace('.', "-"));
+    if drivers.join(&name).is_dir() {
+        Driver::Fits {
+            version: version.into(),
+        }
+    } else {
+        Driver::Missing {
+            command: format!("flatpak install flathub org.freedesktop.Platform.GL.{name}"),
+        }
+    }
+}
+
+/// Empty without the service.
+fn ways() -> Vec<Way> {
+    let (tell, told) = channel();
+    std::thread::spawn(move || {
+        let answer = zbus::block_on(async { ask(&Connection::system().await?).await });
+        let _ = tell.send(answer.unwrap_or_default());
+    });
+    told.recv_timeout(AT_MOST).unwrap_or_default()
+}
+
+type Properties = std::collections::HashMap<String, OwnedVariant>;
+
+async fn ask(bus: &Connection) -> zbus::Result<Vec<Way>> {
+    let service = Proxy::new(bus, SERVICE, "/net/hadess/SwitcherooControl", SERVICE).await?;
+    let cards: Vec<Properties> = service.get_property("GPUs").await?;
+    Ok(cards.iter().filter_map(way).collect())
+}
+
+fn way(card: &Properties) -> Option<Way> {
+    let is = |name: &str| card.get(name).and_then(|value| bool::try_from(value).ok());
+    // Older versions only tell which one the desktop uses.
+    let is_fast = is("Discrete").or(is("Default").map(|is_default| !is_default))?;
+    let words = card.get("Environment")?.try_clone().ok()?;
+    let words = Vec::<String>::try_from(words).ok()?;
+    let pairs = words.as_chunks::<2>().0.iter();
+    let known = pairs.filter(|[name, _]| KNOWN.contains(&name.as_str()));
+    Some(Way {
+        kind: if is_fast {
+            Kind::Fast
+        } else {
+            Kind::Economical
+        },
+        variables: known
+            .map(|[name, value]| (name.clone(), value.clone()))
+            .collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use zbus::Variant;
+
+    use super::*;
+
+    fn card(about: &[(&str, bool)], environment: &[&str]) -> Properties {
+        let environment: Vec<String> = environment.iter().map(|word| (*word).into()).collect();
+        let about = about.iter().map(|(name, is)| (*name, Variant::from(*is)));
+        about
+            .chain([("Environment", Variant::from(environment))])
+            .map(|(name, value)| (name.to_owned(), value.try_into().unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn only_known_variables_are_taken_from_the_service() {
+        let found = way(&card(
+            &[("Default", false), ("Discrete", true)],
+            &[
+                "__NV_PRIME_RENDER_OFFLOAD",
+                "1",
+                "LD_PRELOAD",
+                "/evil.so",
+                "DRI_PRIME",
+            ],
+        ));
+        let wanted = Way {
+            kind: Kind::Fast,
+            variables: vec![("__NV_PRIME_RENDER_OFFLOAD".into(), "1".into())],
+        };
+        assert_eq!(found, Some(wanted));
+    }
+
+    #[test]
+    fn an_older_service_only_tells_which_one_the_desktop_uses() {
+        let kind = |is_default| way(&card(&[("Default", is_default)], &[])).unwrap().kind;
+        assert_eq!(kind(true), Kind::Economical);
+        assert_eq!(kind(false), Kind::Fast);
+        assert_eq!(way(&card(&[], &[])), None);
+    }
+
+    #[test]
+    fn the_version_of_nvidias_driver_is_found() {
+        for line in [
+            "NVRM version: NVIDIA UNIX x86_64 Kernel Module  580.95.05  Tue Sep 23 10:11:16 UTC 2025",
+            "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  580.95.05  Release Build",
+        ] {
+            let text = format!("{line}\nGCC version:  gcc version 14.2.1\n");
+            assert_eq!(version_in(&text).as_deref(), Some("580.95.05"));
+        }
+        assert_eq!(version_in("GCC version:  gcc version 14.2.1"), None);
+        assert_eq!(version_in(""), None);
+    }
+
+    #[test]
+    fn a_sandbox_needs_the_same_driver() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("nvidia-570-10")).unwrap();
+        let command = "flatpak install flathub org.freedesktop.Platform.GL.nvidia-580-95-05";
+        let missing = Driver::Missing {
+            command: command.into(),
+        };
+        assert_eq!(driver("580.95.05", dir.path()), missing);
+        let fits = Driver::Fits {
+            version: "570.10".into(),
+        };
+        assert_eq!(driver("570.10", dir.path()), fits);
+    }
+
+    #[test]
+    fn a_game_gets_nothing_unless_it_is_asked_for() {
+        let mut game = Command::new("game");
+        use_graphics(&mut game, Graphics::Any);
+        assert_eq!(game.get_envs().count(), 0);
+    }
+
+    struct Service;
+
+    #[zbus::interface(name = "net.hadess.SwitcherooControl")]
+    impl Service {
+        #[zbus(property, name = "GPUs")]
+        fn gpus(&self) -> Vec<Properties> {
+            vec![
+                card(&[("Discrete", false)], &["DRI_PRIME", "pci-0000_00_02_0"]),
+                card(&[("Discrete", true)], &["DRI_PRIME", "pci-0000_01_00_0"]),
+            ]
+        }
+    }
+
+    /// `dbus-run-session -- cargo test --lib platform::linux -- --ignored`
+    #[test]
+    #[ignore = "needs an empty D-Bus session"]
+    fn the_service_is_understood() {
+        let found = zbus::block_on(async {
+            let builder = zbus::connection::Builder::session()?.name(SERVICE)?;
+            let builder = builder.serve_at("/net/hadess/SwitcherooControl", Service)?;
+            let _service = builder.build().await?;
+            ask(&Connection::session().await?).await
+        });
+        let fast = found
+            .unwrap()
+            .into_iter()
+            .find(|way| way.kind == Kind::Fast);
+        let wanted = [("DRI_PRIME".to_owned(), "pci-0000_01_00_0".to_owned())];
+        assert_eq!(fast.unwrap().variables, wanted);
+    }
+}

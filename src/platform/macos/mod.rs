@@ -27,6 +27,7 @@ use crate::auth::consts::STORE_SERVICE;
 use crate::clients::download::HttpWeb;
 use crate::clients::rs3::install::{FetchInstaller, Layout, Part};
 use crate::clients::{Launcher, Program, Rs3Installer};
+use crate::graphics::{Card, Found, Graphics};
 use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
 
@@ -41,6 +42,20 @@ pub const STARTUP_HINT: Option<&str> =
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again";
 /// The user may choose a RuneLite.app instead of the official one.
 pub const CHOOSES_RUNELITE: bool = true;
+/// macOS chooses the graphics card, and no program can change that.
+pub const HAS_GRAPHICS: bool = false;
+/// Below the choice of a graphics card.
+pub const GRAPHICS_HINT: &str = "";
+
+pub fn graphics(cards: Vec<Card>) -> Found {
+    Found {
+        cards,
+        ..Found::default()
+    }
+}
+
+pub fn use_graphics(_: &mut std::process::Command, _: Graphics) {}
+
 pub const RS3_ENTRY: &str = "RuneScape.app";
 pub const RS3_DOWNLOAD_SIZE: &str = "~15 MB";
 

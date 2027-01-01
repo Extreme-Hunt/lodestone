@@ -179,11 +179,11 @@ impl LodestoneApp {
                 }
             });
             if can_stop {
-                let salt = &character.account_id;
+                let key = &character.account_id;
                 let place = below.with_min_x(below.right() - STOP + 8.0);
                 let spoken = format!("Stop {name}");
-                if stop_text(ui, place, Align::Min, "Stop", &spoken, salt) {
-                    self.ask_to_stop(ui, stoppable, salt);
+                if stop_text(ui, place, Align::Min, "Stop", &spoken, key) {
+                    self.ask_to_stop(ui, stoppable, key);
                 }
             }
             if is_stopping {

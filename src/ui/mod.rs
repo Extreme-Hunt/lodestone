@@ -5,6 +5,7 @@ mod account;
 mod app;
 mod banner;
 mod gods;
+mod graphics;
 mod makeover;
 mod messages;
 mod news;
@@ -131,6 +132,7 @@ pub fn run() {
             open_address: Arc::new(platform::open_address),
             today: Box::new(platform::local_day),
             less_motion: less_motion(),
+            has_graphics: platform::HAS_GRAPHICS,
             startup: platform::startup(&exe),
             tray: platform::tray(&platform::settings_dir(), wake()),
             updater: updater(&exe),
@@ -187,6 +189,7 @@ fn sources(logs: Logs) -> Sources {
         walls: platform::settings_dir().join("backgrounds"),
         failing: Default::default(),
         logs,
+        graphics: Box::new(crate::graphics::look),
     }
 }
 

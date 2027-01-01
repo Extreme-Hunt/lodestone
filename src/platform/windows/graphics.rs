@@ -82,6 +82,7 @@ impl List {
         });
         let mut gone = vec![];
         ours.retain(|program, _| {
+            // One that is still to be downloaded keeps its line.
             let path = Path::new(program);
             let stays = wanted.is_some() && (path.is_file() || programs.iter().any(|p| p == path));
             if !stays {
@@ -222,6 +223,14 @@ mod tests {
         list.choose(None, &[]).unwrap();
         assert_eq!(now(&other), None);
         assert_eq!(now(&users).as_deref(), Some("GpuPreference=1;"));
+
+        // A record that can't be read isn't an empty one.
+        let record = std::fs::read(&list.ours).unwrap();
+        std::fs::remove_file(&list.ours).unwrap();
+        std::fs::create_dir(&list.ours).unwrap();
+        assert!(list.choose(Some(Kind::Fast), &both).is_err());
+        std::fs::remove_dir(&list.ours).unwrap();
+        std::fs::write(&list.ours, record).unwrap();
 
         // When the record can't be written, nothing stays that looks like the
         // user's own.

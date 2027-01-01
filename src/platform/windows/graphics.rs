@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{RS3_ENTRY, game_folders, games_home, registry, settings_dir};
+use crate::clients::hdos;
 use crate::files;
 use crate::graphics::{Card, Found, Graphics, Kind};
 
@@ -45,14 +46,18 @@ pub fn use_graphics(game: &mut Command, graphics: Graphics) {
 
 /// The game, and what it starts to draw with. That may not be there yet: both
 /// download it the first time.
-fn programs(game: &Command, hdos: &Path, jagex: &[PathBuf]) -> Vec<PathBuf> {
+fn programs(game: &Command, hdos_home: &Path, jagex: &[PathBuf]) -> Vec<PathBuf> {
     let program = Path::new(game.get_program());
     let mut all = vec![program.to_owned()];
     if program.file_name() == Some(OsStr::new(RS3_ENTRY)) {
         all.extend(jagex.iter().map(|dir| dir.join(r"launcher\rs2client.exe")));
     }
-    if game.get_args().any(|arg| Path::new(arg).starts_with(hdos)) {
-        all.extend(["java.exe", "javaw.exe"].map(|name| hdos.join(r"jre\bin").join(name)));
+    let launcher = Some(OsStr::new(hdos::LAUNCHER));
+    if game
+        .get_args()
+        .any(|arg| Path::new(arg).file_name() == launcher)
+    {
+        all.extend(["java.exe", "javaw.exe"].map(|name| hdos_home.join(r"jre\bin").join(name)));
     }
     // Windows compares the text, and only writes `\`.
     all.iter().map(|path| path.components().collect()).collect()
@@ -66,7 +71,7 @@ struct List {
 
 impl List {
     fn choose(&self, kind: Option<Kind>, programs: &[PathBuf]) -> io::Result<()> {
-        let before = self.ours();
+        let before = self.ours()?;
         let now = |program: &str| registry::text(&self.key, OsStr::new(program));
         let mut ours = before.clone();
         // What changed since then, the user did.
@@ -110,16 +115,16 @@ impl List {
         Ok(())
     }
 
-    fn ours(&self) -> BTreeMap<String, String> {
-        let read = match std::fs::read(&self.ours) {
-            Ok(file) => serde_json::from_slice(&file).map_err(io::Error::from),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return BTreeMap::new(),
-            Err(e) => Err(e),
+    fn ours(&self) -> io::Result<BTreeMap<String, String>> {
+        let file = match std::fs::read(&self.ours) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            // Perhaps only for a moment. It must not be written over.
+            file => file?,
         };
-        read.unwrap_or_else(|e| {
+        Ok(serde_json::from_slice(&file).unwrap_or_else(|e| {
             crate::log::note("reading graphics.json", &e);
             BTreeMap::new()
-        })
+        }))
     }
 }
 
@@ -140,7 +145,7 @@ mod tests {
         };
         let mut java = Command::new(Path::new(r"C:\games\java").join("bin/java.exe"));
         assert_eq!(all(&java), [r"C:\games\java\bin\java.exe"]);
-        java.arg("-jar").arg(hdos.join("launcher.jar"));
+        java.arg("-jar").arg(r"C:\other\hdos-launcher.jar");
         let hdos = [
             r"C:\games\java\bin\java.exe",
             r"C:\games\hdos\jre\bin\java.exe",
@@ -201,6 +206,15 @@ mod tests {
         std::fs::remove_file(&old).unwrap();
         list.choose(Some(Kind::Fast), &[]).unwrap();
         assert_eq!(now(&old), None);
+        // One that is still to be downloaded gets its choice before that.
+        let later = dir.path().join("later.exe");
+        for _ in 0..2 {
+            list.choose(Some(Kind::Fast), std::slice::from_ref(&later))
+                .unwrap();
+            assert_eq!(now(&later).as_deref(), FAST);
+        }
+        list.choose(Some(Kind::Fast), &[]).unwrap();
+        assert_eq!(now(&later), None);
         // And so does every choice when the system chooses again.
         let other = program("other.exe");
         list.choose(Some(Kind::Fast), std::slice::from_ref(&other))
@@ -208,5 +222,14 @@ mod tests {
         list.choose(None, &[]).unwrap();
         assert_eq!(now(&other), None);
         assert_eq!(now(&users).as_deref(), Some("GpuPreference=1;"));
+
+        // When the record can't be written, nothing stays that looks like the
+        // user's own.
+        list.choose(Some(Kind::Fast), std::slice::from_ref(&other))
+            .unwrap();
+        std::fs::create_dir(files::unfinished(&list.ours)).unwrap();
+        let failed = list.choose(Some(Kind::Economical), std::slice::from_ref(&other));
+        assert!(failed.is_err());
+        assert_eq!(now(&other), None);
     }
 }

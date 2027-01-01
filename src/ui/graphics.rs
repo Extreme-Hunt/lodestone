@@ -14,6 +14,8 @@ use crate::platform;
 
 /// Long enough to see that something happened.
 const CHECK_SECONDS: f64 = 1.0;
+/// A graphics driver can hang. After this long the page goes on without it.
+const PATIENCE: f64 = 10.0;
 const COPIED_SECONDS: f64 = 2.0;
 
 /// What the page knows.
@@ -25,11 +27,14 @@ pub(super) struct Checked {
     /// Something may have changed since.
     pub is_old: bool,
     clicked_at: Option<f64>,
+    /// The question that isn't answered yet.
+    asked_at: Option<f64>,
     copied_at: Option<f64>,
 }
 
 impl Checked {
     pub fn take(&mut self, got: Option<Got>) {
+        self.asked_at = None;
         (self.found, self.runelite) = match got {
             Some(Got::Graphics { found, runelite }) => (Some(found), runelite),
             _ => (Some(Found::default()), None),
@@ -118,16 +123,11 @@ fn last_time(found: &Found, name: &str, chosen: Option<Kind>) -> Line {
 
 impl LodestoneApp {
     pub(super) fn graphics_page(&mut self, ui: &mut Ui) {
-        if std::mem::take(&mut self.graphics.is_old) {
-            self.loader.ask(Want::Graphics);
-        }
         let now = ui.input(|i| i.time);
-        let just_clicked = self.graphics.clicked_at;
-        let left = just_clicked.map_or(0.0, |at| at + CHECK_SECONDS - now);
-        if left > 0.0 {
-            ui.request_repaint_after_secs(left as f32);
+        if std::mem::take(&mut self.graphics.is_old) {
+            self.ask_graphics(now);
         }
-        let found = self.graphics.found.clone().filter(|_| left <= 0.0);
+        let found = self.graphics_found(ui, now);
 
         egui::Sides::new().height(widgets::ROW).shrink_left().show(
             ui,
@@ -137,9 +137,7 @@ impl LodestoneApp {
                 let again = widgets::quiet_button(ui, "Check again", "Check graphics again");
                 if again.clicked() && found.is_some() {
                     self.graphics.clicked_at = Some(now);
-                    // What was known may not be so any more.
-                    self.graphics.found = None;
-                    self.loader.ask(Want::Graphics);
+                    self.ask_graphics(now);
                 }
             },
         );
@@ -157,17 +155,7 @@ impl LodestoneApp {
             self.graphics_line(ui, &line, now);
         }
         let before = self.prefs.clone();
-        let has_both = [Kind::Fast, Kind::Economical].map(|kind| found.card(kind).is_some());
-        if found.can_choose || before.graphics_card.is_some() {
-            self.card_choice(ui, &found);
-        } else if has_both == [true, true] {
-            ui.add_space(14.0);
-            heading(ui, "Graphics card for games");
-            // Only on Linux. Windows can always do it.
-            ui.label(small(
-                "To choose one here, install “switcheroo-control” with your system’s own software, and restart your computer.",
-            ));
-        }
+        self.card_choice(ui, &found);
         if found.needs_fix {
             ui.add_space(14.0);
             heading(ui, "RuneScape");
@@ -187,10 +175,54 @@ impl LodestoneApp {
         }
     }
 
+    fn ask_graphics(&mut self, now: f64) {
+        self.graphics.asked_at = Some(now);
+        self.loader.ask(Want::Graphics);
+    }
+
+    /// What is known, or nothing while it still checks.
+    fn graphics_found(&self, ui: &Ui, now: f64) -> Option<Found> {
+        let Checked {
+            found,
+            clicked_at,
+            asked_at,
+            ..
+        } = &self.graphics;
+        let left = clicked_at.map_or(0.0, |at| at + CHECK_SECONDS - now);
+        if left > 0.0 {
+            ui.request_repaint_after_secs(left as f32);
+            return None;
+        }
+        let Some(asked_at) = *asked_at else {
+            return found.clone();
+        };
+        if now - asked_at > PATIENCE {
+            return Some(found.clone().unwrap_or_default());
+        }
+        // After a click, what was known may not be so any more.
+        found.clone().filter(|_| *clicked_at != Some(asked_at))
+    }
+
     fn card_choice(&mut self, ui: &mut Ui, found: &Found) {
+        let is_chosen = self.prefs.graphics_card.is_some();
+        let has_both = [Kind::Fast, Kind::Economical].map(|kind| found.card(kind).is_some());
+        if !found.can_choose && !is_chosen && has_both != [true, true] {
+            return;
+        }
         ui.add_space(14.0);
         heading(ui, "Graphics card for games");
         ui.add_space(4.0);
+        if !found.can_choose {
+            if has_both == [true, true] {
+                // Only on Linux. Windows can always do it.
+                ui.label(small(
+                    "To choose one here, your system needs “switcheroo-control”. It isn’t installed, or it doesn’t answer.",
+                ));
+            }
+            if is_chosen {
+                ui.label(small("The one that you chose can’t be used now."));
+            }
+        }
         let name = |kind, otherwise: &str| {
             let card = found.card(kind);
             card.map_or(otherwise.to_owned(), |card| card.name.clone())
@@ -212,9 +244,14 @@ impl LodestoneApp {
                 "Saves battery. Slower",
             ),
         ];
-        for (kind, name, detail) in all {
+        let possible = match (found.can_choose, is_chosen) {
+            (true, _) => &all[..],
+            (false, true) => &all[..1],
+            (false, false) => return,
+        };
+        for &(kind, ref name, detail) in possible {
             let is_chosen = self.prefs.graphics_card == kind;
-            if widgets::radio(ui, is_chosen, &name, detail).clicked() {
+            if widgets::radio(ui, is_chosen, name, detail).clicked() {
                 self.prefs.graphics_card = kind;
             }
         }

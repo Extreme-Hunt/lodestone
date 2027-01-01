@@ -205,6 +205,11 @@ impl Loader {
     }
 
     #[cfg(test)]
+    pub fn waits_for(&self, want: &Want) -> bool {
+        self.waiting.borrow().contains(want)
+    }
+
+    #[cfg(test)]
     pub fn is_waiting(&self) -> bool {
         !self.waiting.borrow().is_empty()
     }

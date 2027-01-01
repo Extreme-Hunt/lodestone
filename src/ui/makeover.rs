@@ -285,7 +285,7 @@ impl LodestoneApp {
         let detail = match (god, wall) {
             // One sentence over its three walls.
             (God::KreathTakla, GodWall::Smooth) => "It spreads...".into(),
-            (God::KreathTakla, GodWall::Stone) => "from beyond...".into(),
+            (God::KreathTakla, GodWall::Stone) => "From beyond...".into(),
             (God::KreathTakla, GodWall::Rough) => "It consumes... all...".into(),
             _ => format!("Of {}", god.name()),
         };

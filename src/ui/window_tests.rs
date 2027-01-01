@@ -3162,7 +3162,7 @@ fn the_walls_of_kreath_takla_have_words_of_their_own() {
             open_settings(&mut w, "Background");
             for tile in [
                 "Smooth wall It spreads...",
-                "Stone wall from beyond...",
+                "Stone wall From beyond...",
                 "Rough wall It consumes... all...",
             ] {
                 assert!(w.sees(tile), "{theme:?}, {size}: {tile}");

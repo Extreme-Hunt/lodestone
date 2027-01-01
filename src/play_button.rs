@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum Look {
     New,
-    #[default]
     LightlyUsed,
     Worn,
     Old,
     /// As worn as its clicks make it.
+    #[default]
     WearsWithUse,
 }
 
@@ -41,9 +41,9 @@ impl Speed {
 #[serde(rename_all = "snake_case")]
 pub enum Renewal {
     /// On Monday.
-    #[default]
     EveryWeek,
     /// On the first day.
+    #[default]
     EveryMonth,
     Never,
 }

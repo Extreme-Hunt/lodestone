@@ -1282,7 +1282,7 @@ fn a_maintenance_notice_is_on_its_own_tab_and_can_be_switched_off() {
     w.click("Old School");
     assert!(w.sees("Old School: Back at noon."));
     w.click("Settings");
-    w.click("Show maintenance notices");
+    w.scroll_and_click("Show maintenance notices");
     assert!(!w.sees("Back at noon."));
     assert!(!w.preferences().show_notices);
 }
@@ -1318,7 +1318,7 @@ fn the_simple_view_shows_the_notices_of_the_chosen_games() {
     assert!(w.sees("Old School notices"));
     w.press(Key::Escape);
     open_settings(&mut w, "General");
-    w.click("Show maintenance notices");
+    w.scroll_and_click("Show maintenance notices");
     w.press(Key::Escape);
     open_settings(&mut w, "Quick launch");
     assert!(!w.sees("Old School notices") && w.sees("Switched off under General"));
@@ -1992,7 +1992,7 @@ fn a_newer_lodestone_is_told_once_and_only_when_wanted() {
 
     let setting = "Tell me when there is a new version of Lodestone";
     w.click("Settings");
-    w.click(setting);
+    w.scroll_and_click(setting);
     assert!(!w.sees("is available"));
     let prefs = w.preferences();
     assert!(!prefs.check_for_updates);
@@ -2127,7 +2127,7 @@ fn settings_are_saved_and_a_background_only_when_it_loads() {
     w.click("Startup and closing");
     w.click("Minimise Lodestone when a game starts (not in Quick launch)");
     w.click("General");
-    w.click("9 recent updates");
+    w.scroll_and_click("9 recent updates");
     w.click("Background");
     w.click("Torchlit ruin");
     w.settle();
@@ -2200,9 +2200,9 @@ fn wearing(clicks: u32, prefs: Preferences) -> Window {
         play_button: PlayButton {
             look: Look::WearsWithUse,
             speed: Speed::Quickly,
+            renewal: Renewal::EveryWeek,
             clicks,
             since: FRIDAY,
-            ..Default::default()
         },
         ..prefs
     };
@@ -2259,7 +2259,9 @@ fn a_game_that_starts_wears_play_wherever_it_is_started() {
         theme: Theme::OldSchool,
         ..Default::default()
     };
-    for mut w in [wearing(0, old_school), Window::new().with_accounts()] {
+    let mut fixed = Window::new().with_accounts();
+    fixed.harness.state_mut().prefs.play_button.look = Look::Worn;
+    for mut w in [wearing(0, old_school), fixed] {
         w.click("Play");
         w.tell([game_started(1), Event::Idle]);
         assert_eq!(w.harness.state().prefs.play_button.clicks, 0);
@@ -2314,19 +2316,19 @@ fn a_worn_play_is_drawn_with_its_wear() {
 fn the_play_button_is_chosen_in_the_settings() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "General");
-    assert!(is_chosen(&w, "Play button: Lightly used"));
-    assert!(!w.sees("How fast it wears"));
+    assert!(is_chosen(&w, "Play button: Wears with use"));
+    assert!(is_chosen(&w, "How fast it wears: Normally"));
+    assert!(is_chosen(&w, "New again: Every month"));
     w.click("Play button: Old");
     assert_eq!(w.preferences().play_button.look, Look::Old);
+    assert!(!w.sees("How fast it wears"));
     w.click("Play button: Wears with use");
-    assert!(is_chosen(&w, "How fast it wears: Normally"));
-    assert!(is_chosen(&w, "New again: Every week"));
     w.click("How fast it wears: Slowly");
-    w.click("New again: Every month");
+    w.click("New again: Every week");
     let expected = PlayButton {
         look: Look::WearsWithUse,
         speed: Speed::Slowly,
-        renewal: Renewal::EveryMonth,
+        renewal: Renewal::EveryWeek,
         since: FRIDAY,
         ..Default::default()
     };
@@ -2336,6 +2338,29 @@ fn the_play_button_is_chosen_in_the_settings() {
     assert!(!w.sees("How fast it wears"));
     // It is still chosen for the other theme.
     assert_eq!(w.preferences().play_button, expected);
+}
+
+#[test]
+fn a_scroll_bar_in_the_settings_moves_nothing() {
+    for size in [SIZE, vec2(720.0, 560.0)] {
+        let mut w = Window::new().with_accounts();
+        w.harness.set_size(size);
+        w.settle();
+        open_settings(&mut w, "General");
+        let places = |w: &Window| {
+            ["New", "Lightly used", "Worn", "Old", "Wears with use"].map(|look| {
+                w.harness
+                    .get_by_label(&format!("Play button: {look}"))
+                    .rect()
+            })
+        };
+        w.click("Play button: Old");
+        w.harness.run_steps(40);
+        let without = places(&w);
+        w.click("Play button: Wears with use");
+        w.harness.run_steps(40);
+        assert_eq!(places(&w), without, "{size}");
+    }
 }
 
 /// Whether this one of several choices is the chosen one.

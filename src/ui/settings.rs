@@ -118,15 +118,21 @@ pub(super) fn dialog(
     shown.inner || shown.should_close()
 }
 
-/// Scrolls when the content doesn't fit.
+/// Scrolls when the content doesn't fit. The room for the scroll bar is always
+/// free, so that nothing moves when it comes or goes.
 pub(super) fn pane(ui: &mut Ui, rect: Rect, name: &str, content: impl FnOnce(&mut Ui)) {
+    const SIDE: i8 = 22;
     ui.scope_builder(UiBuilder::new().id_salt(name).max_rect(rect), |ui| {
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
         ScrollArea::vertical()
             .id_salt(name)
             .auto_shrink(false)
-            .content_margin(egui::Margin::symmetric(22, 18))
-            .show(ui, content);
+            .content_margin(egui::Margin::symmetric(SIDE, 18))
+            .show(ui, |ui| {
+                let bar = ui.spacing().scroll.allocated_width();
+                ui.set_max_width(rect.width() - 2.0 * f32::from(SIDE) - bar);
+                content(ui);
+            });
     });
 }
 

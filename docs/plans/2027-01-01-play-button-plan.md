@@ -2,8 +2,8 @@
 
 Part 1 of the [design](2027-01-01-god-banners-design.md). Each step starts with a test that fails.
 
-**Kept in mind everywhere**: old after 300, 100 or 30 clicks; the looks are wear 0, 1/3, 2/3 and 1; Lightly used is the
-default; nothing in the window moves; no picture files, only shapes.
+**Kept in mind everywhere**: old after 300, 100 or 30 clicks; the looks are wear 0, 1/3, 2/3 and 1; Wears with use,
+Normally and Every month are the defaults; nothing in the window moves; no picture files, only shapes.
 
 1. **Rules** (`src/play_button.rs`): `PlayButton { look, speed, renewal, clicks, since }`, saved as one part of
    `Preferences`. `wear() -> f32`, `click(today)`, `renew(today) -> bool`. Days are counted from 1 January 1970 in the

@@ -45,14 +45,14 @@ Not included: a banner for each character, and a theme or god that follows the o
 
 ## 2. The Play button
 
-General gets **Play button**: New, **Lightly used** (default), Worn, Old, or **Wears with use**. An example of the
+General gets **Play button**: New, Lightly used, Worn, Old, or **Wears with use** (default). An example of the
 button is above the choices, because the settings cover the real one.
 
 - New has no cracks at all. The other three get duller, with more rubbed edges and two, three and four thin cracks. Away
   from "Play" and only faint behind a longer text, and in a darker shade of the button's own colour. The cracks of today go.
 - With "Wears with use" two more choices appear:
   - **How fast it wears**: Slowly, Normally (default) or Quickly: old after 300, 100 or 30 clicks.
-  - **New again**: Every week (default, on Monday), Every month (on the first day), or Never. In the time zone of the
+  - **New again**: Every week (on Monday), Every month (default, on the first day), or Never. In the time zone of the
     computer.
 - A click counts when it starts a game, on Home and in Quick launch. One count for all characters and games. Clicks
   don't count while a fixed look is chosen.

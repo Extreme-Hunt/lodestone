@@ -72,5 +72,7 @@
    - [x] [Plan](plans/2027-01-01-gods-plan.md) for the gods
    - [x] Gods: pictures, page in Settings, Banner and Temple
    - [ ] Gods: tried by hand (smoke test P58 and P59)
-   - [ ] Unrolling
+   - [x] [Plan](plans/2027-01-01-unrolling-plan.md) for the unrolling
+   - [x] Unrolling: with a download and when another god is chosen
+   - [ ] Unrolling: tried by hand (smoke test P60 and P61)
    - [ ] Review, and tried on macOS, Windows and Linux

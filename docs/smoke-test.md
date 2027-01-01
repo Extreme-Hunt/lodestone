@@ -70,6 +70,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P57 | Set the system to show less movement, restart Lodestone and choose another look | it changes at once | | |
 | P58 | Settings, God banner: choose a few gods, with both styles and in both themes; look at Home and Quick launch; restart Lodestone | the banner, the wall and the stone below the top bar change at once and everything stays easy to read; the same banner hangs after the restart | | |
 | P59 | With a banner: make the window as small and as large as it goes, start a game, then choose None | the symbol is whole or left out, no button moves, and your own background is back | | |
+| P60 | With a banner: remove RuneLite from Lodestone's data folder and click Play, on a slow connection if possible; then choose another god | the banner rolls up, comes down with the download and hangs when it is done, and its roll turns the right way; the new one drops in about a second; nothing else moves | | |
+| P61 | During such a download, switch the internet off | after five seconds Play says "Waiting for data…", after half a minute there is a message and the banner hangs | | |
 
 ## macOS: setup checks
 

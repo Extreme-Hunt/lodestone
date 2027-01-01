@@ -690,12 +690,15 @@ mod tests {
                     p.error,
                 ]
             });
-            for text in texts {
-                let found = contrast(text, cloth);
-                assert!(
-                    found >= READABLE,
-                    "{skin:?}: {text:?} on {cloth:?}: {found}"
-                );
+            // Nine tenths of the picture is darker than this.
+            let light = mix(Color32::BLACK, cloth, 0.7);
+            let roll = light.blend(Color32::from_white_alpha(super::super::banner::SHINE));
+            for (text, back) in texts
+                .into_iter()
+                .flat_map(|text| [(text, cloth), (text, roll)])
+            {
+                let found = contrast(text, back);
+                assert!(found >= READABLE, "{skin:?}: {text:?} on {back:?}: {found}");
             }
         }
     }

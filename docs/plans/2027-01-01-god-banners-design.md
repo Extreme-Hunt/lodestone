@@ -34,14 +34,14 @@ Not included: a banner for each character, and a theme or god that follows the o
 
 ### Unrolling
 
-- While RuneLite downloads, the cloth comes down with it, from a roll that gets thinner. It follows the real percentage
-  calmly: never ahead of it and never back.
+- While RuneLite (or Java, for HDOS) downloads, the cloth comes down with it, from a roll that gets thinner. It follows
+  the real percentage calmly: never ahead of it and never back.
 - The roll lies in front of the cloth, so its front turns down while it comes down, exactly as far as the cloth it lays
   down: a thinner roll turns faster. Rolling up is the same the other way round.
 - After 5 seconds without data, Play says "Waiting for data…". After 30 seconds Lodestone stops, as it does now, and
   the banner hangs again, with the message that exists today.
 - Choosing another god drops its banner in about a second.
-- Not for a download that is done within a second, a normal start, or clients that download in their own window (HDOS,
+- Not for a download that is done within a second, a normal start, or what clients download in their own window (HDOS,
   RuneScape). Starting a game never waits for the cloth.
 - With less movement set on the computer, the banner only hangs.
 
@@ -73,7 +73,7 @@ button is above the choices, because the settings cover the real one.
 - **`ui/theme.rs`**: `now()` returns a palette that belongs to the theme, the god and the style together. Computed when
   one of them changes, not on every frame. Everything that already asks `theme::now()` follows by itself; the fixed
   colours in `surface.rs` for bars, buttons and Play move into the palette.
-- **`ui/banner.rs`** (new): the cloth, the roll and its movement. The movement is a small piece without a window: time
+- **`ui/banner.rs`** (new): the roll and the movement of the cloth. The movement is a small piece without a window: time
   and percentage in, position out. So its tests need no clock and give the same answer at any frame rate.
 - **`ui/wear.rs`** (new): from a wear between 0 and 1 to shapes, always the same ones. The four looks are 0, 1/3, 2/3
   and 1, so there is one drawing and not four.

@@ -11,10 +11,11 @@ use eframe::egui::{
 };
 
 use super::app::{Dialog, LodestoneApp, Picture};
+use super::banner::{Roll, Unrolling};
 use super::play_panel::choices;
 use super::settings::{Page, small};
 use super::theme::{self, hex, mix};
-use super::{top_bar, widgets};
+use super::{banner, top_bar, widgets};
 use crate::feeds::loader::{Piece, Want};
 use crate::gods::{God, GodStyle};
 
@@ -34,7 +35,7 @@ fn tinted(
     rows: &[(f32, Color32)],
 ) -> Shape {
     let mut mesh = Mesh::with_texture(picture.map_or(TextureId::default(), TextureHandle::id));
-    for (n, &(y, color)) in rows.iter().enumerate() {
+    for &(y, color) in rows {
         let color = match picture {
             Some(_) => color,
             None => mix(color, Color32::BLACK, 0.55),
@@ -51,25 +52,23 @@ fn tinted(
                 color,
             });
         }
-        if n > 0 {
-            let first = 2 * n as u32 - 2;
-            mesh.add_triangle(first, first + 1, first + 2);
-            mesh.add_triangle(first + 1, first + 3, first + 2);
-        }
     }
+    banner::strips(&mut mesh);
     Shape::mesh(mesh)
 }
 
 /// The whole symbol in the middle of `space`.
-fn symbol(painter: &Painter, space: Rect, picture: &TextureHandle) {
+fn symbol(space: Rect, picture: &TextureHandle) -> Shape {
     let size = picture.resolution_vec2();
     let size = size * (space.size() / size).min_elem();
     let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
     let rect = Rect::from_center_size(space.center(), size);
     let shadow = Color32::from_black_alpha(120);
     let down = vec2(0.0, size.y * 0.025);
-    painter.image(picture.id(), rect.translate(down), whole, shadow);
-    painter.image(picture.id(), rect, whole, Color32::WHITE);
+    Shape::Vec(vec![
+        Shape::image(picture.id(), rect.translate(down), whole, shadow),
+        Shape::image(picture.id(), rect, whole, Color32::WHITE),
+    ])
 }
 
 /// Where the symbol goes in what is free on the cloth, if it fits.
@@ -154,12 +153,12 @@ impl LodestoneApp {
         painter.add(tinted(rect, picture.as_ref(), part, &rows));
     }
 
-    /// The cloth behind the Play panel. It goes to `at`, which is below what
-    /// is in the panel. `free` is where nothing else is.
+    /// The cloth behind the Play panel, as far as it is down. It goes below
+    /// what is in the panel. `free` is where nothing else is.
     pub(super) fn hang_cloth(
         &mut self,
         painter: &Painter,
-        at: ShapeIdx,
+        [cloth_at, symbol_at, shadow_at, roll_at, shine_at]: [ShapeIdx; 5],
         panel: Rect,
         free: Rect,
         god: God,
@@ -181,16 +180,25 @@ impl LodestoneApp {
         }
         rows.push((1.0, calm));
         let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-        painter.set(at, tinted(panel, cloth.as_ref(), whole, &rows));
+        let roll = Roll::new(panel, self.unrolling.shown);
+        let end = roll.map_or(panel.bottom(), |roll| roll.y);
+        let clip = painter.clip_rect();
+        let above = painter.with_clip_rect(clip.with_max_y(end.min(clip.bottom())));
+        above.set(cloth_at, tinted(panel, cloth.as_ref(), whole, &rows));
         if let (Some(place), Some(picture)) = (place, picture) {
-            symbol(painter, place, &picture);
+            above.set(symbol_at, symbol(place, &picture));
+        }
+        if let Some(roll) = roll {
+            painter.set(shadow_at, roll.shadow(panel));
+            painter.set(roll_at, roll.shape(panel, cloth.as_ref(), calm));
+            painter.set(shine_at, roll.shine(panel));
         }
     }
 
     /// In the stone below the top bar.
     pub(super) fn god_in_stone(&mut self, painter: &Painter, space: Rect, god: God) {
         if let Some(picture) = self.god_piece(Piece::SmallSymbol(god)) {
-            symbol(painter, space, &picture);
+            painter.add(symbol(space, &picture));
         }
     }
 
@@ -242,6 +250,9 @@ impl LodestoneApp {
             self.prefs.god_style = styles[chosen];
         }
         if self.prefs != before {
+            if self.prefs.god != before.god {
+                self.unrolling = Unrolling::ROLLED_UP;
+            }
             theme::recolor(ui.ctx(), &self.prefs);
             self.save_preferences();
             self.ask_wall();
@@ -275,7 +286,7 @@ impl LodestoneApp {
                 Some(god) => {
                     let space = Rect::from_center_size(middle, Vec2::splat(width * 0.66));
                     if let Some(picture) = self.god_piece(Piece::SmallSymbol(god)) {
-                        symbol(painter, space, &picture);
+                        painter.add(symbol(space, &picture));
                     }
                 }
                 None => top_bar::cube(painter, middle, width * 0.0055),

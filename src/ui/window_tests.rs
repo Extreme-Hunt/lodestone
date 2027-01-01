@@ -2558,6 +2558,118 @@ fn the_text_on_the_cloth_is_painted_easy_to_read() {
     }
 }
 
+/// How much of the cloth can be seen, from 0 to 1.
+fn cloth_down(w: &Window) -> f32 {
+    let shapes = &w.harness.output().shapes;
+    let cloth = shapes.iter().find_map(|clipped| match &clipped.shape {
+        Shape::Mesh(mesh) => {
+            let place = mesh.calc_bounds();
+            let hangs = place.left() > 800.0 && place.height() > 600.0;
+            hangs.then(|| (clipped.clip_rect.bottom() - place.top()) / place.height())
+        }
+        _ => None,
+    });
+    cloth.expect("no cloth")
+}
+
+/// Lets this many seconds go by, in small steps.
+fn pass(w: &mut Window, seconds: f64) {
+    for _ in 0..(seconds * 20.0) as usize {
+        let time = w.harness.ctx.input(|i| i.time);
+        w.harness.input_mut().time = Some(time + 0.05);
+        w.harness.step();
+    }
+    w.harness.input_mut().time = None;
+}
+
+#[test]
+fn the_banner_comes_down_with_a_download() {
+    let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
+    assert_eq!(cloth_down(&w), 1.0);
+    w.click("Play");
+    let places = |w: &Window| {
+        ["Character: Stonecutter, Main#1234", "Community website"]
+            .map(|name| w.harness.get_by_label(name).rect())
+    };
+    let before = places(&w);
+    w.tell([Event::Progress(0.1)]);
+    assert_eq!(cloth_down(&w), 1.0, "it may be done within a second");
+    // It rolls up first.
+    pass(&mut w, 3.5);
+    let down = cloth_down(&w);
+    assert!((0.09..0.13).contains(&down), "{down}");
+    assert!(w.sees("Downloading 10%"));
+    w.tell([Event::Progress(0.6)]);
+    let down = cloth_down(&w);
+    assert!(down < 0.3, "no jump: {down}");
+    pass(&mut w, 4.0);
+    let down = cloth_down(&w);
+    assert!((0.59..0.63).contains(&down), "{down}");
+    assert_eq!(places(&w), before);
+    // It stands still, and so does the window until there is something to say.
+    assert!(rest(&w) > Duration::ZERO);
+    // Without internet it stops, and the banner just hangs.
+    w.tell([Event::Error("No internet".into()), Event::Idle]);
+    pass(&mut w, 2.5);
+    assert_eq!(cloth_down(&w), 1.0);
+}
+
+#[test]
+fn the_banner_stays_for_a_short_download_and_with_less_movement() {
+    let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
+    w.click("Play");
+    for part in [0.2, 0.7, 1.0] {
+        w.events.send(Event::Progress(part)).unwrap();
+        pass(&mut w, 0.25);
+        assert_eq!(cloth_down(&w), 1.0);
+    }
+    // What was downloaded is unpacked.
+    pass(&mut w, 6.0);
+    assert_eq!(cloth_down(&w), 1.0);
+    assert!(w.sees("Downloading 100%"));
+
+    let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
+    w.harness.state().less_motion.store(true, Ordering::Relaxed);
+    w.click("Play");
+    w.tell([Event::Progress(0.2)]);
+    pass(&mut w, 3.0);
+    assert_eq!(cloth_down(&w), 1.0);
+}
+
+#[test]
+fn play_says_when_no_data_comes_in() {
+    // Also without a banner.
+    let mut w = Window::new().with_accounts();
+    w.click("Play");
+    w.tell([Event::Progress(0.42)]);
+    pass(&mut w, 4.0);
+    assert!(w.sees("Downloading 42%"));
+    assert!(rest(&w) <= Duration::from_secs(2));
+    pass(&mut w, 1.5);
+    assert!(w.sees("Waiting for data…"));
+    w.tell([Event::Progress(0.43)]);
+    assert!(w.sees("Downloading 43%"));
+}
+
+#[test]
+fn another_banner_drops_when_it_is_chosen() {
+    let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
+    open_settings(&mut w, "God banner");
+    w.harness.run_steps(60);
+    w.harness.get_by_label("God: Seren").click();
+    w.harness.step();
+    w.harness.step();
+    let first = cloth_down(&w);
+    assert!(first < 0.5, "{first}");
+    pass(&mut w, 2.0);
+    assert_eq!(cloth_down(&w), 1.0);
+    // The other style is the same banner.
+    w.harness.get_by_label("Style: Temple").click();
+    w.harness.step();
+    w.harness.step();
+    assert_eq!(cloth_down(&w), 1.0);
+}
+
 #[test]
 fn a_menu_is_easy_to_read_under_the_mouse() {
     let prefs = Preferences {
@@ -3315,6 +3427,35 @@ fn pictures_of_the_play_button() {
 
 /// `cargo test pictures_of_the_gods -- --ignored` with LODESTONE_PICTURES set
 /// to a folder: some gods in every view.
+#[test]
+#[ignore = "writes pictures to look at"]
+fn pictures_of_a_banner_that_comes_down() {
+    let Ok(folder) = std::env::var("LODESTONE_PICTURES") else {
+        return;
+    };
+    let folder = PathBuf::from(folder);
+    let skins = [
+        (Theme::RuneScape, God::Saradomin, GodStyle::Banner),
+        (Theme::RuneScape, God::KreathTakla, GodStyle::Banner),
+        (Theme::OldSchool, God::Zamorak, GodStyle::Temple),
+    ];
+    for (theme, god, style) in skins {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        let mut w = with_god(god, style, prefs);
+        w.click("Play");
+        for percent in [2, 15, 45, 78, 97] {
+            w.tell([Event::Progress(percent as f32 / 100.0)]);
+            pass(&mut w, 3.5);
+            let picture = w.harness.render().unwrap();
+            let name = format!("down-{god:?}-{percent:02}.png");
+            picture.save(folder.join(name)).unwrap();
+        }
+    }
+}
+
 #[test]
 #[ignore = "writes pictures to look at"]
 fn pictures_of_the_gods() {

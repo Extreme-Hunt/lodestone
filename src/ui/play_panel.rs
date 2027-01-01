@@ -30,7 +30,7 @@ impl LodestoneApp {
         let left = panel.with_max_x(panel.left() + 2.0);
         painter.rect_filled(left, 0.0, now.frame);
         // Painted last, when it is known where there is room for the symbol.
-        let cloth = painter.add(Shape::Noop);
+        let cloth = [(); 5].map(|()| painter.add(Shape::Noop));
         let god = self.prefs.god;
         if god.is_none() {
             let title = panel.with_max_y(panel.top() + TITLE);
@@ -150,10 +150,11 @@ impl LodestoneApp {
     }
 
     /// What the button says, and how far a download is.
-    fn play_text(&self, play: &Play) -> (String, Option<f32>) {
+    fn play_text(&self, play: &Play, now: f64) -> (String, Option<f32>) {
         if self.task == Some(Task::Launch(self.prefs.game)) {
-            return match self.progress {
-                Some(p) => (format!("Downloading {:.0}%", p * 100.0), Some(p)),
+            return match &self.download {
+                Some(d) if d.is_silent(now) => ("Waiting for data…".into(), Some(d.part)),
+                Some(d) => (format!("Downloading {:.0}%", d.part * 100.0), Some(d.part)),
                 None => ("Starting…".into(), None),
             };
         }
@@ -170,7 +171,7 @@ impl LodestoneApp {
     fn play_button(&mut self, ui: &mut Ui) {
         let play = self.play();
         let works = play == Play::InSteam || (self.can_act() && play != Play::NoCharacter);
-        let (text, progress) = self.play_text(&play);
+        let (text, progress) = self.play_text(&play, ui.input(|i| i.time));
         let ours = self.task == Some(Task::Launch(self.prefs.game));
         let size = vec2(ui.available_width(), 62.0);
         let (rect, response) = ui.allocate_exact_size(size, widgets::clicks(works));

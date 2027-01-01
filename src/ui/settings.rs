@@ -831,7 +831,7 @@ impl LodestoneApp {
         (task, command): (Task, Command),
     ) {
         let updating = self.task == Some(task);
-        let detail = match (&version, self.progress) {
+        let detail = match (&version, self.progress()) {
             (_, Some(p)) if updating => format!("Downloading {:.0}%", p * 100.0),
             _ if updating => "Checking for updates…".into(),
             (Some(v), _) => format!("Version {v}. Checked at every start."),

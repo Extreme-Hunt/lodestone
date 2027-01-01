@@ -18,6 +18,7 @@ use eframe::egui::{
 use image::RgbImage;
 use url::Url;
 
+use super::banner::Unrolling;
 use super::status::Light;
 use super::updating::Updating;
 use super::wear::Wearing;
@@ -202,6 +203,38 @@ pub(super) struct RunningGame {
     pub front: Option<Front>,
 }
 
+/// A download that goes on. The times are those of egui, in seconds.
+pub(super) struct Download {
+    /// From 0 to 1.
+    pub(super) part: f32,
+    began: f64,
+    /// When data came in.
+    latest: f64,
+}
+
+impl Download {
+    /// The banner doesn't move for a shorter one.
+    const LONG: f64 = 1.0;
+    const SILENT: f64 = 5.0;
+
+    fn is_long(&self, now: f64) -> bool {
+        now - self.began >= Self::LONG
+    }
+
+    /// Nothing comes in, while there is more to come.
+    pub(super) fn is_silent(&self, now: f64) -> bool {
+        self.part < 1.0 && now - self.latest >= Self::SILENT
+    }
+
+    /// When one of the above changes, if nothing else happens.
+    fn next_change(&self, now: f64) -> Option<Duration> {
+        let changes = [self.began + Self::LONG, self.latest + Self::SILENT];
+        let next = changes.into_iter().filter(|at| *at > now);
+        next.reduce(f64::min)
+            .map(|at| Duration::from_secs_f64(at - now))
+    }
+}
+
 pub struct LodestoneApp {
     commands: Sender<Command>,
     events: Receiver<Event>,
@@ -214,6 +247,7 @@ pub struct LodestoneApp {
     pub(super) less_motion: Arc<AtomicBool>,
     /// What Play looks like now.
     pub(super) wearing: Wearing,
+    pub(super) unrolling: Unrolling,
     startup: Box<dyn Startup>,
     tray: Option<Box<dyn Tray>>,
     pub(super) updater: Option<Arc<dyn Updater>>,
@@ -255,7 +289,7 @@ pub struct LodestoneApp {
     /// `Idle` of its own.
     pub(super) queued: usize,
     pub(super) busy_text: String,
-    pub(super) progress: Option<f32>,
+    pub(super) download: Option<Download>,
     pub(super) worker_gone: bool,
     placed: bool,
     /// To go back to from Quick launch.
@@ -341,7 +375,8 @@ impl LodestoneApp {
             starts: VecDeque::new(),
             queued: 0,
             busy_text: String::new(),
-            progress: None,
+            download: None,
+            unrolling: Unrolling::HANGS,
             worker_gone: false,
             placed: false,
             full_size: None,
@@ -398,7 +433,7 @@ impl LodestoneApp {
 
     pub(super) fn send(&mut self, task: Task, command: Command) {
         self.message = None;
-        self.progress = None;
+        self.download = None;
         self.busy_text.clear();
         if self.commands.send(command).is_ok() {
             self.task = Some(task);
@@ -539,10 +574,18 @@ impl LodestoneApp {
                 self.old_school_version = old_school_version;
             }
             Event::Busy(text) => {
-                self.progress = None;
+                self.download = None;
                 self.busy_text = text;
             }
-            Event::Progress(p) => self.progress = Some(p.clamp(0.0, 1.0)),
+            Event::Progress(part) => {
+                let now = ctx.input(|i| i.time);
+                let began = self.download.as_ref().map_or(now, |d| d.began);
+                self.download = Some(Download {
+                    part: part.clamp(0.0, 1.0),
+                    began,
+                    latest: now,
+                });
+            }
             // With several starts in a row, what went wrong with one stays
             // readable while the next one succeeds. A click clears it.
             Event::Info(_) if self.message.as_ref().is_some_and(|m| m.is_error) => {}
@@ -607,7 +650,7 @@ impl LodestoneApp {
         if let Some(Task::Launch(_)) = self.task.take() {
             self.starts.pop_front();
         }
-        self.progress = None;
+        self.download = None;
         self.busy_text.clear();
         if self.queued > 0 {
             self.queued -= 1;
@@ -1133,7 +1176,7 @@ impl LodestoneApp {
         match self.starts.iter().position(|s| s == start) {
             None => StartState::Ready,
             Some(0) if self.task == Some(Task::Launch(start.client.game())) => {
-                StartState::Starting(self.progress)
+                StartState::Starting(self.progress())
             }
             Some(_) => StartState::Waiting,
         }
@@ -1406,6 +1449,7 @@ impl LodestoneApp {
         self.take_failures();
         self.load_what_is_due(&ctx);
         self.follow_wear(&ctx);
+        self.follow_download(&ctx);
         self.drop_god_pieces();
 
         let window = ui.max_rect();
@@ -1450,6 +1494,29 @@ impl LodestoneApp {
             .wearing
             .follow(wear, ctx.input(|i| i.stable_dt).min(0.1))
         {
+            ctx.request_repaint();
+        }
+    }
+
+    pub(super) fn progress(&self) -> Option<f32> {
+        self.download.as_ref().map(|download| download.part)
+    }
+
+    /// Lets the banner come down with the download of a game that starts.
+    fn follow_download(&mut self, ctx: &egui::Context) {
+        let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.1)));
+        let is_start = matches!(self.task, Some(Task::Launch(_)));
+        let download = self.download.as_ref().filter(|_| is_start);
+        if let Some(next) = download.and_then(|d| d.next_change(now)) {
+            ctx.request_repaint_after(next);
+        }
+        let part = download.filter(|d| d.is_long(now)).map(|d| d.part);
+        if self.less_motion.load(Ordering::Relaxed) {
+            self.unrolling = Unrolling::HANGS;
+        } else if self.prefs.god.is_none() || self.prefs.simple_view {
+            // Nobody sees it. When Home opens it is where it has to be.
+            self.unrolling = Unrolling::at(part.unwrap_or(1.0));
+        } else if self.unrolling.follow(part, dt) {
             ctx.request_repaint();
         }
     }

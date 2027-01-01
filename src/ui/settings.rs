@@ -578,13 +578,15 @@ impl LodestoneApp {
             return;
         }
         let is_settled = is_chosen && self.wall_wanted.is_none();
+        // Behind a banner it isn't loaded.
+        let is_there = self.prefs.god.is_some() || self.wall_shown() == Some(wall);
         if wall == Background::Own && self.copying_wall {
             self.wall_wanted = Some(wall);
         } else if wall == Background::Own && (own.is_none() || is_settled) {
             if !self.is_picking() {
                 self.pick = Some(Pick::Wall);
             }
-        } else if is_settled && self.wall_shown() == Some(wall) {
+        } else if is_settled && is_there {
             self.choose_wall(Background::Plain);
         } else {
             self.choose_wall(wall);

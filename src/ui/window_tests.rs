@@ -2625,8 +2625,18 @@ fn a_background_is_only_loaded_when_it_can_be_seen() {
         background: Background::Castle,
         ..Default::default()
     };
-    let mut w = with_god(God::Armadyl, GodStyle::Banner, prefs);
+    let mut w = with_god(God::Armadyl, GodStyle::Banner, prefs.clone());
     assert_eq!(w.harness.state().wall_shown(), None);
+    // A click on the chosen one takes it away, as always.
+    open_settings(&mut w, "Background");
+    w.click("Castle wall");
+    w.settle();
+    assert_eq!(w.preferences().background, Background::Plain);
+    w.click("Castle wall");
+    w.settle();
+    assert_eq!(w.preferences().background, Background::Castle);
+
+    let mut w = with_god(God::Armadyl, GodStyle::Banner, prefs);
     open_settings(&mut w, "God banner");
     w.harness.run_steps(60);
     w.scroll_and_click("God: None");

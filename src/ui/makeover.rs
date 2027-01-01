@@ -52,7 +52,7 @@ const SMALLEST: f32 = 0.33;
 /// space around them.
 const BUTTONS: f32 = 146.0;
 /// A whole banner with its name, and the line around it for the keyboard.
-const CHOICE: f32 = 196.0;
+const CHOICE: f32 = 201.0;
 
 /// How large the example is, and how much of its height is there. The choices
 /// go first: without room for both there is no example, because the buttons

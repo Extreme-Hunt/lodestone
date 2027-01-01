@@ -3115,31 +3115,50 @@ fn nothing_moves_from_one_part_of_the_makeover_to_the_other() {
 #[test]
 fn a_whole_choice_fits_in_every_window() {
     for theme in [Theme::RuneScape, Theme::OldSchool] {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        // Its name has two lines in some of them.
+        let mut w = with_god(God::MenaphitePantheon, GodStyle::Banner, prefs);
         for (size, has_example) in [
             (vec2(650.0, 460.0), false),
             (vec2(720.0, 560.0), true),
+            // Four banners in a row, as wide as they can be.
+            (vec2(737.0, 560.0), true),
             (vec2(1000.0, 620.0), true),
             (vec2(1240.0, 560.0), true),
             (SIZE, true),
         ] {
-            let prefs = Preferences {
-                theme,
-                ..Default::default()
-            };
-            let mut w = with_god(God::Seren, GodStyle::Banner, prefs);
             w.harness.set_size(size);
-            w.settle();
+            w.harness.run_steps(4);
             for (part, above, choice) in [
-                ("God banner", "Style: Temple", "God: Seren"),
-                ("Background", "Change: Theme", "Smooth wall Of Seren"),
+                ("God banner", "Style: Temple", "God: Menaphite Pantheon"),
+                (
+                    "Background",
+                    "Change: Theme",
+                    "Smooth wall Of Menaphite Pantheon",
+                ),
             ] {
                 let about = format!("{theme:?}, {size}, {part}");
                 open_settings(&mut w, part);
-                w.settle();
+                w.harness.run_steps(10);
                 let [above, choice] =
                     [above, choice].map(|name| w.harness.get_by_label(name).rect());
-                assert!(choice.top() >= above.bottom(), "{about}: {choice}");
-                assert!(choice.bottom() <= size.y - 12.0, "{about}: {choice}");
+                // What can be seen of the list.
+                let top = above.bottom() + 18.0;
+                let bottom = (size.y - 12.0).min((size.y + 690.0) / 2.0) - 18.0;
+                let space = egui::Rangef::new(top, bottom);
+                // With the line around it for the keyboard.
+                let whole = match part {
+                    "God banner" => choice.expand(1.5),
+                    _ => choice,
+                };
+                assert!(space.contains(whole.top()), "{about}: {whole}, {space:?}");
+                assert!(
+                    space.contains(whole.bottom()),
+                    "{about}: {whole}, {space:?}"
+                );
                 let example = painted(&w).iter().any(|text| text.text == "News");
                 assert_eq!(example, has_example, "{about}");
                 w.press(Key::Escape);

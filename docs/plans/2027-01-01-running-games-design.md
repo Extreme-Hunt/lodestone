@@ -104,6 +104,11 @@ its normal end is known.
 - A RuneLite on a Mac that went on after Lodestone closed: its log here has only what its launcher said. The rest is in
   RuneLite's own logs, together with that of all other characters.
 
+## Found later: a quick launcher on Windows
+
+A program was tied to the job after it had started. A quick one could start the next program before that, which Lodestone
+then lost: Stop didn't end it, and it was gone from Running now. Now a program starts paused and only goes on once it is tied.
+
 ## First of all: the window tests on Windows
 
 Twice, a test run on Windows ended with exit code 2173 and no failed test. That is probably a message of the debug layer of

@@ -289,7 +289,6 @@ fn spawn_detached_then(
     prepares: bool,
     then: impl FnOnce() + Send + 'static,
 ) -> Result<Running, LaunchError> {
-    platform::detach(&mut cmd);
     // A game starts without a log too.
     let output = log.and_then(|log| {
         let output = log.output();
@@ -302,11 +301,10 @@ fn spawn_detached_then(
         None => (Stdio::null(), Stdio::null()),
     };
     cmd.stdin(Stdio::null()).stdout(out).stderr(errors);
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| LaunchError::Spawn(e.kind().to_string()))?;
+    let started = platform::Family::start(&mut cmd);
+    let (mut child, family) = started.map_err(|e| LaunchError::Spawn(e.kind().to_string()))?;
     let (end, running) = channel();
-    let family = Arc::new(platform::Family::of(&child));
+    let family = Arc::new(family);
     let front = platform::CAN_SHOW.then(|| {
         let family = family.clone();
         Front::new(move || platform::show(&family))

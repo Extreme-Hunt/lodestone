@@ -26,9 +26,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::{FILETIME, STILL_ACTIVE};
+use windows_sys::Win32::Foundation::{FILETIME, INVALID_HANDLE_VALUE, STILL_ACTIVE};
 use windows_sys::Win32::Globalization::{
     CP_ACP, CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte,
+};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
@@ -37,9 +40,9 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, GetExitCodeProcess, OpenProcess,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
-    TerminateProcess,
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, GetExitCodeProcess, OpenProcess,
+    OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+    ResumeThread, THREAD_SUSPEND_RESUME, TerminateProcess,
 };
 use windows_sys::Win32::System::Time::SystemTimeToFileTime;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -240,7 +243,48 @@ pub fn is_locked(path: &Path) -> bool {
 /// Without a visible console. RuneLite starts a second, console Java, which
 /// takes over this hidden one instead of opening a black window.
 pub fn detach(cmd: &mut Command) {
-    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    cmd.creation_flags(DETACHED);
+}
+
+const DETACHED: u32 = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+
+/// Lets a program go on that was started with `CREATE_SUSPENDED`. It has one
+/// thread then, which Rust doesn't give us.
+fn resume(program: u32) -> std::io::Result<()> {
+    // SAFETY: a new handle that nothing else closes, unless it is invalid.
+    let all = unsafe {
+        let all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if all == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
+        }
+        OwnedHandle::from_raw_handle(all)
+    };
+    let mut thread = THREADENTRY32 {
+        dwSize: size_of::<THREADENTRY32>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a valid handle, and `thread` says its own size.
+    let mut is_one = unsafe { Thread32First(all.as_raw_handle(), &mut thread) };
+    while is_one != 0 {
+        if thread.th32OwnerProcessID == program {
+            // SAFETY: returns a handle of our own, or null.
+            let handle = unsafe {
+                let handle = OpenThread(THREAD_SUSPEND_RESUME, 0, thread.th32ThreadID);
+                if handle.is_null() {
+                    return Err(std::io::Error::last_os_error());
+                }
+                OwnedHandle::from_raw_handle(handle)
+            };
+            // SAFETY: a valid handle with the right for this.
+            return match unsafe { ResumeThread(handle.as_raw_handle()) } {
+                u32::MAX => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            };
+        }
+        // SAFETY: as above.
+        is_one = unsafe { Thread32Next(all.as_raw_handle(), &mut thread) };
+    }
+    Err(std::io::Error::other("the program has no thread"))
 }
 
 /// A program and everything it starts.
@@ -251,7 +295,21 @@ pub struct Family {
 }
 
 impl Family {
-    pub fn of(child: &Child) -> Self {
+    /// Starts it on its own, so that it goes on when Lodestone closes. It only
+    /// runs once it belongs to the family: a quick one could start others
+    /// before that, and Stop wouldn't find those.
+    pub fn start(cmd: &mut Command) -> std::io::Result<(Child, Self)> {
+        cmd.creation_flags(DETACHED | CREATE_SUSPENDED);
+        let mut child = cmd.spawn()?;
+        let family = Self::of(&child);
+        if let Err(e) = resume(child.id()) {
+            let _ = child.kill();
+            return Err(e);
+        }
+        Ok((child, family))
+    }
+
+    fn of(child: &Child) -> Self {
         // SAFETY: plain calls with valid handles.
         let job = unsafe {
             let job = CreateJobObjectW(null(), null());

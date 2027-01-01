@@ -527,6 +527,7 @@ impl LodestoneApp {
 
     fn stop_without_worker(&mut self) {
         self.task = None;
+        self.show_if_from_outside();
         self.starts.clear();
         self.outside.started.clear();
         if !self.worker_gone {
@@ -553,6 +554,10 @@ impl LodestoneApp {
             is_error: true,
             until: None,
         });
+    }
+
+    pub(super) fn has_error(&self) -> bool {
+        self.message.as_ref().is_some_and(|m| m.is_error)
     }
 
     /// Below an error that is there already.
@@ -659,7 +664,7 @@ impl LodestoneApp {
             }
             // With several starts in a row, what went wrong with one stays
             // readable while the next one succeeds. A click clears it.
-            Event::Info(_) if self.message.as_ref().is_some_and(|m| m.is_error) => {}
+            Event::Info(_) if self.has_error() => {}
             Event::Info(text) => {
                 self.say(text);
                 // From now, also when a game covers or minimises the window.
@@ -669,7 +674,9 @@ impl LodestoneApp {
             }
             Event::Error(text) => {
                 self.add_error(&text);
-                self.show_if_from_outside();
+                if let Some(Task::Launch(_)) = self.task {
+                    self.show_if_from_outside();
+                }
             }
             Event::GameStarted {
                 character_id,
@@ -705,7 +712,9 @@ impl LodestoneApp {
                 // Quick launch is for starting the next one. A window in the
                 // tray would come back to the taskbar.
                 let is_home = !self.prefs.simple_view && !self.in_tray;
-                if self.prefs.minimise_on_launch && is_home {
+                // The one before it may have failed.
+                let is_fine = !self.has_error();
+                if self.prefs.minimise_on_launch && is_home && is_fine {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
             }
@@ -726,10 +735,7 @@ impl LodestoneApp {
     fn finish_task(&mut self) {
         self.outside.may_wait = false;
         if let Some(Task::Launch(_)) = self.task.take() {
-            let done = self.starts.pop_front();
-            self.outside
-                .started
-                .retain(|start| Some(start) != done.as_ref());
+            self.forget_start();
         }
         self.download = None;
         self.busy_text.clear();
@@ -1310,6 +1316,13 @@ impl LodestoneApp {
         }
     }
 
+    /// The first one started, or can't.
+    fn forget_start(&mut self) {
+        let gone = self.starts.pop_front();
+        let started = &mut self.outside.started;
+        started.retain(|start| Some(start) != gone.as_ref());
+    }
+
     /// Leaves the message alone: it may say why the one before it failed.
     fn start_next(&mut self) {
         let Some(start) = self.starts.front() else {
@@ -1322,10 +1335,7 @@ impl LodestoneApp {
             Ok(wrapper) => wrapper.on(self.prefs.graphics(client)),
             Err(e) => {
                 self.show_if_from_outside();
-                let gone = self.starts.pop_front();
-                self.outside
-                    .started
-                    .retain(|start| Some(start) != gone.as_ref());
+                self.forget_start();
                 self.add_error(&format!(
                     "The launch command in Settings can’t be used: {e}"
                 ));
@@ -1711,7 +1721,7 @@ impl eframe::App for LodestoneApp {
         self.fulfil_wishes(ctx);
         self.take_made();
         // Nobody would see it there.
-        let is_unseen = self.in_tray && self.message.as_ref().is_some_and(|m| m.is_error);
+        let is_unseen = self.in_tray && self.has_error();
         if std::mem::take(&mut self.outside.must_show) || is_unseen {
             self.open_again(ctx);
         }

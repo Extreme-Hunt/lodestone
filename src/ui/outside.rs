@@ -121,7 +121,7 @@ impl LodestoneApp {
             // Such as for a sign-in, which can take minutes.
             if !self.outside.may_wait {
                 self.outside.may_wait = true;
-                self.say("Your game starts when Lodestone is done with this");
+                self.say_outside("Your game starts when Lodestone is done with this");
                 self.open_again(ctx);
             }
             return;
@@ -140,6 +140,13 @@ impl LodestoneApp {
         }
         if !problems.is_empty() {
             self.open_again(ctx);
+        }
+    }
+
+    /// An error stays: maybe nobody has read it yet.
+    fn say_outside(&mut self, text: &str) {
+        if !self.has_error() {
+            self.say(text);
         }
     }
 
@@ -188,7 +195,7 @@ impl LodestoneApp {
             self.outside.started.extend(starts.iter().cloned());
             self.queue(starts);
         } else if problem.is_none() {
-            self.say("Everyone in that group is playing already");
+            self.say_outside("Everyone in that group is playing already");
             self.open_again(ctx);
         }
         problem

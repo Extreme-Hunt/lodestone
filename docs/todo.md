@@ -118,4 +118,5 @@
    - [x] README, CHANGELOG and smoke test
    - [x] Review: one reviewer, 2 important and 16 small points, all fixed but one that only the user's own programs could cause
    - [x] Second round: 1 important and 7 small points, all fixed
+   - [x] Third check, one reviewer: nothing important, 6 small points fixed; an error stays until it is closed, on purpose
    - [ ] Tried by hand (smoke test P75 to P77, D13 and D14)

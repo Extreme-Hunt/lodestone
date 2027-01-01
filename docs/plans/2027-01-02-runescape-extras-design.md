@@ -30,7 +30,7 @@ Asked for on 1 January 2027. The fourth of five groups of ideas. The pictures of
   works with a list of what may go and not with one of what must stay. Plugins, and anything unknown, stay too.
 - Not while RuneScape is open, also when something else started it. On Windows the files can't be opened then; on macOS
   and Linux Lodestone looks for the program `rs2client`. A Flatpak can't see every program, so on Linux it also asks the
-  system whether anybody has one of the files open.
+  system whether anybody has one of the files open. Some file systems can't tell, such as those over a network.
 - Without such files, there is nothing to see about this in Settings.
 - Where the test worlds keep files of their own isn't known, so those aren't counted.
 

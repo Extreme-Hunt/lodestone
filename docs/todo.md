@@ -132,5 +132,5 @@
    - [x] The world, and clearing the files
    - [x] README, CHANGELOG and smoke test
    - [x] Review: one reviewer, 2 important and 6 small points, all fixed
-   - [ ] Second round
+   - [x] Second round: nothing important, 4 small points and 5 details, all but one fixed
    - [ ] Tried by hand (smoke test P81 and P82)

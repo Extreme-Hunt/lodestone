@@ -74,6 +74,56 @@ fn a_character_starts_once_whatever_the_world() {
 }
 
 #[test]
+fn the_world_of_a_game_that_starts_stays_in_sight() {
+    let mut w = home();
+    w.click("Play");
+    w.click("World: Plugin test");
+    w.tell([Event::Idle]);
+    assert!(!w.sees("its own save"), "it couldn’t be chosen");
+    w.click("World: Plugin test");
+    assert!(w.sees("its own save"));
+    // Started in Quick launch.
+    w.harness.state_mut().queue([Start {
+        client: Client::RuneScape,
+        sub: "a".into(),
+        character_id: "a-Stonecutter".into(),
+        world: World::Live,
+    }]);
+    w.harness.run_steps(3);
+    assert!(!w.sees("its own save"));
+    w.tell([Event::Idle]);
+    assert!(w.sees("its own save"));
+}
+
+#[test]
+fn a_game_that_starts_closes_the_question() {
+    let mut w = settings();
+    w.click(CLEAR);
+    assert!(w.sees("files?"));
+    let start = Start {
+        client: Client::RuneScape,
+        sub: "a".into(),
+        character_id: "a-Stonecutter".into(),
+        world: World::Live,
+    };
+    w.harness.state_mut().queue([start]);
+    w.harness.run_steps(3);
+    assert!(!w.sees("files?"));
+    w.tell([Event::Idle]);
+    assert!(!w.sees("files?"), "it has to be asked again");
+}
+
+#[test]
+fn after_a_game_the_size_is_new() {
+    let mut w = settings();
+    let game = super::running::Game::new(1, "a", "Stonecutter", Client::RuneScape);
+    w.tell([game.started()]);
+    std::fs::write(w.game_files().join("js5-2.jcache"), vec![0; 2_000_000]).unwrap();
+    w.tell([closed(1)]);
+    w.until("5 MB");
+}
+
+#[test]
 fn the_choice_says_nothing_about_another_game() {
     let mut w = home();
     w.click("World: Plugin test");

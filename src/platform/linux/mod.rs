@@ -295,13 +295,19 @@ fn runs(name: &str) -> bool {
 
 /// Whether any program has it open, also one that can't be seen from here.
 fn is_in_use(file: &Path) -> bool {
+    /// From Linux's `fcntl.h`.
+    const F_SETSIG: libc::c_int = 10;
     let Ok(file) = std::fs::File::open(file) else {
         return false;
     };
     // Linux only gives this to who is alone with the file. Closing it gives it
-    // back. Some file systems don't have it.
+    // back. Some file systems don't have it. Who opens it in between makes Linux
+    // send a signal, which would end Lodestone if it wasn't one of no importance.
     // SAFETY: the file is open.
-    let lease = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLEASE, libc::F_WRLCK) };
+    let lease = unsafe {
+        libc::fcntl(file.as_raw_fd(), F_SETSIG, libc::SIGURG);
+        libc::fcntl(file.as_raw_fd(), libc::F_SETLEASE, libc::F_WRLCK)
+    };
     lease != 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
 }
 

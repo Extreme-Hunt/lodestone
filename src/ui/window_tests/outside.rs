@@ -269,6 +269,21 @@ fn a_worker_that_stops_during_a_start_brings_the_window() {
     assert!(comes(&mut w, []) && w.sees("Something stopped working"));
 }
 
+/// It starts once, in the world that was asked for first.
+#[test]
+fn a_shortcut_for_what_starts_in_another_world_counts_too() {
+    let mut w = window();
+    w.harness.state_mut().start(Start {
+        client: Client::RuneScape,
+        sub: "a".into(),
+        character_id: "1".into(),
+        world: crate::clients::rs3::World::PluginTest,
+    });
+    ask(&mut w, &[wish(Client::RuneScape, "1")]);
+    assert!(comes(&mut w, [Event::Error("No luck".into()), Event::Idle]));
+    assert!(w.harness.state().outside.started.is_empty());
+}
+
 #[test]
 fn what_cannot_start_brings_the_window() {
     let mut w = window();

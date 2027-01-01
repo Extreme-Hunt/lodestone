@@ -740,6 +740,12 @@ impl LodestoneApp {
             Event::GameClosed { id, end } => {
                 let closed = self.running.iter().position(|game| game.id == id);
                 let closed = closed.map(|at| self.running.remove(at));
+                if closed
+                    .as_ref()
+                    .is_some_and(|game| game.client == Client::RuneScape.name())
+                {
+                    self.loader.ask(Want::GameFiles);
+                }
                 self.forget_to_stop(id);
                 if let Some(game) = closed.filter(|_| end.ending == Ending::ByItself) {
                     self.crashes.push(Crash { game, end });
@@ -1350,7 +1356,7 @@ impl LodestoneApp {
     fn forget_start(&mut self) {
         let gone = self.starts.pop_front();
         let started = &mut self.outside.started;
-        started.retain(|start| Some(start) != gone.as_ref());
+        started.retain(|start| !gone.as_ref().is_some_and(|gone| gone.is_same_game(start)));
     }
 
     /// Leaves the message alone: it may say why the one before it failed.

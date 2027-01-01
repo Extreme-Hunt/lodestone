@@ -148,11 +148,21 @@ impl LodestoneApp {
             (World::PluginTest, "Plugin test"),
         ];
         let names = all.map(|(_, name)| (name, name));
-        let now = all.iter().position(|(world, _)| *world == self.world);
-        if let Some(chosen) = choices(ui, "World", &names, now.unwrap_or(0)) {
+        // While it starts, the one that it starts in.
+        let starting = self.starts.iter().find(|start| {
+            let mut ids = self.current().and_then(|(_, c)| c).into_iter();
+            start.client == Client::RuneScape && ids.any(|c| c.account_id == start.character_id)
+        });
+        let starting = starting.map(|start| start.world);
+        let shown = starting.unwrap_or(self.world);
+        let now = all.iter().position(|(world, _)| *world == shown);
+        let chosen = widgets::only_when(ui, starting.is_none(), |ui| {
+            choices(ui, "World", &names, now.unwrap_or(0))
+        });
+        if let Some(chosen) = chosen {
             self.world = all[chosen].0;
         }
-        if self.world != World::PluginTest {
+        if shown != World::PluginTest {
             return;
         }
         let who = self.current().and_then(|(_, character)| character);

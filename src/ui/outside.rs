@@ -206,7 +206,9 @@ impl LodestoneApp {
     /// For a game that was asked for somewhere else: the window may be anywhere.
     pub(super) fn show_if_from_outside(&mut self) {
         let now = self.starts.front();
-        self.outside.must_show |= now.is_some_and(|now| self.outside.started.contains(now));
+        let mut started = self.outside.started.iter();
+        let is_now = |start: &Start| now.is_some_and(|now| now.is_same_game(start));
+        self.outside.must_show |= started.any(is_now);
     }
 
     fn make_shortcut(&mut self, ctx: &egui::Context, name: &str, wish: Wish) {

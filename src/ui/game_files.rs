@@ -67,24 +67,27 @@ impl LodestoneApp {
             return;
         }
         let size = size_text(files.size);
-        if files.asks {
-            self.ask_to_clear(ui, &size);
-            return;
-        }
         let name = Client::RuneScape.name();
         let is_open = self.running.iter().any(|game| game.client == name);
         let is_starting = self.starts.iter().any(|s| s.client == Client::RuneScape);
         let detail = match (files.is_clearing, is_open) {
             (true, _) => "Clearing…".to_owned(),
             (_, true) => format!("{size}. Close RuneScape to clear them."),
-            _ => size,
+            _ => size.clone(),
         };
         let works = !files.is_clearing && !is_open && !is_starting;
+        if files.asks && works {
+            self.ask_to_clear(ui, &size);
+            return;
+        }
+        // Started from the tray, for example.
+        self.game_files.asks = false;
         entry(ui, "Downloaded game files", &detail, |ui| {
             widgets::only_when(ui, works, |ui| {
                 let spoken = "Clear the downloaded files of RuneScape";
                 let clear = widgets::quiet_button(ui, "Clear…", spoken);
-                if works && std::mem::take(&mut self.game_files.gives_keyboard) {
+                let is_free = ui.memory(|memory| memory.focused().is_none());
+                if works && std::mem::take(&mut self.game_files.gives_keyboard) && is_free {
                     clear.request_focus();
                 }
                 if clear.clicked() && !self.is_second_click(ui.ctx()) {

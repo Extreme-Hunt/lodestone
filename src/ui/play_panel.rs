@@ -440,10 +440,12 @@ fn only_if(shown: bool) -> UiBuilder {
     }
 }
 
+/// Between two choices.
+pub(super) const CHOICE_GAP: f32 = 6.0;
+
 /// All choices next to each other: what each is called, and the text on it.
 /// Returns a new choice.
 pub(super) fn choices(ui: &mut Ui, label: &str, all: &[(&str, &str)], now: usize) -> Option<usize> {
-    const GAP: f32 = 6.0;
     /// The least that belongs around the text.
     const AROUND: f32 = 8.0;
     let size = vec2(ui.available_width(), 48.0);
@@ -456,7 +458,7 @@ pub(super) fn choices(ui: &mut Ui, label: &str, all: &[(&str, &str)], now: usize
     });
     let texts: Vec<_> = texts.collect();
     let count = all.len() as f32;
-    let room = row.width() - GAP * (count - 1.0);
+    let room = row.width() - CHOICE_GAP * (count - 1.0);
     let widest = texts.iter().map(|t| t.size().x).fold(0.0, f32::max);
     let together: f32 = texts.iter().map(|t| t.size().x).sum();
     let works = widgets::is_available(ui);
@@ -470,7 +472,7 @@ pub(super) fn choices(ui: &mut Ui, label: &str, all: &[(&str, &str)], now: usize
             text.size().x + (room - together) / count
         };
         let part = row.with_min_x(left).with_max_x(left + width);
-        left += width + GAP;
+        left += width + CHOICE_GAP;
         let (name, short) = all[n];
         let spoken = format!("{label}: {name}");
         let button = widgets::area_when(ui, works, part, (label, n), &spoken);

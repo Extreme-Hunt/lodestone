@@ -487,15 +487,6 @@ impl LodestoneApp {
     }
 
     fn backgrounds(&mut self, ui: &mut Ui) {
-        if let Some(god) = self.prefs.god {
-            let text = format!(
-                "The banner of {} brings its own wall. Your background comes back when you choose \
-                 None under God banner.",
-                god.name()
-            );
-            ui.label(small(text));
-            ui.add_space(10.0);
-        }
         let width = (ui.available_width() - 24.0) / 3.0;
         for row in Background::ALL.chunks(3) {
             ui.horizontal(|ui| {
@@ -520,6 +511,7 @@ impl LodestoneApp {
         let is_chosen = self.prefs.background == wall;
         let own = self.prefs.own_picture.clone();
         let (name, detail) = match wall {
+            Background::Plain if self.prefs.god.is_some() => ("None", "Your god’s wall".into()),
             Background::Plain => ("Plain", String::new()),
             Background::Castle => ("Castle wall", String::new()),
             Background::Ruin => ("Torchlit ruin", String::new()),
@@ -578,8 +570,7 @@ impl LodestoneApp {
             return;
         }
         let is_settled = is_chosen && self.wall_wanted.is_none();
-        // Behind a banner it isn't loaded.
-        let is_there = self.prefs.god.is_some() || self.wall_shown() == Some(wall);
+        let is_there = self.wall_shown() == Some(wall);
         if wall == Background::Own && self.copying_wall {
             self.wall_wanted = Some(wall);
         } else if wall == Background::Own && (own.is_none() || is_settled) {
@@ -595,7 +586,10 @@ impl LodestoneApp {
 
     fn preview(&mut self, ui: &Ui, wall: Background, rect: Rect, have_own: bool) {
         if wall == Background::Plain {
-            surface::plain(ui.painter(), rect);
+            match self.prefs.god {
+                Some(god) => self.god_wall(ui.painter(), rect, god),
+                None => surface::plain(ui.painter(), rect),
+            }
             return;
         }
         ui.painter().rect_filled(rect, 0.0, theme::now().menu);

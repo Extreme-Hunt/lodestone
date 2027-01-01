@@ -29,12 +29,12 @@ use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
 use crate::clients::launch::Front;
 use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
-use crate::feeds::loader::{Got, Loader, Sources};
+use crate::feeds::loader::{Got, Loader, Piece, Sources};
 use crate::feeds::news::Post;
 use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
-use crate::gods::{God, GodStyle};
+use crate::gods::{God, GodStyle, GodWall};
 use crate::play_button::{Look, PlayButton, Renewal, Speed};
 use crate::preferences::{Background, Chosen, Lost, Preferences, Theme};
 use crate::settings::AccountEntry;
@@ -2388,19 +2388,31 @@ fn the_banner_of_a_god_is_chosen_in_the_settings() {
     w.scroll_and_click("God: Zaros (RS3)");
     assert_eq!(w.preferences().god, Some(God::ZarosRs3));
 
-    // The background is only covered.
+    // A background of your own goes before the wall of the god.
+    assert_eq!(w.harness.state().wall_shown(), None);
     w.click("Background");
-    assert!(w.sees("The banner of Zaros (RS3) brings its own wall"));
+    assert!(is_chosen(&w, "None Your god’s wall"));
     w.click("Castle wall");
     w.settle();
     assert_eq!(w.preferences().background, Background::Castle);
+    assert_eq!(w.harness.state().wall_shown(), Some(Background::Castle));
     w.click("God banner");
+    assert!(w.sees("Behind your background"));
+    w.click("Wall: Rough");
+    assert_eq!(w.preferences().god_wall, GodWall::Stone);
+    w.click("Background");
+    w.click("None Your god’s wall");
+    assert_eq!(w.harness.state().wall_shown(), None);
+    w.click("God banner");
+    assert!(!w.sees("Behind your background"));
+    w.click("Wall: Rough");
+    assert_eq!(w.preferences().god_wall, GodWall::Rough);
+
     w.scroll_and_click("God: None");
     assert_eq!(w.preferences().god, None);
     assert_eq!(theme::now().main.top, bronze);
     w.click("Background");
-    assert!(!w.sees("brings its own wall"));
-    assert_eq!(w.harness.state().wall_shown(), Some(Background::Castle));
+    assert!(is_chosen(&w, "Plain"));
 }
 
 /// A window with the banner of a god.
@@ -2414,6 +2426,86 @@ fn with_god(god: God, style: GodStyle, prefs: Preferences) -> Window {
     let mut w = Window::remembering(web, ExampleWeb, SIZE, &prefs).with_accounts();
     w.settle();
     w
+}
+
+#[test]
+fn the_wall_behind_a_banner_is_chosen_in_the_settings() {
+    let walls = |w: &Window| {
+        let pictures = &w.harness.state().god_pictures;
+        let walls = pictures.iter().filter_map(|(piece, picture)| match piece {
+            Piece::Wall(wall) => Some((*wall, matches!(picture, Picture::Ready(_)))),
+            _ => None,
+        });
+        walls.collect::<Vec<_>>()
+    };
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "God banner");
+    // There is no wall to choose for.
+    w.click("Wall: Rough");
+    assert_eq!(w.preferences().god_wall, GodWall::Stone);
+    w.click("God: Breach");
+    w.settle();
+    assert!(is_chosen(&w, "Wall: Stone"));
+    assert_eq!(walls(&w), [(GodWall::Stone, true)]);
+    for (name, wall) in [
+        ("Wall: Smooth", GodWall::Smooth),
+        ("Wall: Rough", GodWall::Rough),
+    ] {
+        w.click(name);
+        w.settle();
+        assert!(is_chosen(&w, name));
+        assert_eq!(w.preferences().god_wall, wall);
+        assert!(walls(&w).contains(&(wall, true)));
+    }
+    // Only the chosen one is kept.
+    w.press(Key::Escape);
+    w.settle();
+    assert_eq!(walls(&w), [(GodWall::Rough, true)]);
+    // As wide as the buttons for the style, also in a small window.
+    open_settings(&mut w, "God banner");
+    w.harness.set_size(vec2(720.0, 560.0));
+    w.settle();
+    let names = [
+        "Style: Banner",
+        "Style: Temple",
+        "Wall: Smooth",
+        "Wall: Stone",
+        "Wall: Rough",
+    ];
+    let places = names.map(|name| w.harness.get_by_label(name).rect());
+    for (next, place) in places.iter().enumerate().skip(1) {
+        let before = places[next - 1];
+        assert!((place.width() - before.width()).abs() < 1.0);
+        assert!(place.left() > before.right() && place.top() == before.top());
+    }
+}
+
+#[test]
+fn the_stone_below_the_top_bar_is_as_large_without_a_god() {
+    let stone = |w: &Window| {
+        let shapes = w.harness.output().shapes.iter();
+        let mut found = shapes.filter_map(|clipped| match &clipped.shape {
+            Shape::Path(path) if path.points.len() == 6 => Some(path.visual_bounding_rect()),
+            _ => None,
+        });
+        found.next().expect("no stone")
+    };
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        let web = FakeWeb::default();
+        let mut without = Window::remembering(web, ExampleWeb, SIZE, &prefs).with_accounts();
+        let mut with = with_god(God::Saradomin, GodStyle::Banner, prefs);
+        for page in ["Home", "Quick launch"] {
+            if page != "Home" {
+                with.click(page);
+                without.click(page);
+            }
+            assert_eq!(stone(&without), stone(&with), "{theme:?}, {page}");
+        }
+    }
 }
 
 #[test]
@@ -2879,28 +2971,29 @@ fn the_colours_of_a_god_stay_at_the_next_start_and_in_another_theme() {
 }
 
 #[test]
-fn a_background_is_only_loaded_when_it_can_be_seen() {
+fn a_chosen_background_goes_before_the_wall_of_a_god() {
+    let walls = |w: &Window| {
+        let pieces = w.harness.state().god_pictures.keys();
+        pieces.filter(|p| matches!(p, Piece::Wall(_))).count()
+    };
     let prefs = Preferences {
         background: Background::Castle,
         ..Default::default()
     };
-    let mut w = with_god(God::Armadyl, GodStyle::Banner, prefs.clone());
-    assert_eq!(w.harness.state().wall_shown(), None);
-    // A click on the chosen one takes it away, as always.
-    open_settings(&mut w, "Background");
-    w.click("Castle wall");
-    w.settle();
-    assert_eq!(w.preferences().background, Background::Plain);
-    w.click("Castle wall");
-    w.settle();
-    assert_eq!(w.preferences().background, Background::Castle);
-
-    let mut w = with_god(God::Armadyl, GodStyle::Banner, prefs);
-    open_settings(&mut w, "God banner");
-    w.harness.run_steps(60);
-    w.scroll_and_click("God: None");
-    w.settle();
-    assert_eq!(w.harness.state().wall_shown(), Some(Background::Castle));
+    for style in [GodStyle::Banner, GodStyle::Temple] {
+        let mut w = with_god(God::Armadyl, style, prefs.clone());
+        assert_eq!(w.harness.state().wall_shown(), Some(Background::Castle));
+        // What nobody sees is not kept.
+        w.harness.run_steps(3);
+        assert_eq!(walls(&w), 0);
+        // A click on the chosen one takes it away, as always.
+        open_settings(&mut w, "Background");
+        w.click("Castle wall");
+        w.press(Key::Escape);
+        w.settle();
+        assert_eq!(w.preferences().background, Background::Plain);
+        assert_eq!(walls(&w), 1);
+    }
 }
 
 /// Whether this one of several choices is the chosen one.
@@ -3642,6 +3735,16 @@ fn pictures_of_the_gods() {
                     w.press(Key::Escape);
                     w.harness.set_size(vec2(720.0, 560.0));
                     shoot(&mut w, &format!("{theme:?}-small-{style:?}"));
+                    open_settings(&mut w, "Background");
+                    shoot(&mut w, &format!("{theme:?}-backgrounds-{style:?}"));
+                    w.click("Castle wall");
+                    w.settle();
+                    w.click("God banner");
+                    shoot(&mut w, &format!("{theme:?}-covered-page-{style:?}"));
+                    w.press(Key::Escape);
+                    w.harness.set_size(SIZE);
+                    shoot(&mut w, &format!("{theme:?}-covered-{style:?}"));
+                    w.harness.state_mut().choose_wall(Background::Plain);
                     w.harness.set_size(SIMPLE_SIZE);
                     w.click("Quick launch");
                     shoot(&mut w, &format!("{theme:?}-quick-{style:?}"));

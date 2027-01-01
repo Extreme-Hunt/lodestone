@@ -16,7 +16,10 @@ doesn't choose one sees a difference, except for the new look of Play.
   chosen client and the ornament under the top bar get the god's colours too. The rest stays as the theme has it.
 - **Temple**: bars, frames, titles and Play follow the god as well.
 
-Style can't be clicked while the god is None.
+Next to it, **Wall**: what the wall behind everything is made of. **Smooth**, **Stone** (default) or **Rough**, the three
+walls of god-banners.
+
+Style and Wall can't be clicked while the god is None.
 
 Every banner has the name of its design, except two: Entity is **Kreath Takla** in Lodestone and Void is **Breach**. The
 row is sorted by the names that it shows.
@@ -24,8 +27,8 @@ row is sorted by the names that it shows.
 - It works in both themes. The cloth and the symbol are the same smooth pictures in Old School; letters and edges stay
   those of the theme.
 - Quick launch has no Play panel, so it gets the wall, the ornament and the colours, but no cloth.
-- The god's wall replaces the chosen background. That choice is kept and comes back with None. The Background page says
-  so while a banner hangs.
+- A background that the user chose goes before the god's wall. Without one the god's wall is there: in the settings
+  "Plain" is then called "None, your god's wall". While a background is chosen, Wall can't be clicked and says why.
 - The running games are on top of the symbol, on a dark backdrop. So the symbol stays where it is when a game starts.
 - Without room for the whole symbol, in a low window, it is left out rather than squeezed. Nothing in the panel moves:
   every button stays where it is today.
@@ -67,7 +70,7 @@ button is above the choices, because the settings cover the real one.
 
 ## How
 
-- **Pictures** in `assets/gods`: one grey cloth, one grey wall and 38 symbols, together less than 1 MB. The grey ones are
+- **Pictures** in `assets/gods`: one grey cloth, three grey walls and 38 symbols, together 1.3 MB. The grey ones are
   coloured while painting, so there is no picture per god. Only the symbol in use is unpacked, and the whole row only
   while its page is open.
 - **`gods.rs`** (new): the list of gods with their three colours (symbol, cloth, wall) and their symbols.

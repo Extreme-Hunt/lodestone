@@ -799,10 +799,9 @@ impl LodestoneApp {
         self.pictures.retain(|url, _| used.contains(&url));
     }
 
-    /// The chosen background, unless a banner covers it.
+    /// The chosen background.
     pub(super) fn ask_wall(&mut self) {
-        let is_seen = self.prefs.god.is_none() && self.prefs.background != Background::Plain;
-        if is_seen && self.wall.is_none() {
+        if self.prefs.background != Background::Plain && self.wall.is_none() {
             self.loader.ask(Want::Wall(self.prefs.background));
         }
     }
@@ -1454,9 +1453,9 @@ impl LodestoneApp {
         body.min.y += self.update_bar(ui, body, is_first);
         let side = if wide { 310.0 } else { 270.0 };
         let (left, right) = body.split_left_right_at_x(body.right() - side);
-        match (self.prefs.god, &self.wall) {
-            (Some(god), _) => self.god_wall(ui.painter(), body, god),
-            (None, Some((_, wall))) => widgets::cover(ui.painter(), body, wall),
+        match (&self.wall, self.prefs.god) {
+            (Some((_, wall)), _) => widgets::cover(ui.painter(), body, wall),
+            (None, Some(god)) => self.god_wall(ui.painter(), body, god),
             (None, None) => surface::plain(ui.painter(), body),
         }
         if self.prefs.simple_view {

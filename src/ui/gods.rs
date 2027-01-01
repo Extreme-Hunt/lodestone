@@ -12,12 +12,12 @@ use eframe::egui::{
 
 use super::app::{Dialog, LodestoneApp, Picture};
 use super::banner::{Roll, Unrolling};
-use super::play_panel::choices;
+use super::play_panel::{CHOICE_GAP, choices};
 use super::settings::{Page, small};
 use super::theme::{self, hex, mix};
 use super::{banner, top_bar, widgets};
 use crate::feeds::loader::{Piece, Want};
-use crate::gods::{God, GodStyle};
+use crate::gods::{God, GodStyle, GodWall};
 
 /// The space around the symbol on the cloth.
 const AROUND: f32 = 18.0;
@@ -136,16 +136,29 @@ impl LodestoneApp {
         }
         self.god_found = false;
         let now = self.prefs.god;
+        // The page with the backgrounds also shows it while it is covered.
+        let on_page = matches!(self.dialog, Some(Dialog::Settings(Page::Background)));
+        let shows_wall = now.is_some() && (on_page || self.wall_shown().is_none());
         self.god_pictures.retain(|piece, _| match piece {
-            Piece::Wall | Piece::Cloth => now.is_some(),
+            Piece::Wall(wall) => shows_wall && *wall == self.prefs.god_wall,
+            Piece::Cloth => now.is_some(),
             Piece::Symbol(god) | Piece::SmallSymbol(god) => now == Some(*god),
             Piece::SmallCloth => false,
         });
     }
 
-    /// Behind everything, in place of the background.
+    /// Behind everything, unless a background is chosen.
     pub(super) fn god_wall(&mut self, painter: &Painter, rect: Rect, god: God) {
-        let picture = self.god_piece(Piece::Wall);
+        let picture = self.god_piece(Piece::Wall(self.prefs.god_wall));
+        // Until another one is loaded, the one before it stays.
+        let picture = picture.or_else(|| {
+            self.god_pictures
+                .iter()
+                .find_map(|(piece, picture)| match (piece, picture) {
+                    (Piece::Wall(_), Picture::Ready(picture)) => Some(picture.clone()),
+                    _ => None,
+                })
+        });
         let part = widgets::cover_part(vec2(1600.0, 770.0), rect.size());
         let color = hex(god.colors().wall);
         let rows = [0.2, 0.53].map(|dark| mix(color, Color32::BLACK, dark));
@@ -203,7 +216,7 @@ impl LodestoneApp {
     }
 
     pub(super) fn god_page(&mut self, ui: &mut Ui) {
-        /// For the style, below the banners.
+        /// For the style and the wall, below the banners.
         const BELOW: f32 = 104.0;
         const GAP: f32 = 10.0;
         /// The longest word of a name fits in this.
@@ -236,18 +249,51 @@ impl LodestoneApp {
                 }
             });
         ui.add_space(10.0);
-        ui.label("Style");
-        ui.add_space(6.0);
         let styles = [GodStyle::Banner, GodStyle::Temple];
-        let now = styles
-            .iter()
-            .position(|style| *style == self.prefs.god_style);
+        let walls = [GodWall::Smooth, GodWall::Stone, GodWall::Rough];
+        let style = styles.iter().position(|s| *s == self.prefs.god_style);
+        let wall = walls.iter().position(|w| *w == self.prefs.god_wall);
+        // Side by side, with all buttons as wide.
+        const APART: f32 = 18.0;
+        let gaps = |buttons: usize| CHOICE_GAP * (buttons as f32 - 1.0);
+        let room = ui.available_width() - APART - gaps(styles.len()) - gaps(walls.len());
+        let button = room / (styles.len() + walls.len()) as f32;
+        let has_god = self.prefs.god.is_some();
+        let is_covered = has_god && self.wall_shown().is_some();
+        let group = |ui: &mut Ui, title: &str, names: &[(&str, &str)], now: Option<usize>| {
+            let is_covered = is_covered && title == "Wall";
+            let width = button * names.len() as f32 + gaps(names.len());
+            let group = ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    ui.label(title);
+                    if is_covered {
+                        ui.label(small("Behind your background"));
+                    }
+                });
+                ui.add_space(6.0);
+                widgets::only_when(ui, has_god && !is_covered, |ui| {
+                    choices(ui, title, names, now.unwrap_or(0))
+                })
+            });
+            group.inner
+        };
         let names = [("Banner", "Banner"), ("Temple", "Temple")];
-        let chosen = widgets::only_when(ui, self.prefs.god.is_some(), |ui| {
-            choices(ui, "Style", &names, now.unwrap_or(0))
-        });
-        if let Some(chosen) = chosen {
+        let kinds = [("Smooth", "Smooth"), ("Stone", "Stone"), ("Rough", "Rough")];
+        let (style, wall) = ui
+            .horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = APART;
+                (
+                    group(ui, "Style", &names, style),
+                    group(ui, "Wall", &kinds, wall),
+                )
+            })
+            .inner;
+        if let Some(chosen) = style {
             self.prefs.god_style = styles[chosen];
+        }
+        if let Some(chosen) = wall {
+            self.prefs.god_wall = walls[chosen];
         }
         if self.prefs != before {
             if self.prefs.god != before.god {
@@ -255,7 +301,6 @@ impl LodestoneApp {
             }
             theme::recolor(ui.ctx(), &self.prefs);
             self.save_preferences();
-            self.ask_wall();
             ui.ctx().request_repaint();
         }
     }

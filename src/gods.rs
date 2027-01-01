@@ -13,6 +13,16 @@ pub enum GodStyle {
     Temple,
 }
 
+/// What the wall behind the window is made of.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GodWall {
+    Smooth,
+    #[default]
+    Stone,
+    Rough,
+}
+
 /// Red, green and blue, as in `0xRRGGBB`.
 pub struct Colors {
     /// What stands out most in the symbol.

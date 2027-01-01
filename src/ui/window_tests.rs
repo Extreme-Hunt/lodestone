@@ -1286,7 +1286,7 @@ fn a_maintenance_notice_is_on_its_own_tab_and_can_be_switched_off() {
     w.click("Home");
     w.click("Old School");
     assert!(w.sees("Old School: Back at noon."));
-    w.click("Settings");
+    open_settings(&mut w, "General");
     w.scroll_and_click("Show maintenance notices");
     assert!(!w.sees("Back at noon."));
     assert!(!w.preferences().show_notices);
@@ -1475,7 +1475,15 @@ fn after_a_restart_the_light_is_green_and_the_notice_gone() {
     assert!(w.sees("Old School servers: Online") && !w.sees("Reboot today"));
 }
 
+/// A page, or a part of the page Makeover Mage.
 fn open_settings(w: &mut Window, page: &str) {
+    let parts = ["Theme", "God banner", "Background", "Play button"];
+    if parts.contains(&page) {
+        open_settings(w, "Makeover Mage");
+        w.click(&format!("Change: {page}"));
+        w.settle();
+        return;
+    }
     w.click("Settings");
     w.harness.get_all_by_label(page).last().unwrap().click();
     w.harness.run_steps(4);
@@ -1613,19 +1621,21 @@ fn nothing_in_the_settings_is_cut_off() {
             *w.startup.0.lock().unwrap() = true;
             let before = cut_off(&w);
             for page in [
-                "General",
+                "Theme",
                 "God banner",
+                "Background",
+                "Play button",
+                "General",
                 "Characters",
                 "Quick launch",
                 "Startup and closing",
-                "Background",
                 "Old School",
                 "RuneScape",
                 "Dragonwilds",
                 "About",
             ] {
                 open_settings(&mut w, page);
-                if page == "General" && theme == Theme::RuneScape {
+                if page == "Play button" && theme == Theme::RuneScape {
                     w.click("Play button: Wears with use");
                 }
                 let mut cut = cut_off(&w);
@@ -1997,7 +2007,7 @@ fn a_newer_lodestone_is_told_once_and_only_when_wanted() {
     assert!(w.sees("Lodestone 99.0.1 is available"));
 
     let setting = "Tell me when there is a new version of Lodestone";
-    w.click("Settings");
+    open_settings(&mut w, "General");
     w.scroll_and_click(setting);
     assert!(!w.sees("is available"));
     let prefs = w.preferences();
@@ -2134,14 +2144,15 @@ fn settings_are_saved_and_a_background_only_when_it_loads() {
     w.click("Minimise Lodestone when a game starts (not in Quick launch)");
     w.click("General");
     w.scroll_and_click("9 recent updates");
-    w.click("Background");
+    w.click("Makeover Mage");
+    w.click("Change: Background");
     w.click("Torchlit ruin");
     w.settle();
     let saved = w.preferences();
     assert!(saved.minimise_on_launch, "off until switched on");
     assert_eq!((saved.news_count, saved.background), (9, Background::Ruin));
     // The fake internet has no official wall.
-    w.click("Official wall From Jagex’s site");
+    w.scroll_and_click("Official wall From Jagex’s site");
     w.settle();
     assert_eq!(w.preferences().background, Background::Ruin);
     assert!(w.sees("Your background hasn’t changed."));
@@ -2184,7 +2195,7 @@ fn the_theme_changes_at_once_and_moves_nothing() {
         .map(|name| w.harness.get_by_label(name).rect())
     };
     let before = places(&w);
-    open_settings(&mut w, "General");
+    open_settings(&mut w, "Theme");
     assert!(is_chosen(&w, "Theme: RuneScape"));
     w.click("Theme: Old School");
     assert!(is_chosen(&w, "Theme: Old School"));
@@ -2320,7 +2331,7 @@ fn a_worn_play_is_drawn_with_its_wear() {
 #[test]
 fn the_play_button_is_chosen_in_the_settings() {
     let mut w = Window::new().with_accounts();
-    open_settings(&mut w, "General");
+    open_settings(&mut w, "Play button");
     assert!(is_chosen(&w, "Play button: Wears with use"));
     assert!(is_chosen(&w, "How fast it wears: Normally"));
     assert!(is_chosen(&w, "New again: Every month"));
@@ -2338,7 +2349,9 @@ fn the_play_button_is_chosen_in_the_settings() {
         ..Default::default()
     };
     assert_eq!(w.preferences().play_button, expected);
+    w.click("Change: Theme");
     w.click("Theme: Old School");
+    w.click("Change: Play button");
     assert!(w.sees("Only wears in the RuneScape theme"));
     assert!(!w.sees("How fast it wears"));
     // It is still chosen for the other theme.
@@ -2351,7 +2364,7 @@ fn a_scroll_bar_in_the_settings_moves_nothing() {
         let mut w = Window::new().with_accounts();
         w.harness.set_size(size);
         w.settle();
-        open_settings(&mut w, "General");
+        open_settings(&mut w, "Play button");
         let places = |w: &Window| {
             ["New", "Lightly used", "Worn", "Old", "Wears with use"].map(|look| {
                 w.harness
@@ -2365,6 +2378,15 @@ fn a_scroll_bar_in_the_settings_moves_nothing() {
         w.click("Play button: Wears with use");
         w.harness.run_steps(40);
         assert_eq!(places(&w), without, "{size}");
+        // It is next to the choices, not on them.
+        let right = places(&w)[4].right();
+        let bar = egui::pos2(right + 5.0, places(&w)[4].bottom() + 20.0);
+        let all = w.harness.output().shapes.iter();
+        let bars = all.filter(|shape| match &shape.shape {
+            Shape::Rect(rect) => rect.rect.width() < 12.0 && rect.rect.contains(bar),
+            _ => false,
+        });
+        assert!(bars.count() > 0, "{size}");
     }
 }
 
@@ -2377,7 +2399,7 @@ fn the_banner_of_a_god_is_chosen_in_the_settings() {
     // There is nothing to choose a style for.
     w.click("Style: Temple");
     assert_eq!(w.preferences().god_style, GodStyle::Banner);
-    w.click("God: Breach");
+    w.scroll_and_click("God: Breach");
     assert_eq!(w.preferences().god, Some(God::Breach));
     assert!(is_chosen(&w, "God: Breach") && !is_chosen(&w, "God: None"));
     assert_ne!(theme::now().main.top, bronze);
@@ -2390,28 +2412,22 @@ fn the_banner_of_a_god_is_chosen_in_the_settings() {
 
     // A background of your own goes before the wall of the god.
     assert_eq!(w.harness.state().wall_shown(), None);
-    w.click("Background");
-    assert!(is_chosen(&w, "None Your god’s wall"));
+    w.click("Change: Background");
+    assert!(is_chosen(&w, "Stone wall Of Zaros (RS3)"));
     w.click("Castle wall");
     w.settle();
     assert_eq!(w.preferences().background, Background::Castle);
     assert_eq!(w.harness.state().wall_shown(), Some(Background::Castle));
-    w.click("God banner");
-    assert!(w.sees("Behind your background"));
-    w.click("Wall: Rough");
-    assert_eq!(w.preferences().god_wall, GodWall::Stone);
-    w.click("Background");
-    w.click("None Your god’s wall");
+    assert!(!is_chosen(&w, "Stone wall Of Zaros (RS3)"));
+    w.click("Rough wall Of Zaros (RS3)");
     assert_eq!(w.harness.state().wall_shown(), None);
-    w.click("God banner");
-    assert!(!w.sees("Behind your background"));
-    w.click("Wall: Rough");
+    assert_eq!(w.preferences().background, Background::Plain);
     assert_eq!(w.preferences().god_wall, GodWall::Rough);
-
+    w.click("Change: God banner");
     w.scroll_and_click("God: None");
     assert_eq!(w.preferences().god, None);
     assert_eq!(theme::now().main.top, bronze);
-    w.click("Background");
+    w.click("Change: Background");
     assert!(is_chosen(&w, "Plain"));
 }
 
@@ -2438,53 +2454,32 @@ fn the_wall_behind_a_banner_is_chosen_in_the_settings() {
         });
         walls.collect::<Vec<_>>()
     };
-    let mut w = Window::new().with_accounts();
-    open_settings(&mut w, "God banner");
-    // There is no wall to choose for.
-    w.click("Wall: Rough");
-    assert_eq!(w.preferences().god_wall, GodWall::Stone);
-    w.click("God: Breach");
-    w.settle();
-    assert!(is_chosen(&w, "Wall: Stone"));
+    let mut w = with_god(God::Breach, GodStyle::Banner, Preferences::default());
     assert_eq!(walls(&w), [(GodWall::Stone, true)]);
+    open_settings(&mut w, "Background");
+    assert!(is_chosen(&w, "Stone wall Of Breach") && !w.sees("Plain"));
     for (name, wall) in [
-        ("Wall: Smooth", GodWall::Smooth),
-        ("Wall: Rough", GodWall::Rough),
+        ("Smooth wall Of Breach", GodWall::Smooth),
+        ("Rough wall Of Breach", GodWall::Rough),
     ] {
         w.click(name);
         w.settle();
         assert!(is_chosen(&w, name));
         assert_eq!(w.preferences().god_wall, wall);
+        assert_eq!(walls(&w).len(), 3);
         assert!(walls(&w).contains(&(wall, true)));
     }
     // Only the chosen one is kept.
     w.press(Key::Escape);
     w.settle();
     assert_eq!(walls(&w), [(GodWall::Rough, true)]);
-    // As wide as the buttons for the style, also in a small window.
-    open_settings(&mut w, "God banner");
-    w.harness.set_size(vec2(720.0, 560.0));
-    w.settle();
-    let names = [
-        "Style: Banner",
-        "Style: Temple",
-        "Wall: Smooth",
-        "Wall: Stone",
-        "Wall: Rough",
-    ];
-    let places = names.map(|name| w.harness.get_by_label(name).rect());
-    for (next, place) in places.iter().enumerate().skip(1) {
-        let before = places[next - 1];
-        assert!((place.width() - before.width()).abs() < 1.0);
-        assert!(place.left() > before.right() && place.top() == before.top());
-    }
 }
 
 #[test]
 fn the_wall_before_it_stays_until_another_one_is_loaded() {
     let mut w = with_god(God::Breach, GodStyle::Banner, Preferences::default());
-    open_settings(&mut w, "God banner");
-    w.click("Wall: Smooth");
+    open_settings(&mut w, "Background");
+    w.click("Smooth wall Of Breach");
     w.settle();
     let app = w.harness.state_mut();
     let Some(Picture::Ready(smooth)) = app.god_pictures.get(&Piece::Wall(GodWall::Smooth)) else {
@@ -2591,8 +2586,15 @@ fn only_the_pictures_that_are_shown_are_kept() {
     assert_eq!(pieces(&w), 0);
     open_settings(&mut w, "God banner");
     w.settle();
-    w.click("God: Armadyl");
-    w.click("God: Breach");
+    w.scroll_and_click("God: Armadyl");
+    w.scroll_and_click("God: Breach");
+    w.settle();
+    assert!(pieces(&w) > 10);
+    // The other parts need none of them.
+    w.click("Change: Theme");
+    w.settle();
+    assert_eq!(pieces(&w), 4);
+    w.click("Change: God banner");
     w.settle();
     assert!(pieces(&w) > 10);
     w.press(Key::Escape);
@@ -2609,7 +2611,8 @@ fn only_the_pictures_that_are_shown_are_kept() {
     open_settings(&mut w, "God banner");
     w.harness.run_steps(60);
     let (xeric, style) = (w.harness.get_by_label("God: Xeric").rect(), "Style: Temple");
-    assert!(xeric.bottom() < w.harness.get_by_label(style).rect().top());
+    assert!(xeric.top() > w.harness.get_by_label(style).rect().bottom());
+    assert!(xeric.bottom() < 770.0, "{xeric}");
     assert!(rest(&w) > Duration::ZERO);
 }
 
@@ -3002,7 +3005,7 @@ fn the_colours_of_a_god_stay_at_the_next_start_and_in_another_theme() {
     });
     let mut w = with_god(God::Breach, GodStyle::Temple, Preferences::default());
     assert_ne!(theme::now().frame, plain[0]);
-    open_settings(&mut w, "General");
+    open_settings(&mut w, "Theme");
     w.click("Theme: Old School");
     assert_eq!(w.preferences().theme, Theme::OldSchool);
     assert_ne!(theme::now().frame, plain[1]);
@@ -3035,6 +3038,252 @@ fn a_chosen_background_goes_before_the_wall_of_a_god() {
 }
 
 #[test]
+fn a_click_on_the_small_lodestone_opens_its_choices() {
+    for (theme, size) in [
+        (Theme::RuneScape, SIZE),
+        (Theme::OldSchool, vec2(720.0, 560.0)),
+    ] {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        let mut w = with_god(God::Seren, GodStyle::Banner, prefs);
+        w.harness.set_size(size);
+        w.settle();
+        open_settings(&mut w, "Theme");
+        // It is above the middle of the buttons. How large it is and where it
+        // starts follow from a text in it.
+        let tabs = ["Change: Theme", "Change: Play button"];
+        let [first, last] = tabs.map(|tab| w.harness.get_by_label(tab).rect());
+        let middle = (first.left() + last.right()) / 2.0;
+        let texts = painted(&w);
+        let news = texts.iter().find(|text| text.text == "News").unwrap();
+        let scale = (middle - news.place.left()) / (620.0 - 477.0);
+        let corner = egui::pos2(middle, news.place.center().y) - vec2(620.0, 237.0) * scale;
+        let at = |x: f32, y: f32| corner + vec2(x, y) * scale;
+        for (place, part, choice) in [
+            (at(1085.0, 238.0), "Play button", ""),
+            (at(916.0, 200.0), "Background", "Castle wall"),
+            (at(1085.0, 160.0), "God banner", "God: None"),
+            (at(500.0, 30.0), "Theme", "Theme: RuneScape"),
+        ] {
+            w.harness.hover_at(place);
+            w.harness.run_steps(2);
+            w.harness.drag_at(place);
+            w.harness.drop_at(place);
+            w.harness.run_steps(4);
+            assert!(
+                is_chosen(&w, &format!("Change: {part}")),
+                "{theme:?}, {part}"
+            );
+            assert!(w.sees(choice), "{theme:?}, {choice}");
+        }
+    }
+}
+
+#[test]
+fn nothing_moves_from_one_part_of_the_makeover_to_the_other() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for size in [SIZE, vec2(720.0, 560.0)] {
+            let prefs = Preferences {
+                theme,
+                ..Default::default()
+            };
+            let mut w = with_god(God::Seren, GodStyle::Banner, prefs);
+            w.harness.set_size(size);
+            w.settle();
+            let mut places = Vec::new();
+            for part in ["Theme", "God banner", "Background", "Play button"] {
+                open_settings(&mut w, part);
+                w.settle();
+                let names = ["General", "Change: Theme", "Change: Play button"];
+                places.push(names.map(|name| w.harness.get_by_label(name).rect()));
+                if part == "God banner" {
+                    let style = w.harness.get_by_label("Style").rect().center().y;
+                    let choice = w.harness.get_by_label("Style: Temple").rect().center().y;
+                    assert!((style - choice).abs() < 2.0, "{theme:?}: {style}, {choice}");
+                }
+                w.press(Key::Escape);
+            }
+            assert!(
+                places.iter().all(|place| *place == places[0]),
+                "{theme:?}, {size:?}: {places:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_whole_choice_fits_in_every_window() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        // Its name has two lines in some of them.
+        let mut w = with_god(God::MenaphitePantheon, GodStyle::Banner, prefs);
+        for (size, has_example) in [
+            (vec2(650.0, 460.0), false),
+            (vec2(720.0, 560.0), true),
+            // Four banners in a row, as wide as they can be.
+            (vec2(737.0, 560.0), true),
+            (vec2(1000.0, 620.0), true),
+            (vec2(1240.0, 560.0), true),
+            (SIZE, true),
+        ] {
+            w.harness.set_size(size);
+            w.harness.run_steps(4);
+            for (part, above, choice) in [
+                ("God banner", "Style: Temple", "God: Menaphite Pantheon"),
+                (
+                    "Background",
+                    "Change: Theme",
+                    "Smooth wall Of Menaphite Pantheon",
+                ),
+            ] {
+                let about = format!("{theme:?}, {size}, {part}");
+                open_settings(&mut w, part);
+                w.harness.run_steps(10);
+                let [above, choice] =
+                    [above, choice].map(|name| w.harness.get_by_label(name).rect());
+                // What can be seen of the list.
+                let top = above.bottom() + 18.0;
+                let bottom = (size.y - 12.0).min((size.y + 690.0) / 2.0) - 18.0;
+                let space = egui::Rangef::new(top, bottom);
+                // With the line around it for the keyboard.
+                let whole = match part {
+                    "God banner" => choice.expand(1.5),
+                    _ => choice,
+                };
+                assert!(space.contains(whole.top()), "{about}: {whole}, {space:?}");
+                assert!(
+                    space.contains(whole.bottom()),
+                    "{about}: {whole}, {space:?}"
+                );
+                let example = painted(&w).iter().any(|text| text.text == "News");
+                assert_eq!(example, has_example, "{about}");
+                w.press(Key::Escape);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_makeover_itself_never_scrolls() {
+    for height in [460.0, 560.0, 590.0, 600.0, 610.0, 700.0] {
+        let mut w = with_god(God::Seren, GodStyle::Banner, Preferences::default());
+        w.harness.set_size(vec2(1240.0, height));
+        w.settle();
+        open_settings(&mut w, "God banner");
+        let tab = |w: &Window| w.harness.get_by_label("Change: Theme").rect();
+        let before = tab(&w);
+        w.harness.hover_at(before.center());
+        w.harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -60.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        w.harness.run_steps(20);
+        assert_eq!(tab(&w), before, "{height}");
+    }
+}
+
+#[test]
+fn the_wear_can_be_seen_without_the_small_lodestone() {
+    for (size, is_below) in [(vec2(650.0, 460.0), true), (SIZE, false)] {
+        let mut w = Window::new().with_accounts();
+        w.harness.set_size(size);
+        w.settle();
+        open_settings(&mut w, "Play button");
+        w.settle();
+        // In the order in which they are painted, so the real one comes first.
+        let texts = painted(&w);
+        let last = |name: &str| texts.iter().rposition(|text| text.text == name).unwrap();
+        assert!(last("Play") > last("Launcher settings"), "{size}");
+        assert_eq!(last("Play") > last("Theme"), is_below, "{size}");
+    }
+}
+
+#[test]
+fn news_without_a_picture_looks_the_same_in_the_small_lodestone() {
+    let castles = |w: &Window| {
+        let Some(Picture::Ready(castle)) = w.harness.state().previews.get(&Background::Castle)
+        else {
+            panic!("no castle");
+        };
+        let castle = castle.id();
+        let all = w.harness.output().shapes.iter();
+        all.filter(|shape| shape.shape.texture_id() == castle)
+            .count()
+    };
+    let mut w = Window::new().with_accounts();
+    w.settle();
+    let before = castles(&w);
+    assert!(before > 0);
+    open_settings(&mut w, "Theme");
+    assert_eq!(castles(&w), before + 1);
+}
+
+#[test]
+fn a_background_says_that_it_is_loading() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Background");
+    assert!(!w.sees("Official wall Loading…"));
+    w.harness.state_mut().wall_wanted = Some(Background::Official);
+    w.harness.run_steps(2);
+    assert!(w.sees("Official wall Loading…"));
+}
+
+#[test]
+fn play_is_small_in_the_small_lodestone() {
+    for size in [SIZE, vec2(720.0, 560.0)] {
+        let prefs = Preferences {
+            theme: Theme::OldSchool,
+            ..Default::default()
+        };
+        let web = FakeWeb::default();
+        let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+        let height = |w: &Window| {
+            let mut all = painted(w).into_iter();
+            let play = all.rfind(|text| text.text == "Play");
+            play.expect("Play").place.height()
+        };
+        let real = height(&w);
+        open_settings(&mut w, "Theme");
+        let small = height(&w);
+        assert!(small < real * 0.6, "{size}: {small} of {real}");
+    }
+}
+
+#[test]
+fn the_walls_of_kreath_takla_have_words_of_their_own() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for size in [SIZE, vec2(720.0, 560.0)] {
+            let prefs = Preferences {
+                theme,
+                ..Default::default()
+            };
+            let mut w = with_god(God::KreathTakla, GodStyle::Banner, prefs);
+            w.harness.set_size(size);
+            w.settle();
+            open_settings(&mut w, "Background");
+            for tile in [
+                "Smooth wall It spreads...",
+                "Stone wall From beyond...",
+                "Rough wall It consumes... all...",
+            ] {
+                assert!(w.sees(tile), "{theme:?}, {size}: {tile}");
+            }
+            assert!(!w.sees("Of Kreath Takla"));
+            let cut = cut_off(&w);
+            assert!(!cut.iter().any(|text| text.contains("...")), "{cut:?}");
+        }
+    }
+}
+
+#[test]
 fn the_settings_open_where_you_left_them() {
     let mut w = Window::new().with_accounts();
     let open = |w: &mut Window| {
@@ -3047,6 +3296,13 @@ fn the_settings_open_where_you_left_them() {
     w.press(Key::Escape);
     open(&mut w);
     assert!(w.sees("Start Lodestone when you sign in"));
+    // Also which part of Lodestone was changed last.
+    w.click("Makeover Mage");
+    w.click("Change: Background");
+    w.press(Key::Escape);
+    open(&mut w);
+    assert!(is_chosen(&w, "Change: Background"));
+    w.click("Startup and closing");
     // Also after another view.
     w.press(Key::Escape);
     w.click("Quick launch");
@@ -3788,7 +4044,7 @@ fn pictures_of_the_gods() {
                 shoot(&mut w, &format!("{theme:?}-{god:?}-{style:?}"));
                 if god == God::Saradomin {
                     w.click("Settings");
-                    w.click("God banner");
+                    w.click("Change: God banner");
                     shoot(&mut w, &format!("{theme:?}-page-{style:?}"));
                     w.press(Key::Escape);
                     w.harness.set_size(vec2(720.0, 560.0));
@@ -3797,7 +4053,7 @@ fn pictures_of_the_gods() {
                     shoot(&mut w, &format!("{theme:?}-backgrounds-{style:?}"));
                     w.click("Castle wall");
                     w.settle();
-                    w.click("God banner");
+                    w.click("Change: God banner");
                     shoot(&mut w, &format!("{theme:?}-covered-page-{style:?}"));
                     w.press(Key::Escape);
                     w.harness.set_size(SIZE);
@@ -3812,7 +4068,83 @@ fn pictures_of_the_gods() {
     }
 }
 
-/// Makes the pictures in README.md. Nothing in them was made by Jagex.
+#[test]
+#[ignore = "writes pictures"]
+fn pictures_of_the_makeover() {
+    let Ok(folder) = std::env::var("LODESTONE_PICTURES") else {
+        return;
+    };
+    let folder = PathBuf::from(folder);
+    for (n, (theme, size, god, style)) in [
+        (
+            Theme::RuneScape,
+            SIZE,
+            Some(God::Saradomin),
+            GodStyle::Banner,
+        ),
+        (Theme::OldSchool, SIZE, Some(God::Zamorak), GodStyle::Temple),
+        (Theme::RuneScape, vec2(720.0, 560.0), None, GodStyle::Banner),
+        (
+            Theme::OldSchool,
+            vec2(720.0, 560.0),
+            Some(God::Guthix),
+            GodStyle::Banner,
+        ),
+        (
+            Theme::RuneScape,
+            vec2(720.0, 560.0),
+            Some(God::KreathTakla),
+            GodStyle::Banner,
+        ),
+        (
+            Theme::OldSchool,
+            SIZE,
+            Some(God::KreathTakla),
+            GodStyle::Banner,
+        ),
+        (Theme::RuneScape, SIZE, Some(God::Guthix), GodStyle::Banner),
+        (
+            Theme::RuneScape,
+            vec2(1000.0, 620.0),
+            Some(God::Armadyl),
+            GodStyle::Banner,
+        ),
+        (
+            Theme::OldSchool,
+            vec2(1240.0, 560.0),
+            Some(God::Armadyl),
+            GodStyle::Banner,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let prefs = Preferences {
+            theme,
+            god,
+            god_style: style,
+            god_wall: match god {
+                Some(God::Guthix) => GodWall::Rough,
+                _ => GodWall::default(),
+            },
+            ..Default::default()
+        };
+        let mut w =
+            Window::remembering(FakeWeb::default(), ExampleWeb, size, &prefs).with_accounts();
+        for part in ["Theme", "God banner", "Background", "Play button"] {
+            open_settings(&mut w, part);
+            w.harness.run_steps(40);
+            let picture = w.harness.render().unwrap();
+            picture
+                .save(folder.join(format!("{n}-{part}.png")))
+                .unwrap();
+            w.press(Key::Escape);
+        }
+    }
+}
+
+/// Makes the pictures in README.md. The news in them is made up, and its
+/// pictures are Lodestone's own.
 #[test]
 #[ignore = "writes the pictures in docs"]
 fn readme_images() {
@@ -3839,6 +4171,15 @@ fn readme_images() {
     w.settle();
     let picture = w.harness.render().unwrap();
     picture.save(docs.join("simple-view.png")).unwrap();
+
+    let mut w = with_god(God::Zamorak, GodStyle::Banner, Preferences::default());
+    open_settings(&mut w, "God banner");
+    w.harness.run_steps(40);
+    w.harness
+        .hover_at(w.harness.get_by_label("God: Zamorak").rect().center());
+    w.settle();
+    let picture = w.harness.render().unwrap();
+    picture.save(docs.join("makeover-mage.png")).unwrap();
 }
 
 /// `cargo test pictures_of_every_state -- --ignored` with LODESTONE_PICTURES
@@ -3894,7 +4235,6 @@ fn pictures_of_every_state() {
     w.harness.state_mut().prefs.close_to_tray = true;
     for page in [
         "Startup and closing",
-        "Background",
         "Old School",
         "RuneScape",
         "Dragonwilds",
@@ -3974,7 +4314,7 @@ fn pictures_of_every_state() {
     w.click("Settings");
     shoot(&mut w, "small-settings");
     w.harness
-        .get_all_by_label("Background")
+        .get_all_by_label("Change: Background")
         .last()
         .unwrap()
         .click();

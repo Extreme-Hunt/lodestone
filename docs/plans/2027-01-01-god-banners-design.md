@@ -7,6 +7,9 @@ Date: 1 January 2027. Status: approved. Tried out first in two clickable mock-up
 Lodestone looks the same for everybody. Who follows a god can show it, like a skin that you put on yourself. Nobody who
 doesn't choose one sees a difference, except for the new look of Play and a larger stone below the top bar.
 
+The settings below are now together on one page, and Wall is gone as a setting of its own: see
+[Makeover Mage](2027-01-01-makeover-mage-design.md).
+
 ## 1. God banners
 
 **Settings gets a page "God banner"**, below General. A row of hanging banners: "None" first, then the 38 designs of the

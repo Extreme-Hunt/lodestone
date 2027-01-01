@@ -720,9 +720,15 @@ mod tests {
         open.kill().unwrap();
         open.wait().unwrap();
         let lock = only_one(&s.folder).unwrap();
+        // What was ended is gone a moment later.
+        let end = Instant::now() + Duration::from_secs(5);
+        while left.try_wait().unwrap().is_none() && Instant::now() < end {
+            std::thread::sleep(LOOK);
+        }
         let ended = left.try_wait().unwrap().is_some();
         let _ = left.kill();
-        assert!(lock.is_some() && ended);
+        assert!(lock.is_some(), "a new one may start");
+        assert!(ended, "the held one has ended");
     }
 
     #[test]

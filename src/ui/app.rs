@@ -19,6 +19,7 @@ use image::RgbImage;
 use url::Url;
 
 use super::banner::Unrolling;
+use super::makeover::Part;
 use super::settings::Page;
 use super::status::Light;
 use super::updating::Updating;
@@ -305,6 +306,8 @@ pub struct LodestoneApp {
     pub(super) god_pictures: HashMap<Piece, Picture>,
     /// Where the settings open: as they were left.
     pub(super) settings_page: Page,
+    /// What the page Makeover Mage shows.
+    pub(super) makeover: Part,
     /// The page with the banners has scrolled to the one that hangs.
     pub(super) god_found: bool,
     /// The wall of a god that was painted last.
@@ -391,7 +394,8 @@ impl LodestoneApp {
             restarts: BTreeMap::new(),
             wall: None,
             god_pictures: HashMap::new(),
-            settings_page: Page::General,
+            settings_page: Page::Makeover,
+            makeover: Part::default(),
             god_found: false,
             painted_wall: GodWall::default(),
             wall_wanted: None,
@@ -805,6 +809,15 @@ impl LodestoneApp {
         });
         let used: Vec<_> = feeds.flatten().filter_map(|p| p.picture.as_ref()).collect();
         self.pictures.retain(|url, _| used.contains(&url));
+    }
+
+    /// Behind everything.
+    pub(super) fn background(&mut self, painter: &egui::Painter, rect: Rect) {
+        match (&self.wall, self.prefs.god) {
+            (Some((_, wall)), _) => widgets::cover(painter, rect, wall),
+            (None, Some(god)) => self.god_wall(painter, rect, god),
+            (None, None) => surface::plain(painter, rect),
+        }
     }
 
     /// The chosen background.
@@ -1461,11 +1474,7 @@ impl LodestoneApp {
         body.min.y += self.update_bar(ui, body, is_first);
         let side = if wide { 310.0 } else { 270.0 };
         let (left, right) = body.split_left_right_at_x(body.right() - side);
-        match (&self.wall, self.prefs.god) {
-            (Some((_, wall)), _) => widgets::cover(ui.painter(), body, wall),
-            (None, Some(god)) => self.god_wall(ui.painter(), body, god),
-            (None, None) => surface::plain(ui.painter(), body),
-        }
+        self.background(ui.painter(), body);
         if self.prefs.simple_view {
             region(ui, "simple", body, |ui| self.simple_view(ui));
         } else {

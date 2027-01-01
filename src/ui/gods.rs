@@ -6,18 +6,20 @@ use eframe::egui::epaint::text::LayoutJob;
 use eframe::egui::epaint::{Mesh, Vertex, WHITE_UV};
 use eframe::egui::layers::ShapeIdx;
 use eframe::egui::{
-    Align, Color32, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, TextureHandle,
-    TextureId, Ui, Vec2, pos2, vec2,
+    self, Align, Color32, Painter, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, TextureId, Ui,
+    Vec2, pos2, vec2,
 };
 
 use super::app::{Dialog, LodestoneApp, Picture};
 use super::banner::{Roll, Unrolling};
-use super::play_panel::{CHOICE_GAP, choices};
-use super::settings::{Page, small};
+use super::makeover::Part;
+use super::play_panel::choices;
+use super::settings::Page;
 use super::theme::{self, hex, mix};
 use super::{banner, top_bar, widgets};
 use crate::feeds::loader::{Piece, Want};
-use crate::gods::{God, GodStyle, GodWall};
+use crate::gods::{God, GodStyle};
+use crate::preferences::Preferences;
 
 /// The space around the symbol on the cloth.
 const AROUND: f32 = 18.0;
@@ -69,6 +71,19 @@ fn symbol(space: Rect, picture: &TextureHandle) -> Shape {
         Shape::image(picture.id(), rect.translate(down), whole, shadow),
         Shape::image(picture.id(), rect, whole, Color32::WHITE),
     ])
+}
+
+/// Without the picture only its colour.
+pub(super) fn paint_wall(painter: &Painter, rect: Rect, picture: Option<&TextureHandle>, god: God) {
+    let part = widgets::cover_part(vec2(1600.0, 770.0), rect.size());
+    let color = hex(god.colors().wall);
+    let rows = [0.2, 0.53].map(|dark| mix(color, Color32::BLACK, dark));
+    painter.add(tinted(
+        rect,
+        picture,
+        part,
+        &[(0.0, rows[0]), (1.0, rows[1])],
+    ));
 }
 
 /// Where the symbol goes in what is free on the cloth, if it fits.
@@ -131,16 +146,19 @@ impl LodestoneApp {
     /// After the page with all banners: lets go of the pictures that nothing
     /// shows any more.
     pub(super) fn drop_god_pieces(&mut self) {
-        if matches!(self.dialog, Some(Dialog::Settings(Page::God))) {
+        let is_open = matches!(self.dialog, Some(Dialog::Settings(Page::Makeover)));
+        if is_open && self.makeover == Part::God {
             return;
         }
         self.god_found = false;
         let now = self.prefs.god;
-        // The page with the backgrounds also shows it while it is covered.
-        let on_page = matches!(self.dialog, Some(Dialog::Settings(Page::Background)));
-        let shows_wall = now.is_some() && (on_page || self.wall_shown().is_none());
+        // Among the backgrounds all of them are shown.
+        let on_page = is_open && self.makeover == Part::Background;
+        let shows_wall = self.wall_shown().is_none();
         self.god_pictures.retain(|piece, _| match piece {
-            Piece::Wall(wall) => shows_wall && *wall == self.prefs.god_wall,
+            Piece::Wall(wall) => {
+                now.is_some() && (on_page || shows_wall && *wall == self.prefs.god_wall)
+            }
             Piece::Cloth => now.is_some(),
             Piece::Symbol(god) | Piece::SmallSymbol(god) => now == Some(*god),
             Piece::SmallCloth => false,
@@ -161,11 +179,7 @@ impl LodestoneApp {
                 _ => None,
             },
         };
-        let part = widgets::cover_part(vec2(1600.0, 770.0), rect.size());
-        let color = hex(god.colors().wall);
-        let rows = [0.2, 0.53].map(|dark| mix(color, Color32::BLACK, dark));
-        let rows = [(0.0, rows[0]), (1.0, rows[1])];
-        painter.add(tinted(rect, picture.as_ref(), part, &rows));
+        paint_wall(painter, rect, picture.as_ref(), god);
     }
 
     /// The cloth behind the Play panel, as far as it is down. It goes below
@@ -217,101 +231,85 @@ impl LodestoneApp {
         }
     }
 
-    pub(super) fn god_page(&mut self, ui: &mut Ui) {
-        /// For the style and the wall, below the banners.
-        const BELOW: f32 = 104.0;
+    /// In the example in the settings.
+    pub(super) fn small_cloth(
+        &mut self,
+        painter: &Painter,
+        panel: Rect,
+        space: Option<Rect>,
+        god: God,
+    ) {
+        let calm = theme::calm_cloth(hex(god.colors().cloth));
+        let cloth = self.god_piece(Piece::Cloth);
+        // As wide as it hangs next to Play, so only the top of it.
+        let part = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 0.42));
+        painter.add(tinted(
+            panel,
+            cloth.as_ref(),
+            part,
+            &[(0.0, calm), (1.0, calm)],
+        ));
+        let picture = self.god_piece(Piece::Symbol(god));
+        if let (Some(space), Some(picture)) = (space, picture) {
+            painter.add(symbol(space, &picture));
+        }
+    }
+
+    pub(super) fn god_style(&mut self, ui: &mut Ui) {
+        let styles = [GodStyle::Banner, GodStyle::Temple];
+        let now = styles.iter().position(|s| *s == self.prefs.god_style);
+        let names = [("Banner", "Banner"), ("Temple", "Temple")];
+        let chosen = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            // As high as the buttons, so that the word is next to their middle.
+            ui.set_min_height(48.0);
+            ui.label("Style");
+            widgets::only_when(ui, self.prefs.god.is_some(), |ui| {
+                choices(ui, "Style", &names, now.unwrap_or(0))
+            })
+        });
+        if let Some(chosen) = chosen.inner {
+            self.prefs.god_style = styles[chosen];
+        }
+    }
+
+    pub(super) fn god_tiles(&mut self, ui: &mut Ui) {
         const GAP: f32 = 10.0;
         /// The longest word of a name fits in this.
         const NARROWEST: f32 = 84.0;
-        ui.label(small("Hangs the banner of your god next to Play"));
-        ui.add_space(8.0);
-        let before = self.prefs.clone();
-        let height = ui.clip_rect().bottom() - ui.cursor().top() - BELOW - 18.0;
-        // The page itself may be scrolled in a very low window.
-        let height = height.max(170.0);
-        ScrollArea::vertical()
-            .id_salt("banners")
-            .max_height(height)
-            .min_scrolled_height(height)
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                let bar = ui.spacing().scroll.allocated_width();
-                let width = ui.available_width().min(ui.max_rect().width()) - bar;
-                let columns = ((width + GAP) / (NARROWEST + GAP)).floor().clamp(1.0, 6.0);
-                let width = (width + GAP) / columns - GAP;
-                let all = std::iter::once(None).chain(God::ALL.iter().copied().map(Some));
-                let all: Vec<_> = all.collect();
-                ui.spacing_mut().item_spacing = vec2(GAP, 8.0);
-                for row in all.chunks(columns as usize) {
-                    ui.horizontal(|ui| {
-                        for god in row {
-                            self.god_tile(ui, *god, width);
-                        }
-                    });
+        let room = ui.available_width() + GAP;
+        let columns = (room / (NARROWEST + GAP)).floor().clamp(1.0, 7.0);
+        let width = room / columns - GAP;
+        let all = std::iter::once(None).chain(God::ALL.iter().copied().map(Some));
+        let all: Vec<_> = all.collect();
+        ui.spacing_mut().item_spacing = vec2(GAP, 8.0);
+        for row in all.chunks(columns as usize) {
+            ui.horizontal(|ui| {
+                for god in row {
+                    self.god_tile(ui, *god, width);
                 }
             });
-        ui.add_space(10.0);
-        let styles = [GodStyle::Banner, GodStyle::Temple];
-        let walls = [GodWall::Smooth, GodWall::Stone, GodWall::Rough];
-        let style = styles.iter().position(|s| *s == self.prefs.god_style);
-        let wall = walls.iter().position(|w| *w == self.prefs.god_wall);
-        // Side by side, with all buttons as wide.
-        const APART: f32 = 18.0;
-        let gaps = |buttons: usize| CHOICE_GAP * (buttons as f32 - 1.0);
-        let room = ui.available_width() - APART - gaps(styles.len()) - gaps(walls.len());
-        let button = room / (styles.len() + walls.len()) as f32;
-        let has_god = self.prefs.god.is_some();
-        let is_covered = has_god && self.wall_shown().is_some();
-        let group = |ui: &mut Ui, title: &str, names: &[(&str, &str)], now: Option<usize>| {
-            let is_covered = is_covered && title == "Wall";
-            let width = button * names.len() as f32 + gaps(names.len());
-            let group = ui.vertical(|ui| {
-                ui.set_width(width);
-                ui.horizontal(|ui| {
-                    ui.label(title);
-                    if is_covered {
-                        ui.label(small("Behind your background"));
-                    }
-                });
-                ui.add_space(6.0);
-                widgets::only_when(ui, has_god && !is_covered, |ui| {
-                    choices(ui, title, names, now.unwrap_or(0))
-                })
-            });
-            group.inner
-        };
-        let names = [("Banner", "Banner"), ("Temple", "Temple")];
-        let kinds = [("Smooth", "Smooth"), ("Stone", "Stone"), ("Rough", "Rough")];
-        let (style, wall) = ui
-            .horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = APART;
-                (
-                    group(ui, "Style", &names, style),
-                    group(ui, "Wall", &kinds, wall),
-                )
-            })
-            .inner;
-        if let Some(chosen) = style {
-            self.prefs.god_style = styles[chosen];
         }
-        if let Some(chosen) = wall {
-            self.prefs.god_wall = walls[chosen];
+    }
+
+    /// After a change in the settings.
+    pub(super) fn show_skin(&mut self, ctx: &egui::Context, before: &Preferences) {
+        if self.prefs.god != before.god {
+            self.unrolling = Unrolling::ROLLED_UP;
         }
-        if self.prefs != before {
-            if self.prefs.god != before.god {
-                self.unrolling = Unrolling::ROLLED_UP;
-            }
-            theme::recolor(ui.ctx(), &self.prefs);
-            self.save_preferences();
-            ui.ctx().request_repaint();
+        if self.prefs.theme == before.theme {
+            theme::recolor(ctx, &self.prefs);
+        } else {
+            theme::apply(ctx, &self.prefs);
         }
+        ctx.request_repaint();
     }
 
     fn god_tile(&mut self, ui: &mut Ui, god: Option<God>, width: f32) {
         let now = theme::now();
         let is_chosen = self.prefs.god == god;
         let name = god.map_or("None", God::name);
-        let size = vec2(width, width * 1.45 + 46.0);
+        let size = vec2(width, width * 1.45 + 42.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let tile = widgets::area(ui, rect, ("god", name), &format!("God: {name}"));
         widgets::chosen(&tile, Role::RadioButton, is_chosen);

@@ -77,3 +77,10 @@
    - [x] Unrolling: one reviewer, 2 medium and 3 small points, all fixed
    - [ ] Unrolling: tried by hand (smoke test P60 and P61)
    - [ ] Review, and tried on macOS, Windows and Linux
+11. **Makeover Mage**: [design](plans/2027-01-01-makeover-mage-design.md)
+   - [x] Chosen from three clickable ideas
+   - [x] One page, with a small Lodestone to click on
+   - [x] Review: one reviewer, 1 important and 4 small points, all fixed
+   - [x] Second round, three reviewers, against the list of concerns: 9 small points, all fixed
+   - [x] Third round: one reviewer, 2 small points, both fixed
+   - [ ] Tried by hand (smoke test P56 and P58)

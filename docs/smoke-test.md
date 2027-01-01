@@ -27,7 +27,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P16 | Uninstall with the script | program and menu entry gone; it says what is kept | | |
 | P17 | Start a game and look at Lodestone again, then close the game | Lodestone stays open, or minimises when that is switched on in the settings; "Running now" lists it and stops doing so when it closes | | |
 | P18 | Dragonwilds tab, Play on Steam | Steam opens the game or offers to install it | | |
-| P19 | Background: the official wall, your own picture, a text file renamed to `.png` | the first two show at once and after a restart; the third gives a message and changes nothing | | |
+| P19 | Settings, Makeover Mage, Background: the official wall, your own picture, a text file renamed to `.png` | the first two show at once and after a restart; the third gives a message and changes nothing | | |
 | P20 | With a maintenance notice of Jagex active (usually Wednesday morning, UTC) | the red bar shows it on the tab of that game and in Quick launch; closed with the cross it stays away, also after a restart | | |
 | P21 | Quick launch: click RuneLite for a character of each account, right after each other | both start, one after the other; the window stays open; "RuneLite running" shows below both names until they close | | |
 | P22 | Windows installer: open it on a computer without Rust | installs without asking for an administrator, "Open Lodestone" starts it, listed with its icon under Settings, Apps | | n/a |
@@ -37,7 +37,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P26 | Settings, Old School: Configure RuneLite; set a scale and save; start that account and another one | RuneLite's options open; both games have the new scale, because the accounts share the folder | | |
 | P27 | Choose your own RuneLite jar and press Play, then Use official and press Play | first your own RuneLite starts, logged in; then the official one | | |
 | P28 | Linux: launch command `gamemoderun mangohud %command%` for RuneLite and for RuneScape | both start with MangoHud; Running now goes away when the game closes | | |
-| P29 | Settings, Background: Official torches | the preview and the background load | | |
+| P29 | Settings, Makeover Mage, Background: Official torches | the preview and the background load | | |
 | P30 | Windows, macOS: choose Official client below Play and press Play | "Downloading Old School (first time, ~20 MB)…", then it starts, logged in as the character | | |
 | P31 | Start the official client for a second character, while the first is open | record whether both run | | |
 | P32 | Quick launch with the official client chosen | the button says Old School; "Old School running" shows below the name | | |
@@ -57,19 +57,19 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P44b | HDOS updates or restarts itself | it stays logged in, or starts again from Lodestone; record it | | |
 | P45 | Windows: while HDOS runs, is its launcher still in Task Manager? | record it: the login file stays until that ends | | |
 | P46 | macOS: two HDOS clients, not for the first time; `killall Dock` | two icons with HDOS's logo, before and after, and each opens its own window | | |
-| P47 | Settings, General: choose Old School and back, then restart Lodestone | the whole window changes at once, nothing moves or is cut off, and the choice stays; the letters are sharp | | |
+| P47 | Settings, Makeover Mage, Theme: choose Old School and back, then restart Lodestone | the whole window changes at once, nothing moves or is cut off, and the choice stays; the letters are sharp | | |
 | P48 | Update from 0.5.0 without ever having chosen a background, and once with Teal ruin chosen | the first shows the plain background, the second keeps Teal ruin | | |
-| P49 | Settings, Background: choose your own picture, then Plain | the picture goes at once and stays away after a restart | | |
+| P49 | Settings, Makeover Mage, Background, without a god: choose your own picture, then Plain | the picture goes at once and stays away after a restart | | |
 | P50 | Flatpak: install it, sign in, and restart Lodestone | the desktop may ask to unlock its password store; the account is still there after the restart | n/a | |
 | P51 | Flatpak: start RuneLite, HDOS and RuneScape, on Wayland and on X11 | each opens, logged in as the character, with sound; RuneLite's settings are still there the next time | n/a | |
 | P52 | Flatpak: close Lodestone while a game is open, and open it again | the game goes on, and another one starts | n/a | |
 | P53 | Flatpak: a news item, Dragonwilds, and your own background | the browser, Steam and the desktop's file window open | n/a | |
 | P54 | Flatpak: start Lodestone when you sign in; restart the computer | the desktop may ask first; Lodestone opens by itself | n/a | |
 | P55 | Flatpak: install a newer file over it | the accounts and settings are still there | n/a | |
-| P56 | Settings, General, Play button: choose each look, then Wears with use and Quickly; start a few games from Home and from Quick launch; restart Lodestone | every change is smooth and the example shows it too; Play is as worn after the restart | | |
+| P56 | Settings, Makeover Mage, Play button: choose each look, then Wears with use and Quickly; start a few games from Home and from Quick launch; restart Lodestone | every change is smooth and the small Lodestone shows it too; Play is as worn after the restart | | |
 | P57 | Set the system to show less movement, restart Lodestone and choose another look | it changes at once | | |
-| P58 | Settings, God banner: choose a few gods, with both styles, all three walls and in both themes; look at Home and Quick launch; restart Lodestone | the banner, the wall and the stone below the top bar change at once and everything stays easy to read; the same banner hangs after the restart | | |
-| P59 | With a banner: make the window as small and as large as it goes, start a game, then choose a background, and after that None for the background | the symbol is whole or left out, no button moves; your background goes before the god's wall, which comes back with None | | |
+| P58 | Settings, Makeover Mage: click the Play panel, the wall, the top bar and Play in the small Lodestone; choose a few gods, with both styles, all three walls and in both themes; look at Home and Quick launch; restart Lodestone | each click opens those choices; the banner, the wall and the stone below the top bar change at once and everything stays easy to read; the same banner hangs after the restart | | |
+| P59 | With a banner: make the window as small and as large as it goes, start a game, then choose a background, and after that a wall of the god | the symbol is whole or left out, no button moves; your background is there instead of the god's wall until you choose that again | | |
 | P60 | With a banner: remove RuneLite from Lodestone's data folder and click Play, on a slow connection if possible; then choose another god | the banner rolls up, comes down with the download and hangs when it is done, and its roll turns the right way; the new one drops in about a second; nothing else moves | | |
 | P61 | During such a download, switch the internet off | after five seconds Play says "Waiting for data…", after half a minute there is a message and the banner hangs | | |
 

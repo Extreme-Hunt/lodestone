@@ -28,6 +28,10 @@ pub enum Offer {
 }
 
 pub trait Tray {
+    /// Whether the window can go into an icon of its own.
+    fn has_icon(&self) -> bool {
+        true
+    }
     /// Puts the icon there. Without it the window must stay reachable.
     fn show(&mut self) -> bool;
     fn hide(&mut self);

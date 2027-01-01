@@ -3,13 +3,15 @@
 use std::io::{Error, Result};
 use std::path::Path;
 
-use super::{appdir, data_dir, entry};
+use super::{appdir, entry, menu_dir};
 use crate::shortcut::{START, Wish};
 
 /// `exe` is this program. scripts/install-linux.sh removes it.
-pub fn make(exe: &Path, name: &str, wish: &Wish) -> Result<()> {
-    let menu = data_dir().with_file_name("applications");
-    make_in(&menu, &appdir::file(exe), name, wish)
+/// Returns what it is called.
+pub fn make(exe: &Path, name: &str, wish: &Wish) -> Result<String> {
+    let menu = menu_dir(std::env::var_os("XDG_DATA_HOME"));
+    make_in(&menu, &appdir::file(exe), name, wish)?;
+    Ok(name.to_owned())
 }
 
 fn make_in(menu: &Path, exe: &Path, name: &str, wish: &Wish) -> Result<()> {
@@ -27,6 +29,15 @@ fn make_in(menu: &Path, exe: &Path, name: &str, wish: &Wish) -> Result<()> {
 mod tests {
     use super::*;
     use crate::clients::Client;
+
+    /// As scripts/install-linux.sh has it.
+    #[test]
+    fn the_menu_is_the_one_of_the_desktop() {
+        let menu = menu_dir(Some("/data".into()));
+        assert_eq!(menu, Path::new("/data/applications"));
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(menu_dir(None), home.join(".local/share/applications"));
+    }
 
     #[test]
     fn a_shortcut_is_a_line_in_the_menu() {

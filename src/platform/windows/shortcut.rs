@@ -12,10 +12,10 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{HSTRING, Interface};
 
-use crate::shortcut::{START, Wish};
+use crate::shortcut::{START, Wish, place};
 
-/// `exe` is this program.
-pub fn make(exe: &Path, name: &str, wish: &Wish) -> Result<()> {
+/// `exe` is this program. Returns what it is called.
+pub fn make(exe: &Path, name: &str, wish: &Wish) -> Result<String> {
     make_in(&desktop()?, exe, name, wish)
 }
 
@@ -31,14 +31,27 @@ fn desktop() -> Result<PathBuf> {
     }
 }
 
-fn make_in(folder: &Path, exe: &Path, name: &str, wish: &Wish) -> Result<()> {
-    let file = HSTRING::from(folder.join(format!("{name}.lnk")).as_os_str());
+fn make_in(folder: &Path, exe: &Path, name: &str, wish: &Wish) -> Result<String> {
+    let arguments = format!("{START} {}", wish.words());
+    let (file, name) = place(folder, name, "lnk", |file| has_arguments(file, &arguments))?;
+    let file = HSTRING::from(file.as_os_str());
     let program = HSTRING::from(exe.as_os_str());
-    let arguments = HSTRING::from(format!("{START} {}", wish.words()));
+    let arguments = HSTRING::from(arguments);
     // The window's own thread belongs to winit, which has its own rules for this.
     let work = std::thread::spawn(move || with_com(|| save(&file, &program, &arguments)));
     let done = work.join().map_err(|_| Error::other("Windows gave up"))?;
-    Ok(done?)
+    done?;
+    Ok(name)
+}
+
+/// In the file, each text has its length in front.
+fn has_arguments(file: &Path, arguments: &str) -> bool {
+    let text: Vec<u16> = arguments.encode_utf16().collect();
+    let length = u16::try_from(text.len()).unwrap_or_default();
+    let wanted = [length].into_iter().chain(text).flat_map(u16::to_le_bytes);
+    let wanted: Vec<_> = wanted.collect();
+    let all = std::fs::read(file).unwrap_or_default();
+    all.windows(wanted.len()).any(|part| part == wanted)
 }
 
 fn save(file: &HSTRING, program: &HSTRING, arguments: &HSTRING) -> windows::core::Result<()> {
@@ -93,10 +106,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("Lodestone ü.exe");
         std::fs::write(&exe, "").unwrap();
-        for id in ["1", "2"] {
+        // The same one again, and another character with the same name.
+        for (id, name) in [("12", ""), ("12", ""), ("1", " 2"), ("12", "")] {
             let wish = Wish::new(Client::RuneLite, id).unwrap();
-            make_in(dir.path(), &exe, "A (RuneLite)", &wish).unwrap();
-            let (program, arguments) = read(&dir.path().join("A (RuneLite).lnk"));
+            let made = make_in(dir.path(), &exe, "A (RuneLite)", &wish).unwrap();
+            assert_eq!(made, format!("A (RuneLite){name}"));
+            let (program, arguments) = read(&dir.path().join(format!("{made}.lnk")));
             let long = |path: &Path| std::fs::canonicalize(path).unwrap();
             assert_eq!(long(Path::new(&program)), long(&exe));
             assert_eq!(arguments, format!("--start runelite {id}"));

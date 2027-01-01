@@ -86,12 +86,12 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// Opens the window and returns when it is closed. `wish` starts at once.
 pub fn run(wish: Option<Wish>) {
     let dir = platform::settings_dir();
+    log::start(&dir);
     let claimed = match &wish {
         Some(wish) => claim_or_pass_on(&dir, wish),
         None => claim(&dir),
     };
     let Some(instance) = claimed else { return };
-    log::start(&dir);
     platform::login::remove_leftovers();
     let preferences = platform::settings_dir().join("window.json");
     let (prefs, lost_prefs) = Preferences::load(&preferences);
@@ -169,7 +169,7 @@ fn claim_or_pass_on(dir: &Path, wish: &Wish) -> Option<instance::Instance> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    show_already_open();
+    show_already_open(true);
     None
 }
 
@@ -184,7 +184,7 @@ fn claim(dir: &Path) -> Option<instance::Instance> {
             .then(|| instance::claim_within(dir, app::FINISHING + Duration::from_secs(1)))
             .flatten();
         if claimed.is_none() {
-            show_already_open();
+            show_already_open(false);
         }
         claimed
     })
@@ -224,19 +224,21 @@ fn sources(logs: Logs) -> Sources {
     }
 }
 
-fn shortcuts(exe: &Path) -> Option<Box<outside::MakeShortcut>> {
+fn shortcuts(exe: &Path) -> Option<Arc<outside::MakeShortcut>> {
     let exe = exe.to_owned();
-    platform::has_shortcuts().then(|| -> Box<outside::MakeShortcut> {
-        Box::new(move |name, wish| platform::make_shortcut(&exe, name, wish))
+    platform::has_shortcuts().then(|| -> Arc<outside::MakeShortcut> {
+        Arc::new(move |name, wish| platform::make_shortcut(&exe, name, wish))
     })
 }
 
-fn show_already_open() {
+fn show_already_open(is_shortcut: bool) {
     let viewport = egui::ViewportBuilder::default()
         .with_inner_size(app::AlreadyOpen::SIZE)
         .with_resizable(false)
         .with_maximize_button(false);
-    open_window(viewport, |cc| Box::new(app::AlreadyOpen::new(cc)));
+    open_window(viewport, |cc| {
+        Box::new(app::AlreadyOpen::new(cc, is_shortcut))
+    });
 }
 
 fn open_window(

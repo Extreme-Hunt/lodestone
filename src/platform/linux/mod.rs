@@ -90,6 +90,10 @@ struct Shortcuts {
 }
 
 impl Tray for Shortcuts {
+    fn has_icon(&self) -> bool {
+        false
+    }
+
     fn show(&mut self) -> bool {
         false
     }
@@ -182,12 +186,20 @@ pub fn open_address(address: &str) -> std::io::Result<()> {
 }
 
 /// The XDG rules: a value that isn't a full path counts as not set.
-fn xdg_dir(value: Option<OsString>, default: &str) -> PathBuf {
+fn xdg_base(value: Option<OsString>, default: &str) -> PathBuf {
     value
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(default))
-        .join("lodestone")
+}
+
+fn xdg_dir(value: Option<OsString>, default: &str) -> PathBuf {
+    xdg_base(value, default).join("lodestone")
+}
+
+/// Where the desktop looks for the programs of this user.
+fn menu_dir(data_home: Option<OsString>) -> PathBuf {
+    xdg_base(data_home, ".local/share").join("applications")
 }
 
 pub fn settings_dir() -> PathBuf {

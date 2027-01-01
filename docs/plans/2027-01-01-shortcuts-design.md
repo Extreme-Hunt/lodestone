@@ -23,8 +23,11 @@ There are no shortcuts until the user makes one. The Flatpak has none: the deskt
   login. Any program of the user can start Lodestone this way, as it could start the game itself. Only known clients and
   plain numbers and letters are accepted, and only characters that are in Lodestone start.
 - When Lodestone is open already, the new one passes it on and ends. On Linux and macOS by a socket in the settings folder,
-  which only the user can open. On Windows by a small file there, with the signal that already brought the window back.
-- What is asked while Lodestone is busy, or doesn't know its accounts yet, waits for its turn.
+  which only the user can open. On Windows by a small file there, with the signal that already brought the window back. The new one
+  waits until it was heard; otherwise it tries again, as the open one may just be closing.
+- What is asked while Lodestone is busy, or doesn't know its accounts yet, waits for its turn. When that
+  isn't at once, the window opens and says so. It also opens for what goes wrong, instead of staying in the tray.
+- What has the same name on the desktop stays; the new one gets a number.
 - **Windows**: a `.lnk` file, made by Windows itself. **macOS**: a small app with a script that opens Lodestone; it isn't
   signed, which macOS only asks of downloads. **Linux**: a `.desktop` file.
 - The Dock asks a program for its menu in a way that winit has no answer to, so Lodestone adds that answer.

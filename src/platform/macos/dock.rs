@@ -62,6 +62,10 @@ impl Drop for Dock {
 }
 
 impl Tray for Dock {
+    fn has_icon(&self) -> bool {
+        false
+    }
+
     /// The Dock couldn't bring a hidden window back.
     fn show(&mut self) -> bool {
         false

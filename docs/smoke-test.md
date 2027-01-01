@@ -86,8 +86,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P73 | Windows with the screen at 150%: start RuneLite | its text is sharp | | n/a |
 | P74 | Quick launch: make a group of three characters of two accounts, each with another client; start it, close one game, start it again, and stop all of them; restart Lodestone | they start one after the other, the second time only the one that was closed; Lodestone asks once and all three stop; the group is still there | | |
 | P75 | Settings, Characters: make a shortcut for RuneLite; use it with Lodestone closed, with Lodestone open, twice quickly, and while the game runs | Lodestone opens and the game starts, once; an open Lodestone starts it without a second window; a running game comes to the front (not on Linux) | | |
-| P76 | Use that shortcut after signing that account out in Lodestone | Lodestone says that it is for a character that it doesn't have | | |
-| P77 | Windows: switch on "Keep it in the system tray", close the window, right-click the icon and start a character and a group; then quit there | the games start, the window stays closed, and a name that has changed is right | | n/a |
+| P76 | Use that shortcut after removing that account from Lodestone; and, with the account there, without internet while Lodestone is in the tray | the window opens and says what is wrong | | |
+| P77 | Windows: switch on "Keep it in the system tray", close the window, right-click the icon and start a character and a group; then quit there | the games start, the window stays closed, and a name that has changed is right. With the menu open while an account changes, nobody else starts | | n/a |
 
 ## macOS: setup checks
 

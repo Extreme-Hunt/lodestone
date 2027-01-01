@@ -268,6 +268,7 @@ impl LodestoneApp {
         }
         self.starts_by_itself = None;
         self.forget_update();
+        self.outside.close();
         // They get another chance the next time.
         self.previews
             .retain(|_, preview| !matches!(preview, Picture::Failed));

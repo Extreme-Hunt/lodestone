@@ -2,6 +2,8 @@
 //! Lodestone's icon.
 
 use std::ffi::OsString;
+use std::io::{Error as IoError, Result as IoResult};
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
@@ -75,9 +77,44 @@ pub fn title(character: &str, client: Client) -> String {
     format!("{plain} ({})", client.name()).trim_start().into()
 }
 
+/// Where a shortcut with this title goes, and what it is called there. What has
+/// that name already stays, unless `is_same` finds that it does the same.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub fn place(
+    folder: &Path,
+    title: &str,
+    extension: &str,
+    is_same: impl Fn(&Path) -> bool,
+) -> IoResult<(PathBuf, String)> {
+    /// Nobody has that many characters with one name.
+    const MOST: usize = 50;
+    let names = (1..=MOST).map(|number| match number {
+        1 => title.to_owned(),
+        _ => format!("{title} {number}"),
+    });
+    let mut places = names.map(|name| (folder.join(format!("{name}.{extension}")), name));
+    // Also when it is a link to something that is gone.
+    let is_free = |path: &Path| path.symlink_metadata().is_err();
+    let found = places.find(|(path, _)| is_free(path) || is_same(path));
+    found.ok_or_else(|| IoError::other(format!("“{title}” is there too often")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_has_the_same_name_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = |same: &str| {
+            let is_same = |path: &Path| std::fs::read_to_string(path).unwrap() == same;
+            place(dir.path(), "A", "lnk", is_same).unwrap().1
+        };
+        assert_eq!(name("1"), "A");
+        std::fs::write(dir.path().join("A.lnk"), "1").unwrap();
+        assert_eq!(name("1"), "A");
+        assert_eq!(name("2"), "A 2");
+    }
 
     fn args(all: &[&str]) -> Option<Wish> {
         Wish::from_args(&all.iter().map(OsString::from).collect::<Vec<_>>())

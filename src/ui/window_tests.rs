@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -200,9 +200,14 @@ struct FakeTray(
     Arc<Mutex<bool>>,
     Arc<Mutex<Vec<Asked>>>,
     Arc<Mutex<Vec<Offer>>>,
+    /// There is none, as on a Mac.
+    Arc<AtomicBool>,
 );
 
 impl Tray for FakeTray {
+    fn has_icon(&self) -> bool {
+        !self.3.load(Ordering::SeqCst)
+    }
     fn show(&mut self) -> bool {
         *self.0.lock().unwrap() = true;
         true
@@ -303,12 +308,12 @@ impl Window {
             wish: None,
             shortcuts: {
                 let made = made.clone();
-                Some(Box::new(move |name, wish| {
+                Some(Arc::new(move |name: &str, wish: &Wish| {
                     if name.starts_with("Lone Pine") {
                         return Err(std::io::Error::other("no room"));
                     }
                     made.lock().unwrap().push((name.to_owned(), wish.clone()));
-                    Ok(())
+                    Ok(format!("{name} 2"))
                 }))
             },
             commands: command_sender,
@@ -467,13 +472,15 @@ fn start(sub: &str, character: &str) -> Command {
 
 #[test]
 fn the_window_of_a_second_lodestone_has_room_for_its_button() {
-    let harness = Harness::builder()
-        .with_size(AlreadyOpen::SIZE)
-        .wgpu_setup(renderer())
-        .build_eframe(|cc| AlreadyOpen::new(cc));
-    let button = harness.get_by_label("Close").rect();
-    let below = AlreadyOpen::SIZE[1] - button.bottom();
-    assert!((16.0..24.0).contains(&below), "{below} below the button");
+    for is_shortcut in [false, true] {
+        let harness = Harness::builder()
+            .with_size(AlreadyOpen::SIZE)
+            .wgpu_setup(renderer())
+            .build_eframe(|cc| AlreadyOpen::new(cc, is_shortcut));
+        let button = harness.get_by_label("Close").rect();
+        let below = AlreadyOpen::SIZE[1] - button.bottom();
+        assert!((16.0..24.0).contains(&below), "{below} below the button");
+    }
 }
 
 #[test]

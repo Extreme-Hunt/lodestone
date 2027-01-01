@@ -118,7 +118,7 @@ pub struct Parts {
     /// What this Lodestone was started for.
     pub wish: Option<Wish>,
     /// `None` where no shortcut can be made.
-    pub shortcuts: Option<Box<MakeShortcut>>,
+    pub shortcuts: Option<Arc<MakeShortcut>>,
     /// `None` when this Lodestone can't replace itself.
     pub updater: Option<Arc<dyn Updater>>,
     /// Then Lodestone doesn't look for newer versions itself.
@@ -284,7 +284,7 @@ pub struct LodestoneApp {
     /// The next close is for real.
     pub(super) quitting: bool,
     /// The window is hidden, so nothing has to be drawn or loaded.
-    in_tray: bool,
+    pub(super) in_tray: bool,
     /// The newest Lodestone, also when it is this one.
     newest: Option<Version>,
     newest_asked_at: Option<f64>,
@@ -553,7 +553,7 @@ impl LodestoneApp {
     }
 
     /// Below an error that is there already.
-    fn add_error(&mut self, text: &str) {
+    pub(super) fn add_error(&mut self, text: &str) {
         match &mut self.message {
             Some(earlier) if earlier.is_error => {
                 if !earlier.text.contains(text) {
@@ -580,12 +580,14 @@ impl LodestoneApp {
             return;
         }
         let Some(tray) = &mut self.tray else { return };
-        if self.quitting || !self.prefs.close_to_tray {
+        if self.quitting || !self.prefs.close_to_tray || !tray.has_icon() {
             return;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         if tray.show() {
             self.in_tray = true;
+            // Who closes the window has seen it. A new one opens it again.
+            self.message = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         } else {
             // Without an icon it could not be opened again.
@@ -715,6 +717,7 @@ impl LodestoneApp {
     }
 
     fn finish_task(&mut self) {
+        self.outside.may_wait = false;
         if let Some(Task::Launch(_)) = self.task.take() {
             self.starts.pop_front();
         }
@@ -1684,6 +1687,11 @@ impl eframe::App for LodestoneApp {
             }
         }
         self.fulfil_wishes(ctx);
+        self.take_made();
+        // Nobody would see it there.
+        if self.in_tray && self.message.as_ref().is_some_and(|m| m.is_error) {
+            self.open_again(ctx);
+        }
         self.continue_update(ctx);
     }
 
@@ -1751,14 +1759,17 @@ pub(super) fn utc_clock() -> (String, Duration) {
 }
 
 /// Shown instead of the launcher when it is already running.
-pub struct AlreadyOpen;
+pub struct AlreadyOpen {
+    /// It was a shortcut that couldn't be passed on.
+    is_shortcut: bool,
+}
 
 impl AlreadyOpen {
     pub const SIZE: [f32; 2] = [340.0, 160.0];
 
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, is_shortcut: bool) -> Self {
         theme::apply(&cc.egui_ctx, &Preferences::default());
-        Self
+        Self { is_shortcut }
     }
 }
 
@@ -1768,9 +1779,14 @@ impl eframe::App for AlreadyOpen {
             .frame(egui::Frame::new().fill(theme::now().card).inner_margin(18))
             .show(ui, |ui| {
                 ui.label(egui::RichText::new("Lodestone is already open").font(theme::bold(18.0)));
-                ui.label(
-                    "Switch to its window. If you just closed it, try again in a few seconds.",
-                );
+                ui.label(match self.is_shortcut {
+                    true => {
+                        "It didn’t hear your shortcut. Switch to its window, and press Play there."
+                    }
+                    false => {
+                        "Switch to its window. If you just closed it, try again in a few seconds."
+                    }
+                });
                 ui.add_space(8.0);
                 let close = widgets::button(ui, "Close", "Close");
                 if close.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {

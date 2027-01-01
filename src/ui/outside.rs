@@ -2,6 +2,8 @@
 //! shortcuts. The settings make those.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::{self, Rect, Ui, UiBuilder, vec2};
 
@@ -15,8 +17,8 @@ use crate::preferences::Start;
 use crate::shortcut::{Wish, title};
 use crate::tray::Offer;
 
-/// Makes one with this name.
-pub type MakeShortcut = dyn Fn(&str, &Wish) -> std::io::Result<()>;
+/// Makes one with this name, or one like it that is free. Returns that.
+pub type MakeShortcut = dyn Fn(&str, &Wish) -> std::io::Result<String> + Send + Sync;
 
 #[derive(Default)]
 pub(super) struct Outside {
@@ -24,20 +26,31 @@ pub(super) struct Outside {
     pub wishes: VecDeque<Vec<Wish>>,
     /// What the menu has.
     offered: Vec<Offer>,
-    make: Option<Box<MakeShortcut>>,
+    make: Option<Arc<MakeShortcut>>,
+    /// The system may ask the user something first.
+    making: Option<Receiver<std::io::Result<String>>>,
+    /// Lodestone is just starting, so nobody has to know.
+    pub may_wait: bool,
     /// The character whose clients are shown in the settings.
     open: Option<String>,
-    /// For which client that one got a shortcut.
-    made: Option<Client>,
+    /// What its new shortcut is called.
+    made: Option<String>,
 }
 
 impl Outside {
-    pub fn new(wish: Option<Wish>, make: Option<Box<MakeShortcut>>) -> Self {
+    pub fn new(wish: Option<Wish>, make: Option<Arc<MakeShortcut>>) -> Self {
         Self {
             wishes: wish.map(|wish| vec![wish]).into_iter().collect(),
             make,
+            may_wait: true,
             ..Self::default()
         }
+    }
+
+    /// With the settings.
+    pub fn close(&mut self) {
+        self.open = None;
+        self.made = None;
     }
 }
 
@@ -56,15 +69,14 @@ impl LodestoneApp {
     }
 
     fn offers(&self) -> Vec<Offer> {
-        let can_play = |sub: &str| {
-            let mut all = self.accounts.iter();
-            all.any(|a| a.sub == sub && !a.needs_sign_in)
+        let can_play = |start: &Start| {
+            let mut all = self.accounts.iter().filter(|a| a.sub == start.sub);
+            let has_it = |c: &Character| c.account_id == start.character_id;
+            all.any(|a| !a.needs_sign_in && a.characters.iter().any(has_it))
         };
         let groups = self.prefs.groups.iter().filter_map(|group| {
             let starts = self.in_order(&group.starts);
-            let can_start = starts
-                .iter()
-                .filter(|s| s.client.exists() && can_play(&s.sub));
+            let can_start = starts.iter().filter(|s| s.client.exists() && can_play(s));
             let wishes: Vec<_> = can_start
                 .filter_map(|s| Wish::new(s.client, &s.character_id))
                 .collect();
@@ -93,14 +105,32 @@ impl LodestoneApp {
     /// Waits until the accounts are known, and for anything else that is going
     /// on.
     pub(super) fn fulfil_wishes(&mut self, ctx: &egui::Context) {
-        while self.can_start()
-            && let Some(wishes) = self.outside.wishes.pop_front()
-        {
-            self.fulfil(ctx, &wishes);
+        if self.outside.wishes.is_empty() {
+            return;
+        }
+        if !self.can_start() {
+            // Such as for a sign-in, which can take minutes.
+            if !self.outside.may_wait && !self.worker_gone {
+                self.outside.may_wait = true;
+                self.say("Your game starts when Lodestone is done with this");
+                self.open_again(ctx);
+            }
+            return;
+        }
+        let mut problems = vec![];
+        while let Some(wishes) = self.outside.wishes.pop_front() {
+            problems.extend(self.fulfil(ctx, &wishes));
+        }
+        for problem in &problems {
+            self.add_error(problem);
+        }
+        if !problems.is_empty() {
+            self.open_again(ctx);
         }
     }
 
-    fn fulfil(&mut self, ctx: &egui::Context, wishes: &[Wish]) {
+    /// Returns what the user has to know.
+    fn fulfil(&mut self, ctx: &egui::Context, wishes: &[Wish]) -> Option<String> {
         let mut starts = vec![];
         let mut problem = None;
         for wish in wishes {
@@ -109,13 +139,14 @@ impl LodestoneApp {
             let account = accounts.find(|account| account.characters.iter().any(has_it));
             let client = wish.client();
             let Some(account) = account.filter(|_| client.exists()) else {
-                let why = "This shortcut is for a character or a client that Lodestone doesn’t have any more — remove it, and make a new one in Settings, Characters";
+                let why = "Lodestone doesn’t have that character or client any more. Was it a shortcut? Remove it, and make a new one in Settings, Characters.";
                 problem = Some(why.to_owned());
                 continue;
             };
             let mut games = self.running.iter();
             let game = games.find(|game| {
-                game.character_id == wish.character_id() && game.client == client.name()
+                let is_it = game.character_id == wish.character_id();
+                is_it && game.client == client.name() && !game.stopping
             });
             match game {
                 // Who asks for a game that runs wants to see it.
@@ -124,7 +155,7 @@ impl LodestoneApp {
                     if !is_shown {
                         self.open_again(ctx);
                     }
-                    return;
+                    return None;
                 }
                 Some(_) => {}
                 None if account.needs_sign_in => {
@@ -137,10 +168,40 @@ impl LodestoneApp {
                 }),
             }
         }
-        self.start_all(starts);
-        if let Some(problem) = problem {
-            self.error(problem);
+        if !starts.is_empty() {
+            self.start_all(starts);
+        } else if problem.is_none() {
+            self.say("Everyone in that group is playing already");
             self.open_again(ctx);
+        }
+        problem
+    }
+
+    fn make_shortcut(&mut self, ctx: &egui::Context, name: &str, wish: Wish) {
+        let Some(make) = self.outside.make.clone() else {
+            return;
+        };
+        let (sender, made) = channel();
+        let (ctx, title) = (ctx.clone(), title(name, wish.client()));
+        std::thread::spawn(move || {
+            let _ = sender.send(make(&title, &wish));
+            ctx.request_repaint();
+        });
+        self.outside.made = None;
+        self.outside.making = Some(made);
+    }
+
+    pub(super) fn take_made(&mut self) {
+        let Some(made) = self.outside.making.as_ref().and_then(|m| m.try_recv().ok()) else {
+            return;
+        };
+        self.outside.making = None;
+        match made {
+            Ok(name) => self.outside.made = Some(name),
+            Err(e) => {
+                crate::log::note("making a shortcut", &e);
+                self.error(format!("Couldn’t make the shortcut: {e}"));
+            }
         }
     }
 
@@ -157,9 +218,9 @@ impl LodestoneApp {
 
     /// The link at the right of `line`, and below it what it opens.
     pub(super) fn shortcut(&mut self, ui: &mut Ui, line: Rect, character: &Character) {
-        let Some(make) = &self.outside.make else {
+        if self.outside.make.is_none() {
             return;
-        };
+        }
         let id = &character.account_id;
         let size = vec2(self.shortcut_width(ui) - 8.0, widgets::ROW);
         let place = egui::Align2::RIGHT_CENTER.align_size_within_rect(size, line);
@@ -180,7 +241,7 @@ impl LodestoneApp {
         if !is_open {
             return;
         }
-        let mut failed = None;
+        let mut wanted = None;
         ui.indent(("shortcut", id), |ui| {
             ui.label(small(platform::SHORTCUT));
             ui.add_space(2.0);
@@ -189,19 +250,16 @@ impl LodestoneApp {
                 for client in Client::ALL.into_iter().filter(|client| client.exists()) {
                     let text = client.name();
                     let spoken = format!("Make a shortcut: {text} as {name}");
-                    if widgets::quiet_button(ui, text, &spoken).clicked()
-                        && let Some(wish) = Wish::new(client, id)
-                    {
-                        match make(&title(name, client), &wish) {
-                            Ok(()) => self.outside.made = Some(client),
-                            Err(e) => failed = Some(e),
+                    widgets::only_when(ui, self.outside.making.is_none(), |ui| {
+                        if widgets::quiet_button(ui, text, &spoken).clicked() {
+                            wanted = Wish::new(client, id);
                         }
-                    }
+                    });
                 }
             });
             ui.add_space(2.0);
-            let text = match self.outside.made {
-                Some(client) => format!("{}: {}", platform::SHORTCUT_MADE, title(name, client)),
+            let text = match &self.outside.made {
+                Some(made) => format!("{}: {made}", platform::SHORTCUT_MADE),
                 None => {
                     "A shortcut only says which character to start. It doesn’t hold your login."
                         .into()
@@ -211,9 +269,8 @@ impl LodestoneApp {
             widgets::announce(&told, egui::accesskit::Live::Polite);
             ui.add_space(8.0);
         });
-        if let Some(e) = failed {
-            self.outside.made = None;
-            self.error(format!("Couldn’t make the shortcut: {e}"));
+        if let Some(wish) = wanted {
+            self.make_shortcut(ui.ctx(), name, wish);
         }
     }
 }

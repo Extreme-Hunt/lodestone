@@ -50,7 +50,7 @@ fn a_shortcut_starts_its_character() {
 fn what_is_asked_too_early_waits_for_the_accounts() {
     let mut w = Window::new();
     ask(&mut w, &[wish(Client::RuneLite, "1")]);
-    assert!(started(&w).is_empty() && !w.sees("This shortcut is for"));
+    assert!(started(&w).is_empty() && !w.sees("any more") && !w.sees("starts when"));
     w.tell([Event::AccountsChanged(numbered()), Event::Idle]);
     assert_eq!(started(&w), ["runelite 1"]);
 }
@@ -59,7 +59,7 @@ fn what_is_asked_too_early_waits_for_the_accounts() {
 fn a_shortcut_without_a_character_says_so() {
     let mut w = window();
     ask(&mut w, &[wish(Client::RuneLite, "99")]);
-    assert!(w.sees("This shortcut is for a character"));
+    assert!(w.sees("Lodestone doesn’t have that character"));
     ask(&mut w, &[wish(Client::RuneLite, "4")]);
     assert!(w.sees("Old one#9012 has to sign in again"));
     assert!(started(&w).is_empty());
@@ -80,6 +80,75 @@ fn a_game_that_runs_isnt_started_again() {
         &[wish(Client::RuneLite, "1"), wish(Client::RuneLite, "2")],
     );
     assert_eq!(started(&w), ["runelite 2"]);
+    w.tell([Event::Idle]);
+    // A whole group that plays.
+    let twice = [wish(Client::RuneLite, "1"), wish(Client::RuneLite, "1")];
+    ask(&mut w, &twice);
+    assert!(started(&w).is_empty() && w.sees("Everyone in that group is playing already"));
+    // One that is going away starts again.
+    w.harness.state_mut().running[0].stopping = true;
+    ask(&mut w, &[wish(Client::RuneLite, "1")]);
+    assert_eq!(started(&w), ["runelite 1"]);
+}
+
+#[test]
+fn what_went_wrong_stays_when_another_starts() {
+    let mut w = window();
+    for id in ["1", "99"] {
+        let asked = Asked::Start(vec![wish(Client::RuneLite, id)]);
+        // The last one is taken first.
+        w.tray.1.lock().unwrap().push(asked);
+    }
+    w.harness.run_steps(3);
+    assert_eq!(started(&w), ["runelite 1"]);
+    assert!(w.sees("Lodestone doesn’t have that character"));
+}
+
+#[test]
+fn a_game_that_has_to_wait_says_so() {
+    let mut w = Window::new();
+    w.tell([Event::AccountsChanged(numbered()), Event::Idle]);
+    w.harness.state_mut().task = Some(Task::Other);
+    ask(&mut w, &[wish(Client::RuneLite, "1")]);
+    assert!(started(&w).is_empty());
+    assert!(w.sees("Your game starts when Lodestone is done"));
+    w.tell([Event::Idle]);
+    assert_eq!(started(&w), ["runelite 1"]);
+}
+
+/// In the tray nobody would see it.
+#[test]
+fn what_goes_wrong_opens_the_window() {
+    let prefs = Preferences {
+        close_to_tray: true,
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs);
+    w.tell([Event::AccountsChanged(numbered()), Event::Idle]);
+    w.tell([Event::Error("An older one".into())]);
+    w.after(ViewportEvent::Close);
+    w.harness.run_steps(2);
+    assert!(w.harness.state().in_tray);
+    ask(&mut w, &[wish(Client::RuneLite, "1")]);
+    assert!(w.harness.state().in_tray);
+    w.tell([Event::Error("No luck".into()), Event::Idle]);
+    assert!(!w.harness.state().in_tray && w.sees("No luck"));
+}
+
+#[test]
+fn without_an_icon_closing_closes() {
+    let prefs = Preferences {
+        close_to_tray: true,
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs);
+    w.tray.3.store(true, Ordering::SeqCst);
+    assert!(
+        !w.after(ViewportEvent::Close)
+            .contains(&ViewportCommand::CancelClose)
+    );
 }
 
 #[test]
@@ -88,7 +157,7 @@ fn the_menu_has_the_groups_and_who_can_play() {
         buttons: Some([Client::RuneLite, Client::Hdos].into()),
         groups: vec![Group {
             name: "Evening".into(),
-            starts: [("b", "3"), ("a", "1"), ("c", "4")]
+            starts: [("b", "3"), ("a", "1"), ("c", "4"), ("a", "gone")]
                 .map(|(sub, id)| Start {
                     client: Client::Hdos,
                     sub: sub.into(),
@@ -105,6 +174,7 @@ fn the_menu_has_the_groups_and_who_can_play() {
         name: name.into(),
         wishes: vec![wish(Client::RuneLite, id), wish(Client::Hdos, id)],
     };
+    // "Gone" is in the group, but not in the list.
     let group = Offer::Group {
         text: "Evening (2 characters)".into(),
         wishes: vec![wish(Client::Hdos, "1"), wish(Client::Hdos, "3")],
@@ -134,13 +204,16 @@ fn a_shortcut_is_made_in_the_settings() {
         "Copperling (RuneLite)".to_owned(),
         wish(Client::RuneLite, "2"),
     );
+    w.until("Copperling (RuneLite) 2");
     assert_eq!(*w.made.lock().unwrap(), [made]);
-    assert!(w.sees(": Copperling (RuneLite)"));
     w.click("Close shortcut for Copperling");
     assert!(!w.sees("Make a shortcut"));
     w.click("Shortcut for Lone Pine");
     w.click("Make a shortcut: HDOS as Lone Pine");
-    assert!(w.sees("Couldn’t make the shortcut: no room"));
+    w.until("Couldn’t make the shortcut: no room");
+    w.click("Close Launcher settings");
+    open_settings(&mut w, "Characters");
+    assert!(!w.sees("Make a shortcut"));
 }
 
 #[test]
@@ -161,6 +234,7 @@ fn pictures_of_shortcuts() {
             open_settings(&mut w, "Characters");
             w.click("Shortcut for Stonecutter");
             w.click("Make a shortcut: RuneLite as Stonecutter");
+            w.until("(RuneLite) 2");
             w.settle();
             let picture = w.harness.render().unwrap();
             let name = format!("shortcuts-{theme:?}-{}.png", size.y);

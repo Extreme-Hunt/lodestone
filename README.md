@@ -151,7 +151,8 @@ You can also start a game without Lodestone's window:
 
 - In **Settings**, **Characters**, click **Shortcut** next to a character and choose a client. That puts a shortcut on your
   desktop, or on Linux in your applications menu (not in the Flatpak). It only says which character to start: it doesn't
-  hold your login. You delete it like any other file.
+  hold your login. You delete it like any other file: it stays when you remove the account from Lodestone. Make it again
+  after you move Lodestone itself.
 - Right-click Lodestone's icon: in the Dock on a Mac while Lodestone is open, or next to the clock on Windows when it stays
   in the system tray. Your groups and characters are in that menu.
 

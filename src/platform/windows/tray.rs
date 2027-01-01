@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use tray_icon::menu::{Menu, MenuEvent};
@@ -25,8 +26,12 @@ use crate::files;
 use crate::shortcut::Wish;
 use crate::tray::{Asked, Offer, Tray};
 
-/// In the settings folder: what shortcuts ask of the Lodestone that is open.
+/// In the settings folder: what another Lodestone asks of the one that is open.
 const ASKED: &str = "asked";
+/// To show the window. Anything else is a game to start.
+const OPEN: &str = "open";
+/// Before it is clear that the other one doesn't hear it.
+const HEARD_WITHIN: Duration = Duration::from_secs(2);
 /// What belongs in there is far shorter.
 const LONGEST: u64 = 200;
 
@@ -68,22 +73,7 @@ impl SystemTray {
             icon: None,
             offers: vec![],
             asked,
-            _listener: {
-                let folder = dir.join(ASKED);
-                // Nobody waits for what is left from before.
-                if let Err(e) = files::remove(&folder) {
-                    crate::log::note("removing old shortcuts", &e);
-                }
-                Listener::new(dir, move || {
-                    let wishes = take_wishes(&folder);
-                    if wishes.is_empty() {
-                        return ask(Asked::Open);
-                    }
-                    for wish in wishes {
-                        ask(Asked::Start(vec![wish]));
-                    }
-                })
-            },
+            _listener: Listener::new(dir, ask),
         }
     }
 }
@@ -153,7 +143,12 @@ struct Listener {
 }
 
 impl Listener {
-    fn new(dir: &Path, called: impl Fn() + Send + 'static) -> Option<Self> {
+    fn new(dir: &Path, ask: impl Fn(Asked) + Send + 'static) -> Option<Self> {
+        let folder = dir.join(ASKED);
+        // Nobody waits for what is left from before.
+        if let Err(e) = files::remove(&folder) {
+            crate::log::note("removing old shortcuts", &e);
+        }
         // SAFETY: the name ends with a zero and outlives the call.
         let event = unsafe { CreateEventW(null(), 0, 0, signal_name(dir).as_ptr()) };
         if event.is_null() {
@@ -168,7 +163,7 @@ impl Listener {
             while unsafe { WaitForSingleObject(heard.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0
                 && !stopped.load(Ordering::SeqCst)
             {
-                called();
+                take_asked(&folder).into_iter().for_each(&ask);
             }
         });
         Some(Self {
@@ -192,8 +187,8 @@ impl Drop for Listener {
     }
 }
 
-/// Takes them out of the folder.
-fn take_wishes(folder: &Path) -> Vec<Wish> {
+/// Takes it out of the folder. Two that come together can have one signal.
+fn take_asked(folder: &Path) -> Vec<Asked> {
     let all = std::fs::read_dir(folder).into_iter().flatten().flatten();
     // Another one may not be finished yet. Its own signal comes after that.
     let all = all.map(|entry| entry.path());
@@ -202,81 +197,111 @@ fn take_wishes(folder: &Path) -> Vec<Wish> {
         .collect();
     all.sort();
     let take = |path: PathBuf| {
-        let is_short = std::fs::metadata(&path).is_ok_and(|about| about.len() < LONGEST);
-        let text = is_short.then(|| std::fs::read_to_string(&path).ok());
-        let _ = files::remove(&path);
-        Wish::from_words(&text??)
+        // Who asked can take it back as long as it has its name.
+        let taken = path.with_extension("taken");
+        std::fs::rename(&path, &taken).ok()?;
+        let is_short = std::fs::metadata(&taken).is_ok_and(|about| about.len() < LONGEST);
+        let text = is_short.then(|| std::fs::read_to_string(&taken).ok());
+        let _ = files::remove(&taken);
+        match text??.as_str() {
+            OPEN => Some(Asked::Open),
+            words => Some(Asked::Start(vec![Wish::from_words(words)?])),
+        }
     };
     all.into_iter().filter_map(take).collect()
 }
 
-fn leave_wish(folder: &Path, wish: &Wish) -> std::io::Result<()> {
+fn leave(folder: &Path, text: &str) -> std::io::Result<PathBuf> {
     super::create_private_dir(folder)?;
     let file = folder.join(format!("{}.txt", std::process::id()));
-    files::replace(&file, wish.words().as_bytes())
+    files::replace(&file, text.as_bytes())?;
+    Ok(file)
 }
 
 /// Asks the Lodestone that is already running to show its window, or to start
-/// a game.
+/// a game. `false` when it doesn't hear that, such as when it is closing.
 pub fn summon(dir: &Path, wish: Option<&Wish>) -> bool {
     // SAFETY: the name ends with a zero, and the handle is closed by its owner.
-    unsafe {
+    let event = unsafe {
         let event = OpenEventW(EVENT_MODIFY_STATE, 0, signal_name(dir).as_ptr());
         if event.is_null() {
             return false;
         }
-        let event = OwnedHandle::from_raw_handle(event);
-        if let Some(wish) = wish
-            && let Err(e) = leave_wish(&dir.join(ASKED), wish)
-        {
-            crate::log::note("passing on a shortcut", &e);
+        OwnedHandle::from_raw_handle(event)
+    };
+    let text = wish.map_or_else(|| OPEN.to_owned(), Wish::words);
+    let file = match leave(&dir.join(ASKED), &text) {
+        Ok(file) => file,
+        Err(e) => {
+            crate::log::note("asking the Lodestone that is open", &e);
             return false;
         }
+    };
+    // SAFETY: the handle is still open.
+    unsafe {
         // The user started this one, so only this one may pass on the front.
         AllowSetForegroundWindow(ASFW_ANY);
-        SetEvent(event.as_raw_handle()) != 0
+        SetEvent(event.as_raw_handle());
     }
+    let end = Instant::now() + HEARD_WITHIN;
+    while file.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Only one of the two can have it.
+    std::fs::remove_file(&file).is_err()
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
+
+    fn listen(dir: &Path) -> (Option<Listener>, Receiver<Asked>) {
+        let (sender, asked) = channel();
+        let listener = Listener::new(dir, move |what| sender.send(what).unwrap());
+        (listener, asked)
+    }
+
+    fn next(asked: &Receiver<Asked>) -> Asked {
+        asked.recv_timeout(Duration::from_secs(10)).unwrap()
+    }
 
     #[test]
     fn a_second_lodestone_calls_the_first_of_its_own_folder() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!summon(dir.path(), None), "nobody there");
-        let (sender, called) = channel();
-        let listener = Listener::new(dir.path(), move || sender.send(()).unwrap());
+        let (listener, asked) = listen(dir.path());
         assert!(!summon(&dir.path().join("other"), None));
+        let wish = Wish::new(crate::clients::Client::Hdos, "1").unwrap();
         for _ in 0..2 {
             assert!(summon(dir.path(), None));
-            called.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert_eq!(next(&asked), Asked::Open);
+            assert!(summon(dir.path(), Some(&wish)));
+            assert_eq!(next(&asked), Asked::Start(vec![wish.clone()]));
         }
+        assert!(asked.try_recv().is_err(), "nothing was heard twice");
         drop(listener);
         assert!(!summon(dir.path(), None), "it is closing");
     }
 
     #[test]
-    fn a_shortcut_says_what_it_wants() {
+    fn a_shortcut_that_nobody_hears_is_taken_back() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join(ASKED);
-        let (sender, called) = channel();
-        let of = folder.clone();
-        let _listener = Listener::new(dir.path(), move || {
-            let _ = sender.send(take_wishes(&of));
-        });
+        // There is a signal, but nobody who listens any more.
+        // SAFETY: the name ends with a zero and outlives the call.
+        let event = unsafe { CreateEventW(null(), 0, 0, signal_name(dir.path()).as_ptr()) };
+        // SAFETY: a new handle that nothing else closes.
+        let _event = unsafe { OwnedHandle::from_raw_handle(event) };
         let wish = Wish::new(crate::clients::Client::Hdos, "1").unwrap();
-        for _ in 0..2 {
-            assert!(summon(dir.path(), Some(&wish)));
-            let heard = called.recv_timeout(Duration::from_secs(10)).unwrap();
-            assert_eq!(heard, std::slice::from_ref(&wish));
-        }
-        std::fs::write(folder.join("1.txt"), "something else").unwrap();
-        std::fs::write(folder.join("2.txt"), "hdos 1".repeat(100)).unwrap();
-        assert!(take_wishes(&folder).is_empty());
-        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        assert!(!summon(dir.path(), Some(&wish)));
+        assert!(take_asked(&dir.path().join(ASKED)).is_empty());
+    }
+
+    #[test]
+    fn anything_else_in_the_folder_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("1.txt"), "something else").unwrap();
+        std::fs::write(dir.path().join("2.txt"), "hdos 1".repeat(100)).unwrap();
+        assert!(take_asked(dir.path()).is_empty());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

@@ -119,3 +119,9 @@
    - [x] Review: one reviewer, 2 important and 16 small points, all fixed but one that only the user's own programs could cause
    - [ ] Second round
    - [ ] Tried by hand (smoke test P75 to P77, D13 and D14)
+16. **Updates ahead of time**: [design](plans/2027-01-02-updates-ahead-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] The worker, the switch, the list and the line below Play
+   - [x] README, CHANGELOG and smoke test
+   - [ ] Review
+   - [ ] Tried by hand (smoke test P78 to P80)

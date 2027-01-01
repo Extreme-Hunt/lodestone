@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::download::{HttpWeb, Web};
+use super::download::Web;
 use super::hdos::{Hdos, HdosError};
 use super::launch::{LaunchError, LaunchIdentity, Running, Way, spawn_detached};
 use super::runelite::install::Installed;
@@ -25,11 +25,16 @@ pub struct ManagedLauncher {
 
 impl ManagedLauncher {
     /// `dir` is where RuneLite, HDOS and their Java go.
-    pub fn new(dir: PathBuf, start_rs3: Start, start_old_school: Start) -> Self {
+    pub fn new(
+        dir: PathBuf,
+        web: impl Web + 'static,
+        start_rs3: Start,
+        start_old_school: Start,
+    ) -> Self {
         Self {
             hdos: Hdos::new(dir.clone()),
             dir,
-            web: Box::new(HttpWeb::new()),
+            web: Box::new(web),
             start_rs3,
             start_old_school,
         }
@@ -137,6 +142,14 @@ impl Launcher for ManagedLauncher {
 
     fn find_runelite(&self, _app_override: Option<&Path>) -> Option<PathBuf> {
         None
+    }
+
+    fn update_runelite(&self, at_once: bool, tell: &dyn Fn(Step)) -> Result<(), LaunchError> {
+        if !self.dir.to_str().is_some_and(platform::java_can_read) {
+            return Err(RuneLiteError::UnreadableUserFolder.into());
+        }
+        let web = self.web.as_ref();
+        Ok(install::update_ahead(web, &self.dir, at_once, now(), tell)?)
     }
 
     fn runelite_version(&self) -> Option<String> {

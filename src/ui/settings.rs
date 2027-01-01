@@ -442,6 +442,7 @@ impl LodestoneApp {
             // Whoever switches it on wants to see it.
             self.prefs.closed_update = None;
         }
+        self.updates_ahead(ui);
         ui.add_space(8.0);
         let detail = "Scroll the news to see them all";
         entry(ui, "Recent updates to show", detail, |ui| {

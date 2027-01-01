@@ -23,6 +23,7 @@ use super::graphics::Checked;
 use super::groups::{self, GroupDraft};
 use super::makeover::Part;
 use super::outside::{MakeShortcut, Outside};
+use super::ready::Ready;
 use super::running::{AskedToStop, Turned};
 use super::settings::{self, Page};
 use super::status::Light;
@@ -32,6 +33,7 @@ use super::what_happened::History;
 use super::{surface, theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
+use crate::clients::ahead::Stopper;
 use crate::clients::game_log::{End, Ending};
 use crate::clients::launch::{Front, Stop};
 use crate::clients::wrapper::{Wrapper, WrapperError};
@@ -106,6 +108,8 @@ pub struct Parts {
     /// They were there, but could not be read.
     pub lost_prefs: Option<Lost>,
     pub finish: SharedFinish,
+    /// Of updates ahead of time.
+    pub stopper: Stopper,
     pub open_address: OpenAddress,
     /// The day, as `PlayButton` counts them.
     pub today: Today,
@@ -245,6 +249,13 @@ pub(super) struct Download {
 impl Download {
     const SILENT: f64 = 5.0;
 
+    pub(super) fn new(part: f32) -> Self {
+        Self {
+            part: part.clamp(0.0, 1.0),
+            latest: None,
+        }
+    }
+
     /// Nothing comes in, while there is more to come.
     pub(super) fn is_silent(&self, now: f64) -> bool {
         let is_late = self.latest.is_some_and(|at| now - at >= Self::SILENT);
@@ -260,7 +271,7 @@ impl Download {
 }
 
 pub struct LodestoneApp {
-    commands: Sender<Command>,
+    pub(super) commands: Sender<Command>,
     events: Receiver<Event>,
     pub(super) loader: Loader,
     pub(super) logs: PathBuf,
@@ -331,6 +342,7 @@ pub struct LodestoneApp {
     pub(super) queued: usize,
     pub(super) busy_text: String,
     pub(super) download: Option<Download>,
+    pub(super) ready: Ready,
     pub(super) worker_gone: bool,
     placed: bool,
     /// To go back to from Quick launch.
@@ -438,6 +450,7 @@ impl LodestoneApp {
             queued: 0,
             busy_text: String::new(),
             download: None,
+            ready: Ready::new(parts.stopper),
             unrolling: Unrolling::HANGS,
             worker_gone: false,
             placed: false,
@@ -503,7 +516,7 @@ impl LodestoneApp {
         self.message = None;
         self.download = None;
         self.busy_text.clear();
-        if self.commands.send(command).is_ok() {
+        if self.hand_over(command) {
             self.task = Some(task);
         } else {
             self.stop_without_worker();
@@ -516,14 +529,14 @@ impl LodestoneApp {
     pub(super) fn send_or_queue(&mut self, command: Command) {
         if self.task.is_none() {
             self.send(Task::Other, command);
-        } else if self.commands.send(command).is_ok() {
+        } else if self.hand_over(command) {
             self.queued += 1;
         } else {
             self.stop_without_worker();
         }
     }
 
-    fn stop_without_worker(&mut self) {
+    pub(super) fn stop_without_worker(&mut self) {
         self.task = None;
         self.starts.clear();
         if !self.worker_gone {
@@ -649,10 +662,7 @@ impl LodestoneApp {
                 self.busy_text = text;
             }
             Event::Progress(part) => {
-                self.download = Some(Download {
-                    part: part.clamp(0.0, 1.0),
-                    latest: None,
-                });
+                self.download = Some(Download::new(part));
             }
             // With several starts in a row, what went wrong with one stays
             // readable while the next one succeeds. A click clears it.
@@ -712,6 +722,7 @@ impl LodestoneApp {
                 }
                 self.history.is_old = true;
             }
+            Event::Ahead { client, state } => self.take_ready(client, state),
             Event::Idle => self.finish_task(),
         }
     }
@@ -1334,9 +1345,15 @@ impl LodestoneApp {
                 wrapper,
             },
         };
-        if self.commands.send(command).is_err() {
+        if !self.hand_over(command) {
             self.stop_without_worker();
         }
+    }
+
+    /// `false` when there is no worker any more.
+    fn hand_over(&mut self, command: Command) -> bool {
+        self.make_room(&command);
+        self.commands.send(command).is_ok()
     }
 
     pub(super) fn starts_by_itself(&mut self) -> bool {

@@ -112,6 +112,7 @@ Those on a Mac only run for a release, with `[mac]` in the commit message, or wi
 | Download of Jagex's own clients: RS3 and Old School (Windows, macOS) | `src/clients/rs3/` |
 | RS3 download and Jagex's key (Linux) | `src/platform/linux/rs3.rs`, `appimage.rs` |
 | Graphics cards: finding and choosing them | `src/graphics.rs`, and `graphics.rs` per system |
+| Updates before Play | `src/clients/ahead.rs`, "Updates ahead of time" in `src/controller.rs`, `src/ui/ready.rs` |
 | What a shortcut asks, and the menus of the icon | `src/shortcut.rs`, `src/tray.rs`, `src/platform/menu.rs`, `inbox.rs`, and `shortcut.rs` per system |
 | The Flatpak | `packaging/linux/flatpak.sh`, with `test-flatpak.sh` and the recipe in `flatpak/`; `src/platform/linux/flatpak.rs`, `portal.rs` |
 | What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |

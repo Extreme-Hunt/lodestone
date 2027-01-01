@@ -7,11 +7,12 @@
 //! or a response body.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -21,6 +22,7 @@ use crate::auth::AuthError;
 use crate::auth::api::{AuthApi, Character};
 use crate::auth::idtoken::JwksSource;
 use crate::auth::login::LoginAttempt;
+use crate::clients::ahead::{self, Stopper, Why};
 use crate::clients::download::DownloadError;
 use crate::clients::game_log::{Cause, End, Ending, GameLog, Logs};
 use crate::clients::hdos::HdosError;
@@ -76,6 +78,11 @@ pub enum Command {
     SetRuneLiteApp {
         path: Option<PathBuf>,
     },
+    /// Whether to look for updates by itself while there is nothing to do.
+    KeepReady(bool),
+    /// Looks now: for this client, also when it isn't there yet, or for all
+    /// that are. Like what it does by itself, this only gives `Event::Ahead`.
+    GetReady(Option<Client>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -113,6 +120,11 @@ pub enum Event {
         id: u64,
         end: End,
     },
+    /// How it goes with a client that is updated ahead of time.
+    Ahead {
+        client: Client,
+        state: ahead::State,
+    },
     Idle,
 }
 
@@ -135,10 +147,24 @@ pub struct Deps {
     /// What games print.
     pub logs: Logs,
     pub now: Box<dyn Fn() -> i64 + Send>,
+    /// Stops what is downloaded ahead of time.
+    pub stopper: Stopper,
+    /// Whether to look for updates by itself.
+    pub keep_ready: bool,
+    /// How long nothing must happen before it does.
+    pub quiet: Duration,
 }
 
+/// Between two looks for updates, in seconds.
+const LOOK_AGAIN: i64 = 4 * 60 * 60;
+/// When there was no answer.
+const TRY_AGAIN: i64 = 30 * 60;
+/// How many times `quiet` the worker sleeps when there is nothing to look for.
+const ASLEEP: u32 = 20;
+
 /// Starts the worker. It first reports the current accounts and settings,
-/// then handles each command in order, ending every one with `Event::Idle`.
+/// then handles each command in order, ending every one with `Event::Idle`,
+/// but not those about updates ahead of time. Those it also gets by itself.
 /// The worker stops when the command sender is dropped. `wake` is called
 /// after every event, so the window doesn't have to keep looking.
 pub fn spawn(
@@ -151,10 +177,15 @@ pub fn spawn(
     let finish_signing_in = signing_in.clone();
     let renewing = Arc::new(Mutex::new(()));
     let finish_renewing = renewing.clone();
+    let stopper = deps.stopper.clone();
     let thread = std::thread::Builder::new()
         .name("lodestone-worker".into())
         .spawn(move || {
             let worker = Worker {
+                keeps_ready: Cell::new(deps.keep_ready),
+                look_at: Cell::new(i64::MIN),
+                paused: RefCell::default(),
+                playing: Arc::default(),
                 deps,
                 events: Events {
                     to: ev_tx,
@@ -165,7 +196,16 @@ pub fn spawn(
                 renewing,
             };
             worker.startup();
-            for cmd in cmd_rx {
+            loop {
+                let cmd = match cmd_rx.recv_timeout(worker.sleeps()) {
+                    Ok(cmd) => cmd,
+                    Err(RecvTimeoutError::Timeout) => {
+                        worker.get_ready_by_itself();
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                };
+                let is_silent = matches!(cmd, Command::KeepReady(_) | Command::GetReady(_));
                 // A bug in one command must not take the worker down with it.
                 // The worker holds no state between commands (settings are
                 // re-read each time), so carrying on after a panic is safe.
@@ -175,7 +215,9 @@ pub fn spawn(
                         "Something went wrong; please try again".into(),
                     ));
                 }
-                worker.emit(Event::Idle);
+                if !is_silent {
+                    worker.emit(Event::Idle);
+                }
             }
         })
         .expect("spawning the worker thread");
@@ -183,6 +225,7 @@ pub fn spawn(
         thread,
         signing_in: finish_signing_in,
         renewing: finish_renewing,
+        stopper,
     };
     (cmd_tx, ev_rx, finish)
 }
@@ -192,6 +235,7 @@ pub struct Finish {
     thread: JoinHandle<()>,
     signing_in: Arc<AtomicBool>,
     renewing: Arc<Mutex<()>>,
+    stopper: Stopper,
 }
 
 impl Finish {
@@ -200,6 +244,7 @@ impl Finish {
     /// wait for someone who is still signing in.
     pub fn wait(self, at_most: Duration) {
         let end = Instant::now() + at_most;
+        self.stopper.stop(Why::MakeRoom);
         while !self.thread.is_finished()
             && !self.signing_in.load(Ordering::Relaxed)
             && Instant::now() < end
@@ -234,6 +279,13 @@ struct Worker {
     /// While the sign-in window is open.
     signing_in: Arc<AtomicBool>,
     renewing: Arc<Mutex<()>>,
+    /// Whether it looks for updates by itself, and when it does so next.
+    keeps_ready: Cell<bool>,
+    look_at: Cell<i64>,
+    /// The user doesn't want these downloaded now.
+    paused: RefCell<BTreeSet<Client>>,
+    /// How many games are open.
+    playing: Arc<AtomicUsize>,
 }
 
 /// A failure already turned into the text the user sees.
@@ -506,6 +558,8 @@ impl Worker {
             log: log.as_ref().map(|log| log.file().to_owned()),
         });
         let events = self.events.clone();
+        let playing = self.playing.clone();
+        playing.fetch_add(1, Ordering::Relaxed);
         std::thread::spawn(move || {
             let ended = game.wait(|| {
                 if let Some(log) = &log {
@@ -518,6 +572,7 @@ impl Worker {
             }
             let end = |cause| how_it_ended(client, &ended, cause);
             let end = log.map_or_else(|| end(None), |log| log.finish(end));
+            playing.fetch_sub(1, Ordering::Relaxed);
             events.send(Event::GameClosed { id, end });
         });
     }
@@ -601,6 +656,15 @@ impl Worker {
             Command::UpdateRs3 => self.update(Official::Rs3, false).map(drop),
             Command::UpdateOldSchool => self.update(Official::OldSchool, false).map(drop),
             Command::SetRuneLiteApp { path } => self.set_runelite_app(path),
+            Command::KeepReady(on) => {
+                self.keeps_ready.set(on);
+                self.look_at.set(i64::MIN);
+                Ok(())
+            }
+            Command::GetReady(client) => {
+                self.get_ready(client, true);
+                Ok(())
+            }
         };
         if let Err(Shown(msg)) = result {
             self.emit(Event::Error(msg));
@@ -896,12 +960,6 @@ impl Worker {
         use_installed_on_failure: bool,
     ) -> Result<Option<String>, Shown> {
         let (name, program, dir) = (which.name(), which.program(), self.install_dir(which));
-        let installer = match which {
-            Official::Rs3 => self.deps.rs3.as_ref(),
-            Official::OldSchool => self.deps.old_school.as_deref().ok_or_else(|| {
-                Shown("Jagex has no Old School client for this system — use RuneLite".into())
-            })?,
-        };
         let mut settings = self.load()?;
         let installed = dir.join(program.entry);
         let first_time = !installed.exists();
@@ -917,22 +975,7 @@ impl Worker {
         let progress = move |p: f32| {
             events.send(Event::Progress(p));
         };
-        let known = match which {
-            Official::Rs3 => &settings.rs3_installed_id,
-            Official::OldSchool => &settings.old_school_installed_id,
-        };
-        let result = installer.ensure(&dir, known.as_deref(), &progress);
-        if let Err(e) = &result {
-            let what = format!("updating {name}");
-            match e {
-                // The rest of its text names a folder of the user's.
-                Rs3Error::Verify(VerifyError::BadSignature { detail, .. }) => {
-                    log::note(&what, &format_args!("bad signature: {detail}"));
-                }
-                _ => log::note(&what, e),
-            }
-        }
-        let outcome = match result {
+        let outcome = match self.newest(which, &settings, &progress)? {
             Ok(outcome) => outcome,
             Err(e) if use_installed_on_failure && installed.exists() => {
                 let note = format!(
@@ -944,22 +987,8 @@ impl Worker {
             }
             Err(e) => return Err(Shown(install_message(name, &e))),
         };
-        if let InstallOutcome::Installed { id, version } = &outcome {
-            let (known, shown) = match which {
-                Official::Rs3 => (
-                    &mut settings.rs3_installed_id,
-                    &mut settings.rs3_installed_version,
-                ),
-                Official::OldSchool => (
-                    &mut settings.old_school_installed_id,
-                    &mut settings.old_school_installed_version,
-                ),
-            };
-            *known = Some(id.clone());
-            *shown = Some(version.clone());
-            let saved = self.save(&settings);
-            self.publish(&settings);
-            match saved {
+        if let InstallOutcome::Installed { id, version } = outcome {
+            match self.record(which, &mut settings, id, &version) {
                 // The game itself is there, so it can start.
                 Err(Shown(text)) if use_installed_on_failure => return Ok(Some(text)),
                 saved => saved?,
@@ -969,6 +998,204 @@ impl Worker {
             self.emit(Event::Info(format!("{name} is up to date")));
         }
         Ok(None)
+    }
+
+    /// The outer error is for a system that the client isn't made for.
+    fn newest(
+        &self,
+        which: Official,
+        settings: &Settings,
+        progress: &dyn Fn(f32),
+    ) -> Result<Result<InstallOutcome, Rs3Error>, Shown> {
+        let (installer, known) = match which {
+            Official::Rs3 => (self.deps.rs3.as_ref(), &settings.rs3_installed_id),
+            Official::OldSchool => (
+                self.deps.old_school.as_deref().ok_or_else(|| {
+                    Shown("Jagex has no Old School client for this system — use RuneLite".into())
+                })?,
+                &settings.old_school_installed_id,
+            ),
+        };
+        let result = installer.ensure(&self.install_dir(which), known.as_deref(), progress);
+        if let Err(e) = &result
+            && self.deps.stopper.asked().is_none()
+        {
+            let what = format!("updating {}", which.name());
+            match e {
+                // The rest of its text names a folder of the user's.
+                Rs3Error::Verify(VerifyError::BadSignature { detail, .. }) => {
+                    log::note(&what, &format_args!("bad signature: {detail}"));
+                }
+                _ => log::note(&what, e),
+            }
+        }
+        Ok(result)
+    }
+
+    /// What is installed now.
+    fn record(
+        &self,
+        which: Official,
+        settings: &mut Settings,
+        id: String,
+        version: &str,
+    ) -> Result<(), Shown> {
+        let (known, shown) = match which {
+            Official::Rs3 => (
+                &mut settings.rs3_installed_id,
+                &mut settings.rs3_installed_version,
+            ),
+            Official::OldSchool => (
+                &mut settings.old_school_installed_id,
+                &mut settings.old_school_installed_version,
+            ),
+        };
+        *known = Some(id);
+        *shown = Some(version.to_owned());
+        let saved = self.save(settings);
+        self.publish(settings);
+        saved
+    }
+
+    // ---- Updates ahead of time ----
+
+    /// Whether it is time to look for updates, if nothing happens.
+    fn is_due(&self) -> bool {
+        let is_playing = self.playing.load(Ordering::Relaxed) > 0;
+        let now = (self.deps.now)();
+        // A clock that was set back must not postpone it for long.
+        let (at, latest) = (self.look_at.get(), now.saturating_add(LOOK_AGAIN));
+        self.keeps_ready.get() && !is_playing && (now >= at || at > latest)
+    }
+
+    /// How long to wait for a command.
+    fn sleeps(&self) -> Duration {
+        let quiet = self.deps.quiet;
+        if self.is_due() { quiet } else { quiet * ASLEEP }
+    }
+
+    fn get_ready_by_itself(&self) {
+        if self.is_due() {
+            self.get_ready(None, false);
+        }
+    }
+
+    /// Gets the newest of `only`, or of every client that is there. Stops as
+    /// soon as the user wants something else.
+    fn get_ready(&self, only: Option<Client>, at_once: bool) {
+        let clients = match only {
+            Some(client) => vec![client],
+            None => Client::ALL
+                .into_iter()
+                .filter(|c| self.is_there(*c))
+                .collect(),
+        };
+        let stopper = &self.deps.stopper;
+        let mut next = LOOK_AGAIN;
+        let mut is_stopped = false;
+        for client in clients {
+            let tell = |state| self.emit(Event::Ahead { client, state });
+            if at_once {
+                self.paused.borrow_mut().remove(&client);
+            } else if self.paused.borrow().contains(&client) {
+                continue;
+            }
+            if is_stopped {
+                tell(ahead::State::Later);
+                continue;
+            }
+            stopper.begin();
+            tell(ahead::State::Checking);
+            let is_new = Cell::new(false);
+            let progress = |part| {
+                is_new.set(true);
+                tell(ahead::State::Downloading(part));
+            };
+            // The same as for a command.
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                self.get_newest(client, at_once, &progress)
+            }));
+            let asked = stopper.asked();
+            stopper.end();
+            tell(match (result, asked) {
+                (Ok(Ok(())), _) => ahead::State::Newest { new: is_new.get() },
+                (_, Some(Why::Pause)) => {
+                    self.paused.borrow_mut().insert(client);
+                    ahead::State::Paused
+                }
+                (_, Some(Why::MakeRoom)) => {
+                    is_stopped = true;
+                    // As soon as it is quiet again.
+                    next = 0;
+                    ahead::State::Later
+                }
+                _ => {
+                    next = next.min(TRY_AGAIN);
+                    ahead::State::Failed
+                }
+            });
+            // Also when it was just too late to stop this one.
+            is_stopped |= asked == Some(Why::MakeRoom);
+        }
+        if only.is_none() {
+            self.look_at.set((self.deps.now)() + next);
+        }
+    }
+
+    /// HDOS gets its updates itself.
+    fn is_there(&self, client: Client) -> bool {
+        let is_installed = |which: Official| {
+            let program = self.install_dir(which).join(which.program().entry);
+            program.exists()
+        };
+        match client {
+            Client::RuneLite => {
+                let has_own = self.load().is_ok_and(|s| s.runelite_app.is_some());
+                !has_own && self.deps.launcher.runelite_version().is_some()
+            }
+            Client::Hdos => false,
+            Client::OldSchool => {
+                self.deps.old_school.is_some() && is_installed(Official::OldSchool)
+            }
+            Client::RuneScape => is_installed(Official::Rs3),
+        }
+    }
+
+    /// What went wrong is in Lodestone's log: nobody waits for this.
+    fn get_newest(&self, client: Client, at_once: bool, progress: &dyn Fn(f32)) -> Result<(), ()> {
+        let which = match client {
+            Client::Hdos => return Err(()),
+            Client::RuneScape => Official::Rs3,
+            Client::OldSchool => Official::OldSchool,
+            Client::RuneLite => {
+                let launcher = &self.deps.launcher;
+                let before = launcher.runelite_version();
+                let result = launcher.update_runelite(at_once, &|step| match step {
+                    Step::Downloading { .. } => progress(0.0),
+                    Step::Progress(part) => progress(part),
+                    Step::Note(_) => {}
+                });
+                if launcher.runelite_version() != before
+                    && let Ok(settings) = self.load()
+                {
+                    self.publish(&settings);
+                }
+                return result.map_err(|e| {
+                    if self.deps.stopper.asked().is_none() {
+                        log_launch(&e);
+                    }
+                });
+            }
+        };
+        let mut settings = self.load().map_err(drop)?;
+        match self.newest(which, &settings, progress) {
+            Ok(Ok(InstallOutcome::Installed { id, version })) => {
+                let recorded = self.record(which, &mut settings, id, &version);
+                recorded.map_err(drop)
+            }
+            Ok(Ok(InstallOutcome::UpToDate)) => Ok(()),
+            _ => Err(()),
+        }
     }
 
     fn set_runelite_app(&self, path: Option<PathBuf>) -> Result<(), Shown> {
@@ -1083,6 +1310,10 @@ mod tests {
         steps: Vec<Step>,
         refuse: bool,
         panic: bool,
+        /// Of RuneLite, when it is there.
+        version: Option<String>,
+        /// Whether each look for a newer RuneLite had to be at once.
+        looks: Arc<Mutex<Vec<bool>>>,
     }
 
     impl FakeLauncher {
@@ -1165,6 +1396,17 @@ mod tests {
             self.extras.lock().unwrap().push((program, None));
             self.record("old school", id)
         }
+        fn update_runelite(&self, at_once: bool, tell: &dyn Fn(Step)) -> Result<(), LaunchError> {
+            assert!(!self.panic, "launcher blew up");
+            self.looks.lock().unwrap().push(at_once);
+            for step in &self.steps {
+                tell(step.clone());
+            }
+            Ok(())
+        }
+        fn runelite_version(&self) -> Option<String> {
+            self.version.clone()
+        }
         fn keep_copies_of(&self, character_ids: &[String]) {
             *self.kept.lock().unwrap() = character_ids.to_vec();
         }
@@ -1238,6 +1480,10 @@ mod tests {
         jwks: Box<dyn JwksSource + Send>,
         accounts: Vec<AccountEntry>,
         logs: Option<Logs>,
+        stopper: Stopper,
+        keep_ready: bool,
+        /// Clients of Jagex that are there already.
+        installed: Vec<&'static str>,
     }
 
     /// Neither the keys nor anything else can be read.
@@ -1272,6 +1518,9 @@ mod tests {
                 jwks: Box::new(StaticJwks::fixture()),
                 accounts: vec![],
                 logs: None,
+                stopper: Stopper::default(),
+                keep_ready: false,
+                installed: vec![],
             }
         }
 
@@ -1309,6 +1558,11 @@ mod tests {
             }
             .save(&settings_path)
             .unwrap();
+            for program in self.installed {
+                let program = dir.path().join("rs3").join(program);
+                std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+                std::fs::write(program, "x").unwrap();
+            }
             let api = Arc::new(self.api);
             let (tx, rx, finish) = spawn(
                 Deps {
@@ -1326,6 +1580,9 @@ mod tests {
                         .unwrap_or_else(|| Logs::new(dir.path().join("logs"), &home)),
                     home,
                     now: Box::new(|| NOW),
+                    stopper: self.stopper,
+                    keep_ready: self.keep_ready,
+                    quiet: Duration::from_millis(5),
                 },
                 || {},
             );
@@ -1393,6 +1650,9 @@ mod tests {
                 logs: Logs::new(dir.path().join("logs"), dir.path()),
                 home: dir.path().join("home"),
                 now: Box::new(|| NOW),
+                stopper: Stopper::default(),
+                keep_ready: false,
+                quiet: Duration::from_secs(1),
             },
             || {},
         );
@@ -2348,6 +2608,210 @@ mod tests {
         let settings = h.settings();
         assert_eq!(settings.rs3_installed_id.as_deref(), Some("ab12"));
         assert_eq!(settings.rs3_installed_version.as_deref(), Some("9.9"));
+    }
+
+    // ---- Updates ahead of time ----
+
+    /// A download that goes on until it is stopped.
+    struct Endless(Stopper);
+    impl Rs3Installer for Endless {
+        fn ensure(
+            &self,
+            _: &Path,
+            _: Option<&str>,
+            progress: &dyn Fn(f32),
+        ) -> Result<InstallOutcome, Rs3Error> {
+            progress(0.5);
+            let end = Instant::now() + Duration::from_secs(5);
+            while self.0.asked().is_none() {
+                assert!(Instant::now() < end, "nobody stopped it");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(Rs3Error::Http("stopped".into()))
+        }
+    }
+
+    impl Harness {
+        /// Until it is done with `client`.
+        fn ahead(&self, client: Client) -> Vec<ahead::State> {
+            let mut states = vec![];
+            loop {
+                let event = self.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+                let Event::Ahead { client: of, state } = event else {
+                    assert!(!matches!(
+                        event,
+                        Event::Idle | Event::Error(_) | Event::Busy(_)
+                    ));
+                    continue;
+                };
+                if of != client {
+                    continue;
+                }
+                states.push(state);
+                if !matches!(state, ahead::State::Checking | ahead::State::Downloading(_)) {
+                    return states;
+                }
+            }
+        }
+
+        /// Whether the worker leaves the window alone for a while.
+        fn is_quiet(&self) -> bool {
+            self.rx.recv_timeout(Duration::from_millis(300)).is_err()
+        }
+    }
+
+    fn installed(rs3: impl Rs3Installer + 'static) -> Setup {
+        let mut s = Setup::new().with_account("session-1");
+        s.installed = vec![RS3_ENTRY];
+        s.rs3 = Box::new(rs3);
+        s
+    }
+
+    #[test]
+    fn what_is_there_is_updated_by_itself() {
+        let mut s = installed(InstallsVersion);
+        s.keep_ready = true;
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let states = [
+            ahead::State::Checking,
+            ahead::State::Downloading(0.5),
+            ahead::State::Newest { new: true },
+        ];
+        assert_eq!(h.ahead(Client::RuneScape), states);
+        assert_eq!(h.settings().rs3_installed_version.as_deref(), Some("9.9"));
+        // Only once in some hours, and RuneLite was never used here.
+        assert!(h.is_quiet());
+        assert!(launcher.looks.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn nothing_is_looked_for_when_that_is_off() {
+        let h = installed(InstallsVersion).start();
+        assert!(h.is_quiet());
+        h.tx.send(Command::KeepReady(true)).unwrap();
+        h.ahead(Client::RuneScape);
+        h.tx.send(Command::KeepReady(false)).unwrap();
+        assert!(h.is_quiet());
+    }
+
+    #[test]
+    fn a_new_computer_downloads_nothing_by_itself() {
+        let mut s = Setup::new();
+        s.keep_ready = true;
+        assert!(s.start().is_quiet());
+    }
+
+    #[test]
+    fn the_user_can_look_now_and_install() {
+        let mut s = installed(InstallsVersion);
+        s.launcher.version = Some("1.0".into());
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        h.tx.send(Command::GetReady(None)).unwrap();
+        let newest = ahead::State::Newest { new: false };
+        assert_eq!(h.ahead(Client::RuneLite), [ahead::State::Checking, newest]);
+        assert_eq!(*launcher.looks.lock().unwrap(), [true]);
+        h.ahead(Client::RuneScape);
+
+        let mut s = Setup::new();
+        s.rs3 = Box::new(InstallsVersion);
+        let h = s.start();
+        h.tx.send(Command::GetReady(Some(Client::RuneScape)))
+            .unwrap();
+        let newest = ahead::State::Newest { new: true };
+        assert_eq!(h.ahead(Client::RuneScape).last(), Some(&newest));
+    }
+
+    #[test]
+    fn it_waits_while_a_game_is_open() {
+        let mut s = installed(InstallsVersion);
+        let running = s.launcher.running.clone();
+        s.launcher.version = Some("1.0".into());
+        let h = s.start();
+        h.run(launch_rl());
+        h.tx.send(Command::KeepReady(true)).unwrap();
+        assert!(h.is_quiet());
+        running.lock().unwrap().clear();
+        h.ahead(Client::RuneScape);
+    }
+
+    #[test]
+    fn a_start_stops_the_download_and_it_goes_on_later() {
+        let stopper = Stopper::default();
+        let mut s = installed(Endless(stopper.clone()));
+        (s.keep_ready, s.stopper) = (true, stopper.clone());
+        let running = s.launcher.running.clone();
+        let h = s.start();
+        let begun = |h: &Harness| {
+            let is_begun = |e| {
+                let state = ahead::State::Downloading(0.5);
+                e == Event::Ahead {
+                    client: Client::RuneScape,
+                    state,
+                }
+            };
+            while !is_begun(h.rx.recv_timeout(Duration::from_secs(10)).unwrap()) {}
+        };
+        begun(&h);
+        stopper.stop(Why::MakeRoom);
+        let events = h.run(launch_rl());
+        let state = ahead::State::Later;
+        assert!(events.contains(&Event::Ahead {
+            client: Client::RuneScape,
+            state
+        }));
+        assert!(events.contains(&Event::Info("Launched Zezima".into())));
+        running.lock().unwrap().clear();
+        begun(&h);
+        stopper.stop(Why::Pause);
+        assert_eq!(h.ahead(Client::RuneScape), [ahead::State::Paused]);
+    }
+
+    #[test]
+    fn a_paused_download_waits_for_the_user() {
+        let stopper = Stopper::default();
+        let mut s = installed(Endless(stopper.clone()));
+        s.stopper = stopper.clone();
+        let h = s.start();
+        for _ in 0..2 {
+            h.tx.send(Command::GetReady(None)).unwrap();
+            while stopper.asked().is_none() {
+                stopper.stop(Why::Pause);
+            }
+            assert_eq!(
+                h.ahead(Client::RuneScape).last(),
+                Some(&ahead::State::Paused)
+            );
+            h.tx.send(Command::KeepReady(true)).unwrap();
+            assert!(h.is_quiet());
+        }
+    }
+
+    #[test]
+    fn closing_does_not_wait_for_a_download_ahead_of_time() {
+        let stopper = Stopper::default();
+        let mut s = installed(Endless(stopper.clone()));
+        (s.keep_ready, s.stopper) = (true, stopper);
+        let h = s.start();
+        while !matches!(h.rx.recv().unwrap(), Event::Ahead { .. }) {}
+        let before = Instant::now();
+        drop(h.tx);
+        h.finish.wait(Duration::from_secs(4));
+        assert!(before.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn trouble_with_updates_ahead_of_time_bothers_nobody() {
+        let mut s = installed(FailsWith(|| Rs3Error::Http("no network".into())));
+        s.launcher.version = Some("1.0".into());
+        s.launcher.panic = true;
+        s.keep_ready = true;
+        let h = s.start();
+        let failed = [ahead::State::Checking, ahead::State::Failed];
+        assert_eq!(h.ahead(Client::RuneLite), failed);
+        assert_eq!(h.ahead(Client::RuneScape), failed);
+        assert!(h.is_quiet());
     }
 
     #[test]

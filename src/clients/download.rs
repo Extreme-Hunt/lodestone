@@ -5,6 +5,8 @@ use std::io::Read;
 use sha2::{Digest, Sha256};
 use url::Url;
 
+use super::ahead::Stopper;
+
 #[derive(Debug, thiserror::Error)]
 pub enum DownloadError {
     #[error("network error: {0}")]
@@ -15,6 +17,8 @@ pub enum DownloadError {
     BadUrl(String),
     #[error("the download is larger than expected")]
     TooLarge,
+    #[error("stopped")]
+    Stopped,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -38,12 +42,14 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 pub struct HttpWeb {
     agent: ureq::Agent,
+    stopper: Stopper,
 }
 
 impl HttpWeb {
     pub fn new() -> Self {
         Self {
             agent: crate::http::large_download_agent(10),
+            stopper: Stopper::default(),
         }
     }
 
@@ -51,7 +57,13 @@ impl HttpWeb {
     pub fn without_redirects() -> Self {
         Self {
             agent: crate::http::large_download_agent(0),
+            stopper: Stopper::default(),
         }
+    }
+
+    pub fn stopped_by(self, stopper: &Stopper) -> Self {
+        let stopper = stopper.clone();
+        Self { stopper, ..self }
     }
 }
 
@@ -104,11 +116,15 @@ fn reply(headers: &ureq::http::HeaderMap) -> Reply {
 fn read_limited(
     mut from: impl Read,
     limit: u64,
+    stopper: &Stopper,
     received: &dyn Fn(u64),
 ) -> Result<Vec<u8>, DownloadError> {
     let mut body = Vec::new();
     let mut chunk = vec![0; 256 * 1024];
     loop {
+        if stopper.asked().is_some() {
+            return Err(DownloadError::Stopped);
+        }
         let n = from.read(&mut chunk).map_err(http_error)?;
         if n == 0 {
             return Ok(body);
@@ -124,10 +140,18 @@ fn read_limited(
 impl Web for HttpWeb {
     fn get(&self, url: &Url, limit: u64, received: &dyn Fn(u64)) -> Result<Reply, DownloadError> {
         https_only(url)?;
+        if self.stopper.asked().is_some() {
+            return Err(DownloadError::Stopped);
+        }
         let resp = self.agent.get(url.as_str()).call().map_err(http_error)?;
         check(url, resp.status())?;
         let head = reply(resp.headers());
-        let body = read_limited(resp.into_body().into_reader(), limit, received)?;
+        let body = read_limited(
+            resp.into_body().into_reader(),
+            limit,
+            &self.stopper,
+            received,
+        )?;
         Ok(Reply { body, ..head })
     }
 
@@ -146,6 +170,7 @@ pub mod tests {
     use std::sync::Mutex;
 
     use super::*;
+    use crate::clients::ahead::Why;
 
     /// Answers from memory and remembers what was asked.
     #[derive(Default)]
@@ -206,7 +231,7 @@ pub mod tests {
             received: &dyn Fn(u64),
         ) -> Result<Reply, DownloadError> {
             let reply = self.answer(url)?;
-            read_limited(reply.body.as_slice(), limit, received)?;
+            read_limited(reply.body.as_slice(), limit, &Stopper::default(), received)?;
             Ok(reply)
         }
 
@@ -223,14 +248,37 @@ pub mod tests {
     fn body_is_capped_and_progress_ends_at_its_length() {
         let data = vec![7; 600_000];
         let seen = RefCell::new(Vec::new());
-        let got = read_limited(data.as_slice(), 600_000, &|n| seen.borrow_mut().push(n)).unwrap();
+        let free = Stopper::default();
+        let see = |n| seen.borrow_mut().push(n);
+        let got = read_limited(data.as_slice(), 600_000, &free, &see).unwrap();
         assert_eq!(got, data);
         assert!(seen.borrow().is_sorted());
         assert_eq!(seen.borrow().last(), Some(&600_000));
         assert!(matches!(
-            read_limited(data.as_slice(), 599_999, &|_| {}),
+            read_limited(data.as_slice(), 599_999, &free, &|_| {}),
             Err(DownloadError::TooLarge)
         ));
+    }
+
+    #[test]
+    fn a_download_ahead_of_time_stops_halfway() {
+        let stopper = Stopper::default();
+        let data = vec![7; 600_000];
+        let stop = |_| stopper.stop(Why::MakeRoom);
+        // Any other download goes on.
+        assert!(read_limited(data.as_slice(), 600_000, &stopper, &stop).is_ok());
+        stopper.begin();
+        let seen = RefCell::new(0);
+        let result = read_limited(data.as_slice(), 600_000, &stopper, &|n| {
+            *seen.borrow_mut() = n;
+            stop(n);
+        });
+        assert!(matches!(result, Err(DownloadError::Stopped)));
+        assert!(*seen.borrow() < 600_000);
+        let web = HttpWeb::new().stopped_by(&stopper);
+        let url = Url::parse("https://a.example/x").unwrap();
+        let result = web.get(&url, 10, &|_| {});
+        assert!(matches!(result, Err(DownloadError::Stopped)));
     }
 
     #[test]

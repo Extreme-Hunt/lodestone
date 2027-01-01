@@ -147,6 +147,9 @@ Do you often play with the same characters together? Click **Make a group** at t
 choose the client for each. The group gets a line at the top, with one button that starts them one after the other. Who
 already plays is skipped. When all of them play, the same button stops them, after a question.
 
+Lodestone downloads updates of the games that you have while it is open, so that Play doesn't have to. It waits while you
+play, and **Settings**, **General** shows how it goes and switches it off.
+
 You can also start a game without Lodestone's window:
 
 - In **Settings**, **Characters**, click **Shortcut** next to a character and choose a client. That puts a shortcut on your

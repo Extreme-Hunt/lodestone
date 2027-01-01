@@ -222,6 +222,18 @@ fn quick_launch_names_what_stop_would_stop() {
     let again = Game::new(4, "a", "Stonecutter", Client::RuneScape);
     w.tell([again.started()]);
     assert!(w.sees("Stonecutter, 2 games running"));
+    // A click brings up both.
+    let shown = Arc::new(AtomicUsize::new(0));
+    for game in &mut w.harness.state_mut().running {
+        let shown = shown.clone();
+        game.front = Some(Front::new(move || {
+            shown.fetch_add(1, Ordering::Relaxed);
+            true
+        }));
+    }
+    w.harness.run_steps(2);
+    w.click("Show the games of Stonecutter");
+    assert_eq!(shown.load(Ordering::Relaxed), 2);
 }
 
 /// Only RuneLite asks whether it must close.
@@ -489,20 +501,20 @@ fn many_games_of_one_character_are_not_cut_off() {
             (vec2(650.0, 656.0), true),
             (vec2(720.0, 656.0), true),
         ] {
+            let prefs = Preferences {
+                theme,
+                simple_view,
+                buttons: Some(Client::ALL.into()),
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let mut w = Window::remembering(web.clone(), web, size, &prefs);
+            let mut account = accounts().remove(0);
+            account.nickname = "Lord Maximus#12345".into();
+            account.characters[0].display_name = name.into();
+            account.characters[0].account_id = format!("a-{name}");
+            w.tell([Event::AccountsChanged(vec![account]), Event::Idle]);
             for set in sets {
-                let prefs = Preferences {
-                    theme,
-                    simple_view,
-                    buttons: Some(Client::ALL.into()),
-                    ..Default::default()
-                };
-                let web = FakeWeb::default();
-                let mut w = Window::remembering(web.clone(), web, size, &prefs);
-                let mut account = accounts().remove(0);
-                account.nickname = "Lord Maximus#12345".into();
-                account.characters[0].display_name = name.into();
-                account.characters[0].account_id = format!("a-{name}");
-                w.tell([Event::AccountsChanged(vec![account]), Event::Idle]);
                 let games = (1..).zip(set);
                 let games: Vec<_> = games.map(|(n, c)| Game::new(n, "a", name, *c)).collect();
                 w.tell(games.iter().map(Game::started));
@@ -525,6 +537,7 @@ fn many_games_of_one_character_are_not_cut_off() {
                     _ => "Stop all",
                 });
                 check(&w, "stopping");
+                w.tell(games.iter().map(|game| closed(game.id)));
             }
         }
     }

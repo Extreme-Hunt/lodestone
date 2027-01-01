@@ -140,6 +140,10 @@ impl LodestoneApp {
                 true => games.iter().map(|game| game.id).collect(),
                 false => vec![],
             };
+            let fronts = games
+                .iter()
+                .filter_map(|g| Some((g.client, g.front.clone()?)));
+            let fronts: Vec<_> = fronts.collect();
             let names: Vec<_> = running.iter().map(|(client, _)| *client).collect();
             let names = names.join(", ");
             // The first that fits. The last has no names.
@@ -189,10 +193,6 @@ impl LodestoneApp {
             }
             if shown + 1 == details.len() {
                 // Too many to name them one by one.
-                let fronts = running
-                    .iter()
-                    .filter_map(|(c, front)| Some((*c, front.clone()?)));
-                let fronts: Vec<_> = fronts.collect();
                 let all = (details[shown].as_str(), format!("Show the games of {name}"));
                 let works = !fronts.is_empty();
                 if running_link(ui, below.with_max_x(below.right() - room), all, works).1 {

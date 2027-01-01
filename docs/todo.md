@@ -95,4 +95,5 @@
    - [x] Second round, three reviewers, against the list of concerns: 5 important and 13 small points, all fixed
    - [x] Third round, two reviewers: 3 important and 7 small points, all fixed
    - [x] Fourth round, two reviewers: nothing important, 7 small points, all fixed
+   - [x] Fifth round, one reviewer: nothing important, 4 small points, all fixed; the tests take 22 seconds instead of 106
    - [ ] Tried by hand

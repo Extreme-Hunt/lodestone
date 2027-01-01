@@ -157,7 +157,12 @@ impl Way<'_> {
         game: Command,
         then: impl FnOnce() + Send + 'static,
     ) -> Result<Running, LaunchError> {
-        spawn_detached_then(self.wrapper.around(game), self.log, then)
+        spawn_detached_then(
+            self.wrapper.around(game),
+            self.log,
+            self.wrapper.has_program(),
+            then,
+        )
     }
 }
 
@@ -270,14 +275,16 @@ impl Running {
 /// Start the child on its own, detached from our stdio, so it keeps running
 /// when Lodestone closes.
 pub fn spawn_detached(cmd: Command) -> Result<Running, LaunchError> {
-    spawn_detached_then(cmd, None, || {})
+    spawn_detached_then(cmd, None, false, || {})
 }
 
-/// The same. `then` is done when the program itself ends. It is dropped when the
+/// The same. `prepares`: the program is not the game itself, which may come a
+/// little later. `then` is done when the program ends. It is dropped when the
 /// start fails.
 fn spawn_detached_then(
     mut cmd: Command,
     log: Option<&GameLog>,
+    prepares: bool,
     then: impl FnOnce() + Send + 'static,
 ) -> Result<Running, LaunchError> {
     platform::detach(&mut cmd);
@@ -302,7 +309,10 @@ fn spawn_detached_then(
         let family = family.clone();
         Front::new(move || platform::show(&family))
     });
-    let state = Arc::new(State::default());
+    let state = Arc::new(State {
+        prepares: prepares.into(),
+        ..Default::default()
+    });
     let stop = {
         let (family, state) = (family.clone(), state.clone());
         Stop::new(move || stop(&family, &state))
@@ -316,12 +326,15 @@ fn spawn_detached_then(
         then();
         let is_stopped = || state.stopped.load(Ordering::Relaxed);
         // RuneLite's launcher ends once it has started the game itself.
-        let mut may_still_start = !failed;
+        let prepares = &state.prepares;
+        if failed {
+            prepares.store(false, Ordering::Relaxed);
+        }
         loop {
             if family.is_playing() {
-                may_still_start = false;
+                prepares.store(false, Ordering::Relaxed);
                 ended = Instant::now();
-            } else if !may_still_start
+            } else if !prepares.load(Ordering::Relaxed)
                 || is_stopped()
                 || started.elapsed() > STARTS_WITHIN
                 || !family.is_running()
@@ -350,6 +363,8 @@ fn spawn_detached_then(
 
 #[derive(Default)]
 struct State {
+    /// The game itself was not seen yet, and can still come.
+    prepares: AtomicBool,
     stopped: AtomicBool,
     /// From then on its numbers may belong to other programs.
     ended: AtomicBool,
@@ -374,11 +389,10 @@ fn stop(family: &Arc<platform::Family>, state: &Arc<State>) {
         if has_ended(Duration::ZERO) {
             return;
         }
-        if family.is_playing() {
-            family.close();
-        } else {
-            // It still prepares the game.
+        if state.prepares.load(Ordering::Relaxed) && !family.is_playing() {
             family.end_all();
+        } else {
+            family.close();
         }
         if !has_ended(CLOSES_WITHIN) {
             family.end();
@@ -527,7 +541,8 @@ pub(crate) mod tests {
     fn a_game_that_starts_a_little_later_counts_too() {
         let dir = tempfile::tempdir().unwrap();
         let cmd = later(dir.path(), 1, &game_for(4));
-        let ended = spawn_detached(cmd).unwrap().wait(|| {});
+        let ended = spawn_detached_then(cmd, None, true, || {});
+        let ended = ended.unwrap().wait(|| {});
         assert!(ended.after > Duration::from_secs(3), "{ended:?}");
     }
 
@@ -535,10 +550,29 @@ pub(crate) mod tests {
     fn stop_also_ends_what_still_prepares_a_game() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("started");
-        let cmd = later(dir.path(), 2, &format!("echo on > {}", file.display()));
-        assert!(stopped(cmd).0.stopped);
-        std::thread::sleep(Duration::from_millis(3000));
+        let cmd = later(dir.path(), 4, &format!("echo on > {}", file.display()));
+        let (launched, has_launched) = channel();
+        let then = move || launched.send(()).unwrap();
+        let game = spawn_detached_then(cmd, None, true, then).unwrap();
+        has_launched.recv().unwrap();
+        game.stop.stop();
+        assert!(game.wait(|| {}).stopped);
+        std::thread::sleep(Duration::from_secs(5));
         assert!(!file.exists());
+    }
+
+    /// Without a launch command, nothing comes after the game itself.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_game_has_ended_when_only_its_browser_is_left() {
+        #[cfg(windows)]
+        let text = "start /b ping -n 20 127.0.0.1";
+        #[cfg(unix)]
+        let text = "sleep 20 &";
+        let started = Instant::now();
+        spawn_detached(shell(text)).unwrap().wait(|| {});
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(2), "{took:?}");
     }
 
     /// What it says after this decides whether the user hears about it.

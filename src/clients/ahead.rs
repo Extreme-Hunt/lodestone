@@ -1,6 +1,7 @@
 //! Getting updates before the user presses Play, which must never be in the way
 //! of what the user does.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::Client;
@@ -22,9 +23,11 @@ struct Now {
     /// What is looked for or downloaded ahead of time.
     busy: Option<Client>,
     is_paused: bool,
-    /// How many things the user waits for, and which client the last is about.
-    waiting: usize,
-    wanted: Option<Client>,
+    /// What the user waits for, in order, and which client it is about.
+    waiting: VecDeque<Option<Client>>,
+    /// The user has just switched this off.
+    is_off: bool,
+    is_closing: bool,
 }
 
 impl Stopper {
@@ -48,19 +51,27 @@ impl Stopper {
     /// The user waits for something from now on. What goes on for `wanted` is
     /// of use to them, and anything else is in the way.
     pub fn make_room(&self, wanted: Option<Client>) {
-        let mut now = self.now();
-        now.waiting += 1;
-        now.wanted = wanted;
+        self.now().waiting.push_back(wanted);
     }
 
-    /// What the user waited for has begun.
+    /// What the user waited for first has begun.
     pub fn has_room(&self) {
-        let mut now = self.now();
-        now.waiting = now.waiting.saturating_sub(1);
+        self.now().waiting.pop_front();
     }
 
+    /// Stops what nobody waits for, until the worker knows about it too.
+    pub fn switch_off(&self, is_off: bool) {
+        self.now().is_off = is_off;
+    }
+
+    pub fn close(&self) {
+        self.now().is_closing = true;
+    }
+
+    /// Whether nothing may begin now.
     pub fn is_awaited(&self) -> bool {
-        self.now().waiting > 0
+        let now = self.now();
+        !now.waiting.is_empty() || now.is_off || now.is_closing
     }
 
     pub fn pause(&self, client: Client) {
@@ -71,7 +82,9 @@ impl Stopper {
     pub fn asked(&self) -> Option<Why> {
         let now = self.now();
         let busy = now.busy?;
-        if now.waiting > 0 && now.wanted != Some(busy) {
+        let next = now.waiting.front();
+        let is_wanted = next == Some(&Some(busy));
+        if now.is_closing || !is_wanted && (next.is_some() || now.is_off) {
             return Some(Why::MakeRoom);
         }
         now.is_paused.then_some(Why::Pause)
@@ -125,11 +138,20 @@ mod tests {
         assert_eq!(stopper.asked(), Some(Why::MakeRoom));
         stopper.begin(Client::RuneLite);
         assert_eq!(stopper.asked(), None);
-        // Closing, while that is still to come.
+        // That still comes first when there is more to do.
         stopper.make_room(None);
+        stopper.switch_off(true);
+        assert_eq!(stopper.asked(), None);
         stopper.has_room();
         assert_eq!(stopper.asked(), Some(Why::MakeRoom));
         stopper.has_room();
+        assert_eq!(stopper.asked(), Some(Why::MakeRoom));
+        stopper.switch_off(false);
         assert_eq!(stopper.asked(), None);
+        assert!(!stopper.is_awaited());
+        // Nobody waits for anything any more.
+        stopper.make_room(Some(Client::RuneLite));
+        stopper.close();
+        assert_eq!(stopper.asked(), Some(Why::MakeRoom));
     }
 }

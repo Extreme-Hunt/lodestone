@@ -7,7 +7,7 @@
 //! or a response body.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -187,6 +187,7 @@ pub fn spawn(
                 keeps_ready: Cell::new(deps.keep_ready),
                 look_at: Cell::new(i64::MIN),
                 not_before: RefCell::default(),
+                owed: RefCell::default(),
                 playing: Arc::default(),
                 deps,
                 events: Events {
@@ -209,7 +210,7 @@ pub fn spawn(
                 };
                 let is_silent = matches!(cmd, Command::KeepReady(_) | Command::GetReady(_));
                 // The window asked for room before it sent any other.
-                if !matches!(cmd, Command::KeepReady(true) | Command::GetReady(_)) {
+                if !is_silent {
                     worker.deps.stopper.has_room();
                 }
                 // A bug in one command must not take the worker down with it.
@@ -250,7 +251,7 @@ impl Finish {
     /// wait for someone who is still signing in.
     pub fn wait(self, at_most: Duration) {
         let end = Instant::now() + at_most;
-        self.stopper.make_room(None);
+        self.stopper.close();
         while !self.thread.is_finished()
             && !self.signing_in.load(Ordering::Relaxed)
             && Instant::now() < end
@@ -291,6 +292,9 @@ struct Worker {
     /// Those that must not be looked for by itself until then: the user paused
     /// them, or what was downloaded was no good.
     not_before: RefCell<BTreeMap<Client, i64>>,
+    /// The user asked for the newest of these and doesn't have it yet, so that
+    /// it must not matter when Lodestone last looked.
+    owed: RefCell<BTreeSet<Client>>,
     /// How many games are open.
     playing: Arc<AtomicUsize>,
 }
@@ -528,9 +532,19 @@ impl Drop for Playing {
 }
 
 /// Why there is no newer client.
-enum Trouble {
-    Network,
-    Other,
+struct Trouble {
+    is_network: bool,
+    /// For who asked for it.
+    text: String,
+}
+
+impl From<Shown> for Trouble {
+    fn from(Shown(text): Shown) -> Self {
+        Self {
+            is_network: false,
+            text,
+        }
+    }
 }
 
 enum Game {
@@ -697,6 +711,7 @@ impl Worker {
             Command::SetRuneLiteApp { path } => self.set_runelite_app(path),
             Command::KeepReady(on) => {
                 self.keeps_ready.set(on);
+                self.deps.stopper.switch_off(false);
                 self.look_at.set(i64::MIN);
                 Ok(())
             }
@@ -1147,9 +1162,11 @@ impl Worker {
             let tell = |state| self.emit(Event::Ahead { client, state });
             if at_once {
                 self.not_before.borrow_mut().remove(&client);
-            } else if self.not_before.borrow().get(&client) > Some(&now) {
+                self.owed.borrow_mut().insert(client);
+            } else if self.must_wait(client, now) {
                 continue;
             }
+            let at_once = self.owed.borrow().contains(&client);
             // Also for this one: the command looks for it itself.
             if stopper.is_awaited() {
                 is_stopped = true;
@@ -1169,9 +1186,16 @@ impl Worker {
             }));
             let asked = stopper.asked();
             stopper.end();
+            if let (Some(_), Ok(Err(trouble)), None) = (only, &result, asked) {
+                // The user waits for this one.
+                self.emit(Event::Error(trouble.text.clone()));
+            }
             let new = has_begun.get();
             tell(match (result, asked) {
-                (Ok(Ok(())), _) => ahead::State::Newest { new },
+                (Ok(Ok(())), _) => {
+                    self.owed.borrow_mut().remove(&client);
+                    ahead::State::Newest { new }
+                }
                 (_, Some(Why::Pause)) => {
                     self.not_before.borrow_mut().insert(client, i64::MAX);
                     ahead::State::Paused
@@ -1181,7 +1205,13 @@ impl Worker {
                     ahead::State::Later
                 }
                 (result, None) => {
-                    let is_network = matches!(result, Ok(Err(Trouble::Network)));
+                    let is_network = matches!(
+                        result,
+                        Ok(Err(Trouble {
+                            is_network: true,
+                            ..
+                        }))
+                    );
                     if is_network && !new {
                         next = next.min(TRY_AGAIN);
                     } else if new && !is_network {
@@ -1200,9 +1230,16 @@ impl Worker {
         }
     }
 
+    fn must_wait(&self, client: Client, now: i64) -> bool {
+        let until = self.not_before.borrow().get(&client).copied();
+        // A clock that was set back must not postpone it for long.
+        until.is_some_and(|at| at > now && (at == i64::MAX || at - now <= DAY))
+    }
+
     /// The command of the user got the newest itself.
     fn is_newest(&self, client: Client, new: bool) {
         self.not_before.borrow_mut().remove(&client);
+        self.owed.borrow_mut().remove(&client);
         let state = ahead::State::Newest { new };
         self.emit(Event::Ahead { client, state });
     }
@@ -1234,7 +1271,7 @@ impl Worker {
         progress: &dyn Fn(f32),
     ) -> Result<(), Trouble> {
         let which = match client {
-            Client::Hdos => return Err(Trouble::Other),
+            Client::Hdos => return Err(Shown::from("HDOS gets its updates itself").into()),
             Client::RuneScape => Official::Rs3,
             Client::OldSchool => Official::OldSchool,
             Client::RuneLite => {
@@ -1254,24 +1291,27 @@ impl Worker {
                     if self.deps.stopper.asked().is_none() {
                         log_launch(&e);
                     }
-                    match e {
+                    let is_network = matches!(
+                        e,
                         LaunchError::RuneLite(RuneLiteError::Download(
                             DownloadError::Http(_) | DownloadError::NotFound(_),
-                        )) => Trouble::Network,
-                        _ => Trouble::Other,
-                    }
+                        ))
+                    );
+                    let text = launch_message(&e);
+                    Trouble { is_network, text }
                 });
             }
         };
-        let mut settings = self.load().map_err(|_| Trouble::Other)?;
-        match self.newest(which, &settings, progress) {
-            Ok(Ok(InstallOutcome::Installed { id, version })) => {
-                let recorded = self.record(which, &mut settings, id, &version);
-                recorded.map_err(|_| Trouble::Other)
+        let mut settings = self.load()?;
+        match self.newest(which, &settings, progress)? {
+            Ok(InstallOutcome::Installed { id, version }) => {
+                Ok(self.record(which, &mut settings, id, &version)?)
             }
-            Ok(Ok(InstallOutcome::UpToDate)) => Ok(()),
-            Ok(Err(Rs3Error::Http(_))) => Err(Trouble::Network),
-            _ => Err(Trouble::Other),
+            Ok(InstallOutcome::UpToDate) => Ok(()),
+            Err(e) => Err(Trouble {
+                is_network: matches!(e, Rs3Error::Http(_)),
+                text: install_message(which.name(), &e),
+            }),
         }
     }
 
@@ -2859,9 +2899,7 @@ mod tests {
         let running = s.launcher.running.clone();
         let h = s.start();
         // Nothing to look for by itself for some hours.
-        stopper.make_room(None);
         h.tx.send(Command::KeepReady(true)).unwrap();
-        stopper.has_room();
         h.downloads(Client::RuneScape);
         stopper.pause(Client::RuneScape);
         h.ahead(Client::RuneScape);
@@ -2873,7 +2911,42 @@ mod tests {
         h.run(launch_rl());
         running.lock().unwrap().clear();
         h.downloads(Client::RuneScape);
+        stopper.close();
+    }
+
+    #[test]
+    fn a_look_that_the_user_asked_for_stays_one() {
+        // Without that, RuneLite is only looked for once a day.
+        let stopper = Stopper::default();
+        let mut s = installed(JustTooLate(stopper.clone(), false.into()));
+        s.launcher.version = Some("1.0".into());
+        (s.keep_ready, s.stopper) = (true, stopper.clone());
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        h.ahead(Client::RuneScape);
+        h.run(Command::SetRuneLiteApp { path: None });
+        assert!(h.is_quiet());
+        launcher.looks.lock().unwrap().clear();
         stopper.make_room(None);
+        h.tx.send(Command::GetReady(None)).unwrap();
+        assert_eq!(h.ahead(Client::RuneLite), [ahead::State::Later]);
+        h.ahead(Client::RuneScape);
+        h.run(Command::SetRuneLiteApp { path: None });
+        h.ahead(Client::RuneLite);
+        h.ahead(Client::RuneScape);
+        assert_eq!(*launcher.looks.lock().unwrap(), [true]);
+    }
+
+    #[test]
+    fn who_installs_a_client_hears_why_that_failed() {
+        let mut s = Setup::new();
+        s.rs3 = Box::new(FailsWith(|| Rs3Error::DigestMismatch));
+        let h = s.start();
+        h.tx.send(Command::GetReady(Some(Client::RuneScape)))
+            .unwrap();
+        let text = install_message("RuneScape", &Rs3Error::DigestMismatch);
+        let error = Event::Error(text);
+        while h.rx.recv_timeout(Duration::from_secs(10)).unwrap() != error {}
     }
 
     /// The user wants something just before this one is done.
@@ -3018,6 +3091,9 @@ mod tests {
                 2 * MINUTE
             };
             clock.fetch_add(more, Ordering::Relaxed);
+            assert_eq!(h.ahead(Client::RuneScape).last(), failed);
+            // The clock was wrong.
+            clock.fetch_sub(400 * DAY, Ordering::Relaxed);
             assert_eq!(h.ahead(Client::RuneScape).last(), failed);
         }
     }

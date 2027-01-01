@@ -44,6 +44,8 @@ fn looked_for(has_own_runelite: bool) -> Vec<Client> {
 
 fn client_of(command: &Command) -> Option<Client> {
     match command {
+        // That one starts as it is.
+        Command::LaunchRuneLite { jar: Some(_), .. } => None,
         Command::LaunchRuneLite { .. } | Command::ConfigureRuneLite => Some(Client::RuneLite),
         Command::LaunchRs3 { .. } | Command::UpdateRs3 => Some(Client::RuneScape),
         Command::LaunchOldSchool { .. } | Command::UpdateOldSchool => Some(Client::OldSchool),
@@ -101,9 +103,7 @@ impl LodestoneApp {
         if widgets::checkbox(ui, self.prefs.updates_ahead, text).clicked() {
             self.prefs.updates_ahead ^= true;
             self.save_preferences();
-            if !self.prefs.updates_ahead {
-                self.ready.stopper.make_room(None);
-            }
+            self.ready.stopper.switch_off(!self.prefs.updates_ahead);
             self.tell_worker(Command::KeepReady(self.prefs.updates_ahead));
         }
         let about = "Lodestone looks for them while it’s open, so Play starts at once. It waits while you play.";
@@ -201,7 +201,11 @@ impl LodestoneApp {
             }
             Some(State::Paused) => ("Paused".into(), now.weak_text),
             Some(State::Later) if is_there && self.prefs.updates_ahead => {
-                ("Waits until Lodestone is free".into(), now.weak_text)
+                let text = match self.running.is_empty() {
+                    true => "Waits until Lodestone is free",
+                    false => "Goes on when you stop playing",
+                };
+                (text.into(), now.weak_text)
             }
             Some(State::Later) => ("Stopped".into(), now.weak_text),
             Some(State::Failed) => ("Couldn’t get the newest version".into(), now.warn),

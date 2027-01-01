@@ -530,7 +530,7 @@ pub(crate) mod tests {
     #[test]
     fn a_game_that_is_only_just_being_started_counts_too() {
         let started = Instant::now();
-        let cmd = shell(&format!("(sleep 0.1; exec {}) &", game_for(2)));
+        let cmd = shell(&format!("(sleep 0.1; exec {}) &", game_for(5)));
         spawn_detached(cmd).unwrap().wait(|| {});
         let took = started.elapsed();
         assert!(took > Duration::from_secs(1), "{took:?}");

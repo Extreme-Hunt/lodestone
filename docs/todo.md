@@ -124,5 +124,5 @@
    - [x] The worker, the switch, the list and the line below Play
    - [x] README, CHANGELOG and smoke test
    - [x] Review: one reviewer, 4 important and 9 small points, all fixed
-   - [ ] Second round
+   - [x] Second round: nothing important, 5 small points and 3 details, all fixed
    - [ ] Tried by hand (smoke test P78 to P80)

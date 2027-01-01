@@ -23,18 +23,20 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::Foundation::{FILETIME, STILL_ACTIVE};
 use windows_sys::Win32::Globalization::{
     CP_ACP, CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
-    JobObjectBasicAccountingInformation, QueryInformationJobObject,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
+    QueryInformationJobObject,
 };
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, GetExitCodeProcess, OpenProcess,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+    TerminateProcess,
 };
 use windows_sys::Win32::System::Time::SystemTimeToFileTime;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -290,7 +292,10 @@ impl Family {
 
     pub fn end(&self) {
         for id in self.own() {
-            if let Some(program) = open(id, PROCESS_TERMINATE) {
+            let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+            // Its number may be that of another program by now.
+            let ours = open(id, access).filter(|program| self.has(program));
+            if let Some(program) = ours {
                 // SAFETY: a valid handle. It may have just ended.
                 unsafe { TerminateProcess(program.as_raw_handle(), 1) };
             }
@@ -302,15 +307,41 @@ impl Family {
         self.end();
     }
 
+    fn has(&self, program: &OwnedHandle) -> bool {
+        let Some(job) = &self.job else {
+            // Only the first one, whose number stays taken while it is waited for.
+            return true;
+        };
+        let mut is_in = 0;
+        // SAFETY: valid handles, and `is_in` outlives the call.
+        let known =
+            unsafe { IsProcessInJob(program.as_raw_handle(), job.as_raw_handle(), &mut is_in) };
+        known != 0 && is_in != 0
+    }
+
     /// The game's own programs.
     fn own(&self) -> Vec<u32> {
-        let mut all = self.job.as_ref().map(programs).unwrap_or_default();
+        let Some(job) = &self.job else {
+            let first = Some(self.first).filter(|id| is_going(*id));
+            return first.into_iter().collect();
+        };
+        let mut all = programs(job);
         // The first one may be the user's own, from a launch command.
         all.retain(|id| {
             *id == self.first || program_of(*id).is_some_and(|p| super::is_of_a_game(&p))
         });
         all
     }
+}
+
+fn is_going(id: u32) -> bool {
+    let Some(program) = open(id, PROCESS_QUERY_LIMITED_INFORMATION) else {
+        return false;
+    };
+    let mut code = 0;
+    // SAFETY: a valid handle, and `code` outlives the call.
+    let known = unsafe { GetExitCodeProcess(program.as_raw_handle(), &mut code) };
+    known != 0 && code == STILL_ACTIVE as u32
 }
 
 fn open(id: u32, access: u32) -> Option<OwnedHandle> {

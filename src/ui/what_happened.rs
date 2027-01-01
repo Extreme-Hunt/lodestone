@@ -60,8 +60,7 @@ impl History {
             Some(Got::Starts(starts)) => starts,
             _ => vec![],
         };
-        let is_there = |file: &String| starts.iter().any(|start| start.file == *file);
-        if !self.chosen.as_ref().is_some_and(is_there) {
+        if self.chosen.is_none() {
             self.chosen = starts.first().map(|start| start.file.clone());
         }
         self.starts = Some(starts);
@@ -153,11 +152,13 @@ impl LodestoneApp {
             });
             let chosen = self.history.chosen.as_ref();
             let chosen = starts.iter().find(|start| Some(&start.file) == chosen);
-            if let Some(start) = chosen {
-                let inside = right.shrink2(vec2(22.0, 18.0));
-                let place = UiBuilder::new().id_salt("start").max_rect(inside);
-                ui.scope_builder(place, |ui| self.one_start(ui, start));
-            }
+            let inside = right.shrink2(vec2(22.0, 18.0));
+            let place = UiBuilder::new().id_salt("start").max_rect(inside);
+            ui.scope_builder(place, |ui| match chosen {
+                Some(start) => self.one_start(ui, start),
+                // Such as of an account that was removed.
+                None => _ = ui.label("The log of that game is no longer there."),
+            });
         });
         // One of the buttons may have opened something else.
         if !close && self.dialog.is_none() {
@@ -374,6 +375,7 @@ impl LodestoneApp {
                 widgets::announce(&copy, Live::Polite);
                 if copy.clicked()
                     && let Some(log) = &self.history.log
+                    && log.file == start.file
                 {
                     ui.copy_text(for_others(start, &log.text));
                     self.history.copied_at = Some(now);

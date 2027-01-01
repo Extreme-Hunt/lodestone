@@ -267,7 +267,7 @@ also switch off "Start Lodestone when you sign in to your computer" before you m
   on your computer and is at most 200 KB. Look through it before you add it to a report.
 - When a game stops by itself, Lodestone says so. **See what happened** shows what is known about it and the log of that
   game. You find the logs of your last 10 games in **Settings**, **Old School** or **RuneScape**, under **Logs**; they are in
-  `logs` in the settings folder. Your login is never in one, but names can be: look through it before you share it.
+  `logs` in the settings folder. Once a game has ended, your login isn't in its log, but names can be: look through it before you share it.
 - When a game hangs, stop it with the cross under **Running now**, or with **Stop** in Quick launch.
 - Ctrl (on a Mac Cmd) and + make everything in the window larger, with - smaller.
 - RuneLite's own logs are in `.runelite/logs` in your home folder.

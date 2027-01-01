@@ -9,7 +9,7 @@ use eframe::egui::{
 
 use super::app::{Dialog, LodestoneApp, Start, StartState, Task};
 use super::play_panel::ALL_HIDDEN;
-use super::running::{show_name, stop_text};
+use super::running::{self, show_name, stop_text};
 use super::settings::Page;
 use super::surface::{self, Kind};
 use super::{theme, widgets};
@@ -135,7 +135,7 @@ impl LodestoneApp {
                 .collect();
             let games = self.running.iter();
             let games = games.filter(|g| g.character_id == character.account_id);
-            let (stopping, stoppable): (Vec<_>, Vec<_>) = games.partition(|g| g.stopping);
+            let (ending, stoppable): (Vec<_>, Vec<_>) = games.partition(|g| g.stopping);
             let stoppable: Vec<_> = stoppable.into_iter().map(|g| g.id).collect();
             let names: Vec<_> = running.iter().map(|(client, _)| *client).collect();
             let names = names.join(", ");
@@ -144,7 +144,7 @@ impl LodestoneApp {
                 (_, true) => Some(format!("Stopping {names}…")),
                 _ => Some(format!("{names} running")),
             };
-            let is_stopping = !stopping.is_empty() && stoppable.is_empty();
+            let is_stopping = !ending.is_empty() && stoppable.is_empty();
             let room = if stoppable.is_empty() { 0.0 } else { STOP };
             let color = if stoppable.is_empty() {
                 theme::now().weak_text
@@ -172,6 +172,8 @@ impl LodestoneApp {
                 }
             }
             if is_stopping {
+                let spoken = format!("Stopping {name}");
+                running::stopping(ui, below, &character.account_id, &spoken);
                 continue;
             }
             let mut left = below.left();

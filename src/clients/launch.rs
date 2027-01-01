@@ -320,13 +320,12 @@ fn spawn_detached_then(
         // left after a longer time is something else, such as a browser that
         // was opened from the game.
         let was_launcher = started.elapsed() < launcher_at_most;
-        while was_launcher
-            && if is_stopped() {
-                family.is_playing()
-            } else {
-                family.is_running()
-            }
-        {
+        // A game that must stop has to be gone, whenever its launcher ended.
+        while if is_stopped() {
+            family.is_playing()
+        } else {
+            was_launcher && family.is_running()
+        } {
             std::thread::sleep(FAMILY_CHECK);
         }
         state.ended.store(true, Ordering::Relaxed);
@@ -527,6 +526,21 @@ pub(crate) mod tests {
         let (ended, took) = stopped(shell(text));
         assert!(ended.stopped);
         assert!(took < Duration::from_secs(8), "{took:?}");
+    }
+
+    /// Also when the program that was started didn't look like a launcher. Only
+    /// where a shell counts as part of the game.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_game_that_outlives_what_was_started_is_ended() {
+        let text = "(trap '' TERM; while :; do sleep 0.1; done) & wait";
+        let cmd = shell(text);
+        let running = spawn_detached_then(cmd, None, Duration::ZERO, || {}).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let asked = Instant::now();
+        running.stop.stop();
+        assert!(running.wait(|| {}).stopped);
+        assert!(asked.elapsed() >= CLOSES_WITHIN, "it wasn't gone yet");
     }
 
     #[cfg(unix)]

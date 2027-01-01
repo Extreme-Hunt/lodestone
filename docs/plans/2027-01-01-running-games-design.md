@@ -96,6 +96,13 @@ its normal end is known.
 - **Jagex's clients** print nearly nothing. On macOS both say "Failed to init CGL context" without a usable graphics card.
 - **Folders**: only those of RuneLite are known for sure.
 
+## Left as it is
+
+- When Lodestone closes within ten seconds after Stop, a game that hangs goes on. Ending it at once would also end a
+  RuneLite that is still saving.
+- A RuneLite on a Mac that went on after Lodestone closed: its log here has only what its launcher said. The rest is in
+  RuneLite's own logs, together with that of all other characters.
+
 ## First of all: the window tests on Windows
 
 Twice, a test run on Windows ended with exit code 2173 and no failed test. That is probably a message of the debug layer of

@@ -140,6 +140,27 @@ fn stopping_works_with_the_keyboard() {
         assert!(back.accesskit_node().is_focused(), "{name}");
     }
     assert!(games.iter().all(|game| game.stops() == 0));
+    w.harness
+        .get_by_label("Stop RuneLite as Stonecutter")
+        .focus();
+    w.press(Key::Enter);
+    w.harness.get_by_label("Stop game").focus();
+    w.press(Key::Enter);
+    w.harness.run_steps(3);
+    let now = w.harness.get_by_label("Stopping RuneLite as Stonecutter");
+    assert!(now.accesskit_node().is_focused() && games[0].stops() == 1);
+}
+
+#[test]
+fn a_log_that_is_gone_is_not_that_of_another_game() {
+    let mut w = Window::new().with_accounts();
+    let [mut gone, mut other, _] = three();
+    logged(&w, &mut other, "of another\n", Some((Ending::Normal, None)));
+    gone.log = Some("RuneLite 1-1.log".into());
+    w.tell([gone.started(), ended(1, Ending::ByItself, None)]);
+    w.click("See what happened");
+    w.settle();
+    assert!(w.sees("no longer there") && !w.sees("of another"));
 }
 
 #[test]

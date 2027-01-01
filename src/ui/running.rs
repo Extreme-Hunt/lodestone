@@ -219,18 +219,15 @@ impl LodestoneApp {
         let Some(asked) = self.asked_to_stop.take() else {
             return;
         };
-        match answer {
-            Answer::Keep => {
-                if let Some(back) = asked.back {
-                    ui.memory_mut(|memory| memory.request_focus(back));
-                }
-            }
-            Answer::Stop => {
-                let games = self.running.iter_mut();
-                for game in games.filter(|game| asked.games.contains(&game.id)) {
-                    game.stopping = true;
-                    game.stop.stop();
-                }
+        // After Stop, that is where it says "Stopping".
+        if let Some(back) = asked.back {
+            ui.memory_mut(|memory| memory.request_focus(back));
+        }
+        if matches!(answer, Answer::Stop) {
+            let games = self.running.iter_mut();
+            for game in games.filter(|game| asked.games.contains(&game.id)) {
+                game.stopping = true;
+                game.stop.stop();
             }
         }
     }
@@ -315,6 +312,8 @@ fn running_row(ui: &mut Ui, game: &RunningGame) -> (bool, bool) {
     widgets::line_in(ui, left, Align::Min, name, big, theme::now().text);
     widgets::line_in(ui, right, Align::Max, text, small, color);
     if game.stopping {
+        let name = format!("Stopping {} as {}", game.client, game.character);
+        stopping(ui, rect, game.id, &name);
         return (wants_front, false);
     }
     let name = format!("Stop {} as {}", game.client, game.character);
@@ -329,6 +328,14 @@ fn running_row(ui: &mut Ui, game: &RunningGame) -> (bool, bool) {
     let wants_stop = stop.clicked();
     stop.on_hover_text("Stop this game");
     (wants_front, wants_stop)
+}
+
+/// In the place of what was clicked, so that the keyboard stays there.
+pub(super) fn stopping(ui: &Ui, place: Rect, salt: impl Hash + Debug, name: &str) {
+    let id = ui.make_persistent_id(("stop", salt));
+    let status = ui.interact(place, id, Sense::focusable_noninteractive());
+    status.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
+    widgets::focus_ring(ui, &status);
 }
 
 /// Text to click at a fixed place. `ask_to_stop` gets the same `salt`.

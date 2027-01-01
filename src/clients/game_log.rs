@@ -2,9 +2,9 @@
 //! The game writes to the file itself, so that it can go on when Lodestone
 //! closes. No login stays in one, and none leaves this module.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Result, Seek, SeekFrom, Write};
+use std::io::{ErrorKind, Read, Result, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use super::Client;
+use super::download::sha256_hex;
 use super::launch::LaunchIdentity;
 use crate::secret::Secret;
 use crate::{files, log, platform};
@@ -24,7 +25,7 @@ const SHOWN_BYTES: u64 = 1024 * 1024;
 /// Java's report goes on with everything about the computer.
 const REPORT_BYTES: u64 = 4 * 1024;
 /// Java writes its report right before it ends.
-const REPORT_AGE: Duration = Duration::from_secs(60);
+const REPORT_AGE: Duration = Duration::from_secs(20);
 const LIST: &str = "starts.json";
 const HIDDEN: &str = "<hidden>";
 
@@ -71,6 +72,34 @@ pub struct Start {
     /// says to itself.
     #[serde(default)]
     client_log: Option<u64>,
+    /// Until its log is clean for good.
+    #[serde(default)]
+    login: Option<Print>,
+}
+
+/// Enough to find a login again, but not to know it: after a restart only its
+/// traces may be left.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Print {
+    length: usize,
+    sha256: String,
+}
+
+impl Print {
+    fn of(login: &[u8]) -> Self {
+        Self {
+            length: login.len(),
+            sha256: sha256_hex(login),
+        }
+    }
+
+    /// The login itself, when it is in `text`.
+    fn find(&self, text: &str) -> Option<Secret> {
+        let words = text.split_ascii_whitespace().map(str::as_bytes);
+        let mut all = words.flat_map(|word| word.windows(self.length.max(1)));
+        let found = all.find(|part| sha256_hex(part) == self.sha256)?;
+        std::str::from_utf8(found).ok().map(Secret::new)
+    }
 }
 
 /// The folder with the logs.
@@ -83,8 +112,12 @@ struct Inner {
     runelite: PathBuf,
     /// The logins in the logs of games that run, by file. Also held while the
     /// list changes.
-    known: Mutex<BTreeMap<String, Vec<Secret>>>,
+    known: Mutex<Known>,
+    /// Java's reports that were about a game already. Also held shortly.
+    told: Mutex<BTreeSet<PathBuf>>,
 }
+
+type Known = BTreeMap<String, Vec<Secret>>;
 
 /// The log of a game that is started now.
 pub struct GameLog {
@@ -99,6 +132,7 @@ impl Logs {
             dir,
             runelite: home.join(".runelite/logs"),
             known: Mutex::default(),
+            told: Mutex::default(),
         }))
     }
 
@@ -106,7 +140,7 @@ impl Logs {
         &self.0.dir
     }
 
-    fn known(&self) -> MutexGuard<'_, BTreeMap<String, Vec<Secret>>> {
+    fn known(&self) -> MutexGuard<'_, Known> {
         self.0.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -117,20 +151,33 @@ impl Logs {
     }
 
     fn list(&self) -> Vec<Start> {
-        let text = fs::read(self.0.dir.join(LIST)).unwrap_or_default();
-        serde_json::from_slice(&text).unwrap_or_default()
+        self.load().unwrap_or_default()
     }
 
-    /// Changes the list, and removes the files that are no longer in it.
-    fn change(&self, change: impl FnOnce(&mut Vec<Start>)) -> Result<()> {
+    /// Without those that are damaged.
+    fn load(&self) -> Result<Vec<Start>> {
+        let text = match fs::read(self.0.dir.join(LIST)) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(e),
+        };
+        let all: Vec<serde_json::Value> = serde_json::from_slice(&text).unwrap_or_default();
+        let starts = all.into_iter().map(serde_json::from_value);
+        Ok(starts.filter_map(std::result::Result::ok).collect())
+    }
+
+    /// Changes the list, and removes the files that are no longer in it, unless
+    /// their game runs.
+    fn change(&self, known: &Known, change: impl FnOnce(&mut Vec<Start>)) -> Result<()> {
         let dir = &self.0.dir;
-        let mut list = self.list();
+        let mut list = self.load()?;
         change(&mut list);
         files::replace(&dir.join(LIST), &serde_json::to_vec(&list)?)?;
         for file in fs::read_dir(dir)?.flatten() {
             let name = file.file_name();
             let is_log = name.to_string_lossy().ends_with(".log");
-            if is_log && !list.iter().any(|start| *start.file == *name) {
+            let is_known = known.keys().any(|file| **file == *name);
+            if is_log && !is_known && !list.iter().any(|start| *start.file == *name) {
                 let _ = files::remove(&file.path());
             }
         }
@@ -158,10 +205,11 @@ impl Logs {
             at,
             end: None,
             client_log: keeps_to_itself.then(|| length(&self.client_log())),
+            login: Some(Print::of(who.session_id.expose().as_bytes())),
         };
         let logins = vec![who.session_id.clone(), Secret::new(&who.character_id)];
         known.insert(file.clone(), logins);
-        let changed = self.change(|list| {
+        let changed = self.change(&known, |list| {
             list.insert(0, start);
             while list.len() > KEPT {
                 let oldest = list.iter().rposition(|s| !known.contains_key(&s.file));
@@ -186,19 +234,25 @@ impl Logs {
         let known = self.known();
         for start in self.list() {
             if start.end.is_none() && !known.contains_key(&start.file) {
-                let logins = [Secret::new(&start.character_id)];
-                self.clean_file(&start, &logins, MAX_BYTES, None);
+                let logins = vec![Secret::new(&start.character_id)];
+                self.clean_file(&start, logins, "");
             }
         }
     }
 
     /// Removes the logs of characters that aren't there any more.
     pub fn keep_only(&self, character_ids: &[String]) {
-        let _held = self.known();
+        let mut known = self.known();
         let is_gone = |start: &Start| !character_ids.contains(&start.character_id);
-        if self.list().iter().any(is_gone)
-            && let Err(e) = self.change(|list| list.retain(|start| !is_gone(start)))
-        {
+        let list = self.list();
+        let gone: Vec<_> = list.iter().filter(|start| is_gone(start)).collect();
+        if gone.is_empty() {
+            return;
+        }
+        for start in gone {
+            known.remove(&start.file);
+        }
+        if let Err(e) = self.change(&known, |list| list.retain(|start| !is_gone(start))) {
             log::note("removing the logs of games", &e);
         }
     }
@@ -210,8 +264,9 @@ impl Logs {
         let mut logins = known.get(file).cloned().unwrap_or_default();
         logins.push(Secret::new(&start.character_id));
         let mut text = tail(&self.0.dir.join(file), 0, SHOWN_BYTES).ok()?;
-        if start.end.is_none() {
-            text += &self.runelite_said(&start, None);
+        logins.extend(start.login.as_ref().and_then(|login| login.find(&text)));
+        if known.contains_key(file) {
+            text += &self.runelite_said(&start);
         }
         Some(clean(&text, &logins))
     }
@@ -220,24 +275,29 @@ impl Logs {
         self.0.runelite.join("client.log")
     }
 
-    /// What RuneLite wrote to its own logs since the start.
-    fn runelite_said(&self, start: &Start, report: Option<&str>) -> String {
-        let mut text = String::new();
+    /// What RuneLite wrote to its own log since the start.
+    fn runelite_said(&self, start: &Start) -> String {
         if let Some(before) = start.client_log
             && let Ok(more) = tail(&self.client_log(), before, SHOWN_BYTES / 2)
             && !more.is_empty()
         {
-            text += "\nFrom RuneLite's own log, which all its windows share:\n";
-            text += &more;
+            return format!("\nFrom RuneLite's own log, which all its windows share:\n{more}");
         }
-        if let Some(report) = report {
-            text += "\nFrom Java's report of the crash:\n";
-            text += report;
-        }
-        text
+        String::new()
     }
 
-    /// Java's own report, when one was just made.
+    /// Whether no other RuneLite ran at the same time.
+    fn was_alone(&self, start: &Start, known: &Known) -> bool {
+        !self.list().iter().any(|other| {
+            let ended = other.end.map(|end| other.at + end.seconds);
+            other.file != start.file
+                && other.client == Client::RuneLite
+                && (known.contains_key(&other.file) || ended.is_some_and(|at| at >= start.at))
+        })
+    }
+
+    /// Java's own report, when one was just made. Each is about one game: the
+    /// first that ends after it.
     fn report(&self, start: &Start) -> Option<String> {
         if start.client != Client::RuneLite {
             return None;
@@ -245,6 +305,7 @@ impl Logs {
         let since = UNIX_EPOCH + Duration::from_secs(start.at);
         let recent = since.max(SystemTime::now() - REPORT_AGE);
         let reports = fs::read_dir(&self.0.runelite).ok()?.flatten();
+        let mut told = self.0.told.lock().unwrap_or_else(PoisonError::into_inner);
         let (_, newest) = reports
             .filter(|f| {
                 f.file_name()
@@ -252,21 +313,23 @@ impl Logs {
                     .starts_with("jvm_crash_pid_")
             })
             .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
-            .filter(|(made, _)| *made >= recent)
+            .filter(|(made, path)| *made >= recent && !told.contains(path))
             .max()?;
         let mut text = vec![];
-        let file = File::open(newest).ok()?;
+        let file = File::open(&newest).ok()?;
+        told.insert(newest);
         file.take(REPORT_BYTES).read_to_end(&mut text).ok()?;
         Some(String::from_utf8_lossy(&text).into_owned() + "\n")
     }
 
     /// Written in the same file: the game may still have it open.
-    fn clean_file(&self, start: &Start, logins: &[Secret], at_most: u64, report: Option<&str>) {
+    /// Adds `more` to it.
+    fn clean_file(&self, start: &Start, mut logins: Vec<Secret>, more: &str) {
         let path = self.0.dir.join(&start.file);
         let cleaned = (|| {
-            let mut text = tail(&path, 0, at_most)?;
-            text += &self.runelite_said(start, report);
-            let text = clean(&text, logins);
+            let text = tail(&path, 0, MAX_BYTES)?;
+            logins.extend(start.login.as_ref().and_then(|login| login.find(&text)));
+            let text = clean(&(text + more), &logins);
             let mut file = OpenOptions::new().write(true).truncate(true).open(&path)?;
             file.write_all(text.as_bytes())
         })();
@@ -312,18 +375,23 @@ impl GameLog {
             // The account was removed.
             return end(None);
         };
-        let report = self.logs.report(&start);
+        let report = self.logs.report(&start).unwrap_or_default();
         let own = tail(&self.path(), 0, SHOWN_BYTES).unwrap_or_default();
-        let mut end = end(cause(&(own + report.as_deref().unwrap_or_default())));
-        self.logs
-            .clean_file(&start, &logins, MAX_BYTES, report.as_deref());
-        let all = tail(&self.path(), 0, SHOWN_BYTES).unwrap_or_default();
+        let mut more = self.logs.runelite_said(&start);
         // The game can go on after this, but not well.
-        let is_full = all.contains("java.lang.OutOfMemoryError");
+        let is_full = |text: &str| text.contains("java.lang.OutOfMemoryError");
+        let is_full = is_full(&own) || is_full(&more) && self.logs.was_alone(&start, &known);
+        let mut end = end(cause(start.client, &(own + &report)));
         end.cause = end.cause.or(is_full.then_some(Cause::OutOfMemory));
-        let changed = self.logs.change(|list| {
+        if !report.is_empty() {
+            more += "\nFrom Java's report of the crash:\n";
+            more += &report;
+        }
+        self.logs.clean_file(&start, logins, &more);
+        let changed = self.logs.change(&known, |list| {
             for start in list.iter_mut().filter(|s| s.file == self.file) {
                 start.end = Some(end);
+                start.login = None;
             }
         });
         if let Err(e) = changed {
@@ -338,7 +406,7 @@ impl GameLog {
         known.remove(&self.file);
         let _ = self
             .logs
-            .change(|list| list.retain(|start| start.file != self.file));
+            .change(&known, |list| list.retain(|start| start.file != self.file));
     }
 }
 
@@ -364,9 +432,9 @@ fn tail(path: &Path, from: u64, at_most: u64) -> Result<String> {
 }
 
 /// Only what Java or the game itself says right before it ends.
-fn cause(text: &str) -> Option<Cause> {
+fn cause(client: Client, text: &str) -> Option<Cause> {
     /// What the libraries of NVIDIA, AMD, Intel and Mesa start with.
-    const DRIVERS: [&str; 11] = [
+    const DRIVERS: [&str; 13] = [
         "nvoglv",
         "libglx_nvidia",
         "libnvidia",
@@ -375,11 +443,15 @@ fn cause(text: &str) -> Option<Cause> {
         "amdvlk",
         "ig",
         "libgallium",
-        "libgl",
+        "libgl.so",
+        "libglx",
+        "libegl",
         "swrast",
         "iris_dri",
     ];
-    if text.contains("Failed to init") && text.contains("GL context") {
+    let no_card = |line: &str| line.contains("Failed to init") && line.contains("GL context");
+    // Jagex's own say this, and then nothing else can work.
+    if matches!(client, Client::RuneScape | Client::OldSchool) && text.lines().any(no_card) {
         return Some(Cause::NoGraphicsCard);
     }
     if text.contains("There is insufficient memory for the Java Runtime Environment") {
@@ -710,6 +782,75 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_report_of_java_is_about_one_game() {
+        let setup = Setup::new();
+        let (first, second) = (setup.begin(Client::RuneLite), setup.begin(Client::RuneLite));
+        let report = "# A fatal error has been detected by the Java Runtime Environment:\n";
+        fs::write(setup.in_runelite("jvm_crash_pid_7.log"), report).unwrap();
+        assert_eq!(first.finish(normal).cause, Some(Cause::Java));
+        assert_eq!(second.finish(normal).cause, None);
+        assert!(!setup.on_disk(&second).contains("fatal error"));
+    }
+
+    /// RuneLite's own log on macOS is that of all its windows.
+    #[test]
+    fn a_full_memory_is_not_blamed_on_another_runelite() {
+        let setup = Setup::new();
+        let (first, second) = (setup.begin(Client::RuneLite), setup.begin(Client::RuneLite));
+        let own = setup.in_runelite("client.log");
+        fs::write(&own, "java.lang.OutOfMemoryError: Java heap space\n").unwrap();
+        assert_eq!(first.finish(normal).cause, None);
+        assert_eq!(second.finish(normal).cause, None);
+    }
+
+    #[test]
+    fn a_left_log_does_not_grow_at_every_start() {
+        let setup = Setup::new();
+        let log = setup.begin(Client::RuneLite);
+        print(&log, "launcher\n");
+        fs::write(setup.in_runelite("client.log"), "of another one\n").unwrap();
+        for _ in 0..3 {
+            let later = setup.again();
+            later.clean_left();
+            assert_eq!(setup.on_disk(&log), "launcher\n");
+            assert_eq!(later.read(&log.file).unwrap(), "launcher\n");
+        }
+    }
+
+    #[test]
+    fn a_login_without_the_usual_shape_is_cleaned_after_a_restart_too() {
+        let setup = Setup::new();
+        let log = setup.begin(Client::Hdos);
+        print(&log, &format!("with /{SESSION}?x\n"));
+        let later = setup.again();
+        assert_eq!(later.read(&log.file).unwrap(), "with /<hidden>?x\n");
+        later.clean_left();
+        assert_eq!(setup.on_disk(&log), "with /<hidden>?x\n");
+        let list = fs::read_to_string(setup.logs.dir().join(LIST)).unwrap();
+        assert!(!list.contains(SESSION));
+        log.finish(normal);
+        let list = fs::read_to_string(setup.logs.dir().join(LIST)).unwrap();
+        assert!(list.contains("\"login\":null"), "{list}");
+    }
+
+    #[test]
+    fn a_damaged_start_takes_no_other_along() {
+        let setup = Setup::new();
+        setup.begin(Client::Hdos).finish(normal);
+        let path = setup.logs.dir().join(LIST);
+        let list = fs::read_to_string(&path).unwrap();
+        fs::write(&path, list.replacen('[', "[{\"file\": 7},", 1)).unwrap();
+        setup.begin(Client::Hdos).finish(normal);
+        assert_eq!(setup.logs.starts().len(), 2);
+
+        // Nor does a damaged list take the log of a game that runs.
+        let running = setup.begin(Client::Hdos);
+        fs::write(&path, "{").unwrap();
+        setup.begin(Client::Hdos);
+        assert_eq!(setup.on_disk(&running), "");
+    }
+
+    #[test]
     fn a_game_that_went_on_with_a_full_memory_says_so_later() {
         let setup = Setup::new();
         let log = setup.begin(Client::Hdos);
@@ -744,10 +885,25 @@ pub(crate) mod tests {
                 &format!("{crash}# Problematic frame:\n# V  [libjvm.so+0x7f]\n"),
                 Some(Cause::Java),
             ),
-            ("Failed to init CGL context\n", Some(Cause::NoGraphicsCard)),
+            (
+                &format!("{crash}# Problematic frame:\n# C  [libglib-2.0.so.0+0x7f]\n"),
+                Some(Cause::Java),
+            ),
+            (
+                &format!("{crash}# Problematic frame:\n# C  [libGL.so.1+0x7f]\n"),
+                Some(Cause::GraphicsDriver),
+            ),
         ];
         for (text, expected) in cases {
-            assert_eq!(cause(text), expected, "{text}");
+            assert_eq!(cause(Client::RuneLite, text), expected, "{text}");
         }
+        let (whole, loose) = (
+            "Failed to init CGL context\n",
+            "Failed to initialise a plugin\nNew GL context\n",
+        );
+        let card = Some(Cause::NoGraphicsCard);
+        assert_eq!(cause(Client::RuneScape, whole), card);
+        assert_eq!(cause(Client::RuneScape, loose), None);
+        assert_eq!(cause(Client::RuneLite, whole), None);
     }
 }

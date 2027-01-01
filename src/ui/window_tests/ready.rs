@@ -49,7 +49,7 @@ fn settings_tell_how_it_goes() {
         ahead(Client::RuneScape, State::Downloading(0.42)),
     ]);
     assert!(w.sees("Newest version") && w.sees("Downloading, 42%"));
-    w.stopper.begin();
+    w.stopper.begin(Client::RuneScape);
     w.click("Pause the download of RuneScape");
     assert_eq!(w.stopper.asked(), Some(Why::Pause));
     w.tell([ahead(Client::RuneScape, State::Paused)]);
@@ -72,7 +72,7 @@ fn what_is_not_there_can_be_installed() {
 fn switching_it_off_also_stops_what_is_going_on() {
     let mut w = window();
     open_settings(&mut w, "General");
-    w.stopper.begin();
+    w.stopper.begin(Client::RuneLite);
     w.click("Download game updates ahead of time");
     assert_eq!(commands(&w), [Command::KeepReady(false)]);
     assert_eq!(w.stopper.asked(), Some(Why::MakeRoom));
@@ -82,21 +82,54 @@ fn switching_it_off_also_stops_what_is_going_on() {
 #[test]
 fn play_does_not_wait_for_another_client() {
     let mut w = window();
-    w.stopper.begin();
+    w.stopper.begin(Client::RuneScape);
     w.tell([ahead(Client::RuneScape, State::Downloading(0.4))]);
     assert_eq!(w.stopper.asked(), None);
     w.click("Play");
     assert_eq!(w.stopper.asked(), Some(Why::MakeRoom));
-    // Also when the worker just went on with the next one.
-    w.stopper.begin();
-    w.tell([ahead(Client::OldSchool, State::Checking)]);
+    // Nor for what the worker just went on with.
+    w.stopper.begin(Client::OldSchool);
     assert_eq!(w.stopper.asked(), Some(Why::MakeRoom));
+}
+
+#[test]
+fn there_is_something_to_check_once_a_client_is_there() {
+    let can_check = |w: &Window| {
+        let button = w.harness.get_by_label("Check for game updates now");
+        !button.accesskit_node().is_disabled()
+    };
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "General");
+    assert!(!can_check(&w));
+    w.tell([installed()]);
+    assert!(can_check(&w));
+}
+
+#[test]
+fn only_what_was_downloaded_today_says_so() {
+    let mut w = window();
+    open_settings(&mut w, "General");
+    w.tell([ahead(Client::RuneLite, State::Newest { new: true })]);
+    assert!(w.sees("downloaded today"));
+    w.today.set(w.today.get() + 1);
+    w.settle();
+    assert!(!w.sees("downloaded today") && w.sees("Newest version"));
+}
+
+#[test]
+fn what_waits_says_so_only_when_it_goes_on_by_itself() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "General");
+    w.tell([ahead(Client::RuneScape, State::Later)]);
+    assert!(w.sees("Stopped") && w.sees("Install RuneScape"));
+    w.tell([installed()]);
+    assert!(w.sees("Waits until Lodestone is free"));
 }
 
 #[test]
 fn play_goes_on_with_a_download_of_its_own_client() {
     let mut w = window();
-    w.stopper.begin();
+    w.stopper.begin(Client::RuneLite);
     w.tell([ahead(Client::RuneLite, State::Downloading(0.4))]);
     w.click("Play");
     assert_eq!(w.stopper.asked(), None);

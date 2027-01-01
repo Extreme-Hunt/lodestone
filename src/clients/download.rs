@@ -42,23 +42,37 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 pub struct HttpWeb {
     agent: ureq::Agent,
+    /// For what is downloaded ahead of time.
+    impatient: ureq::Agent,
     stopper: Stopper,
 }
 
 impl HttpWeb {
     pub fn new() -> Self {
-        Self {
-            agent: crate::http::large_download_agent(10),
-            stopper: Stopper::default(),
-        }
+        Self::with_redirects(10)
     }
 
     /// Answers only from the address asked for: a redirect is an error.
     pub fn without_redirects() -> Self {
+        Self::with_redirects(0)
+    }
+
+    fn with_redirects(max: u32) -> Self {
         Self {
-            agent: crate::http::large_download_agent(0),
+            agent: crate::http::large_download_agent(max),
+            impatient: crate::http::impatient_agent(max),
             stopper: Stopper::default(),
         }
+    }
+
+    fn agent(&self) -> Result<&ureq::Agent, DownloadError> {
+        if self.stopper.asked().is_some() {
+            return Err(DownloadError::Stopped);
+        }
+        Ok(match self.stopper.is_busy() {
+            true => &self.impatient,
+            false => &self.agent,
+        })
     }
 
     pub fn stopped_by(self, stopper: &Stopper) -> Self {
@@ -140,10 +154,7 @@ fn read_limited(
 impl Web for HttpWeb {
     fn get(&self, url: &Url, limit: u64, received: &dyn Fn(u64)) -> Result<Reply, DownloadError> {
         https_only(url)?;
-        if self.stopper.asked().is_some() {
-            return Err(DownloadError::Stopped);
-        }
-        let resp = self.agent.get(url.as_str()).call().map_err(http_error)?;
+        let resp = self.agent()?.get(url.as_str()).call().map_err(http_error)?;
         check(url, resp.status())?;
         let head = reply(resp.headers());
         let body = read_limited(
@@ -157,7 +168,11 @@ impl Web for HttpWeb {
 
     fn head(&self, url: &Url) -> Result<Reply, DownloadError> {
         https_only(url)?;
-        let resp = self.agent.head(url.as_str()).call().map_err(http_error)?;
+        let resp = self
+            .agent()?
+            .head(url.as_str())
+            .call()
+            .map_err(http_error)?;
         check(url, resp.status())?;
         Ok(reply(resp.headers()))
     }
@@ -170,7 +185,7 @@ pub mod tests {
     use std::sync::Mutex;
 
     use super::*;
-    use crate::clients::ahead::Why;
+    use crate::clients::Client;
 
     /// Answers from memory and remembers what was asked.
     #[derive(Default)]
@@ -264,10 +279,10 @@ pub mod tests {
     fn a_download_ahead_of_time_stops_halfway() {
         let stopper = Stopper::default();
         let data = vec![7; 600_000];
-        let stop = |_| stopper.stop(Why::MakeRoom);
+        let stop = |_| stopper.pause(Client::RuneLite);
         // Any other download goes on.
         assert!(read_limited(data.as_slice(), 600_000, &stopper, &stop).is_ok());
-        stopper.begin();
+        stopper.begin(Client::RuneLite);
         let seen = RefCell::new(0);
         let result = read_limited(data.as_slice(), 600_000, &stopper, &|n| {
             *seen.borrow_mut() = n;
@@ -279,6 +294,7 @@ pub mod tests {
         let url = Url::parse("https://a.example/x").unwrap();
         let result = web.get(&url, 10, &|_| {});
         assert!(matches!(result, Err(DownloadError::Stopped)));
+        assert!(matches!(web.head(&url), Err(DownloadError::Stopped)));
     }
 
     #[test]

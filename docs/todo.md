@@ -123,5 +123,6 @@
    - [x] Pictures looked at, and approved
    - [x] The worker, the switch, the list and the line below Play
    - [x] README, CHANGELOG and smoke test
-   - [ ] Review
+   - [x] Review: one reviewer, 4 important and 9 small points, all fixed
+   - [ ] Second round
    - [ ] Tried by hand (smoke test P78 to P80)

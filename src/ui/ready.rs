@@ -1,7 +1,6 @@
 //! Game updates that are downloaded before the user presses Play.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
 
 use eframe::egui::accesskit::Live;
 use eframe::egui::{RichText, Ui, vec2};
@@ -10,17 +9,14 @@ use super::app::{Download, LodestoneApp, Task};
 use super::settings::{entry, small};
 use super::{theme, widgets};
 use crate::clients::Client;
-use crate::clients::ahead::{State, Stopper, Why};
+use crate::clients::ahead::{State, Stopper};
 use crate::controller::Command;
-
-/// After this it isn't always the same day any more.
-const TODAY: Duration = Duration::from_secs(12 * 60 * 60);
 
 #[derive(Default)]
 pub(super) struct Ready {
     states: BTreeMap<Client, State>,
-    /// When the last one was downloaded.
-    new: BTreeMap<Client, Instant>,
+    /// The day on which the last one was downloaded.
+    new: BTreeMap<Client, i64>,
     stopper: Stopper,
     /// What the worker has to do next is about this one.
     wanted: Option<Client>,
@@ -39,6 +35,13 @@ impl Ready {
     }
 }
 
+/// The user keeps an own RuneLite.app up to date.
+fn looked_for(has_own_runelite: bool) -> Vec<Client> {
+    let mut all = vec![Client::RuneLite, Client::RuneScape, Client::OldSchool];
+    all.retain(|c| c.exists() && !(has_own_runelite && *c == Client::RuneLite));
+    all
+}
+
 fn client_of(command: &Command) -> Option<Client> {
     match command {
         Command::LaunchRuneLite { .. } | Command::ConfigureRuneLite => Some(Client::RuneLite),
@@ -53,32 +56,30 @@ impl LodestoneApp {
     /// goes on, and anything else stops.
     pub(super) fn make_room(&mut self, command: &Command) {
         self.ready.wanted = client_of(command);
+        self.ready.stopper.make_room(self.ready.wanted);
         let states = self.ready.states.clone();
         for (client, state) in states {
-            self.look_at_ready(client, state);
+            self.show_wanted(client, state);
         }
     }
 
     pub(super) fn take_ready(&mut self, client: Client, state: State) {
         self.ready.states.insert(client, state);
         if state == (State::Newest { new: true }) {
-            self.ready.new.insert(client, Instant::now());
+            self.ready.new.insert(client, (self.today)());
         }
         if self.task.is_some() {
-            self.look_at_ready(client, state);
+            self.show_wanted(client, state);
         }
     }
 
-    /// While the user waits for something.
-    fn look_at_ready(&mut self, client: Client, state: State) {
-        let is_wanted = self.ready.wanted == Some(client);
-        match state {
-            State::Checking | State::Downloading(_) if !is_wanted => {
-                self.ready.stopper.stop(Why::MakeRoom);
-            }
-            State::Downloading(part) => self.download = Some(Download::new(part)),
-            _ if is_wanted => self.download = None,
-            _ => {}
+    /// The download that the user waits for.
+    fn show_wanted(&mut self, client: Client, state: State) {
+        if self.ready.wanted == Some(client) {
+            self.download = match state {
+                State::Downloading(part) => Some(Download::new(part)),
+                _ => None,
+            };
         }
     }
 
@@ -101,7 +102,7 @@ impl LodestoneApp {
             self.prefs.updates_ahead ^= true;
             self.save_preferences();
             if !self.prefs.updates_ahead {
-                self.ready.stopper.stop(Why::MakeRoom);
+                self.ready.stopper.make_room(None);
             }
             self.tell_worker(Command::KeepReady(self.prefs.updates_ahead));
         }
@@ -113,7 +114,9 @@ impl LodestoneApp {
             "Game updates",
             "HDOS looks for its own when it starts.",
             |ui| {
-                widgets::only_when(ui, self.can_get_ready(), |ui| {
+                let clients = looked_for(self.runelite_app.is_some());
+                let has_any = clients.into_iter().any(|c| self.is_there(c));
+                widgets::only_when(ui, has_any && self.can_get_ready(), |ui| {
                     if widgets::quiet_button(ui, "Check now", "Check for game updates now")
                         .clicked()
                     {
@@ -122,12 +125,16 @@ impl LodestoneApp {
                 });
             },
         );
-        for client in [Client::RuneLite, Client::RuneScape, Client::OldSchool] {
-            // The user keeps that one up to date.
-            let is_own = client == Client::RuneLite && self.runelite_app.is_some();
-            if client.exists() && !is_own {
-                self.ready_line(ui, client);
-            }
+        for client in looked_for(self.runelite_app.is_some()) {
+            self.ready_line(ui, client);
+        }
+    }
+
+    fn is_there(&self, client: Client) -> bool {
+        match client {
+            Client::RuneLite => self.runelite_version.is_some(),
+            Client::RuneScape => self.rs3_version.is_some(),
+            _ => self.old_school_version.is_some(),
         }
     }
 
@@ -136,11 +143,7 @@ impl LodestoneApp {
             Client::OldSchool => "Official Old School client",
             _ => client.name(),
         };
-        let is_there = match client {
-            Client::RuneLite => self.runelite_version.is_some(),
-            Client::RuneScape => self.rs3_version.is_some(),
-            _ => self.old_school_version.is_some(),
-        };
+        let is_there = self.is_there(client);
         let state = self.ready.state(client);
         let size = vec2(ui.available_width(), widgets::ROW + 4.0);
         ui.allocate_ui(size, |ui| {
@@ -166,7 +169,7 @@ impl LodestoneApp {
                                 return;
                             }
                             if text == "Pause" {
-                                self.ready.stopper.stop(Why::Pause);
+                                self.ready.stopper.pause(client);
                             } else {
                                 self.tell_worker(Command::GetReady(Some(client)));
                             }
@@ -197,7 +200,7 @@ impl LodestoneApp {
                 (format!("Downloading, {:.0}%", part * 100.0), now.gold)
             }
             Some(State::Paused) => ("Paused".into(), now.weak_text),
-            Some(State::Later) if self.prefs.updates_ahead => {
+            Some(State::Later) if is_there && self.prefs.updates_ahead => {
                 ("Waits until Lodestone is free".into(), now.weak_text)
             }
             Some(State::Later) => ("Stopped".into(), now.weak_text),
@@ -205,7 +208,7 @@ impl LodestoneApp {
             _ if !is_there => ("Not installed".into(), now.weak_text),
             Some(State::Newest { .. }) => {
                 let at = self.ready.new.get(&client);
-                let text = match at.is_some_and(|at| at.elapsed() < TODAY) {
+                let text = match at == Some(&(self.today)()) {
                     true => "Newest version, downloaded today",
                     false => "Newest version",
                 };

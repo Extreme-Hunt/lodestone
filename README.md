@@ -217,6 +217,7 @@ Lodestone sends no usage data. It talks only to:
 |---|---|
 | Jagex | Signing in, RuneScape, news with its pictures, maintenance notices, whether the game servers answer, the official torches background |
 | GitHub, Adoptium | RuneLite and Java |
+| Jagex, GitHub and Adoptium | Whether there is a newer client of a game that you already have: soon after the start and then every four hours, for RuneLite once a day, and not while you play. You can switch that off in Settings, General; then only when you press Play |
 | cdn.hdos.dev | HDOS's launcher, when you start HDOS for the first time |
 | GitHub | The newer Lodestone when you press Update, and whether there is one: at the start and once a day. You can switch that off in Settings, General; then only when you press Check now in Settings, About |
 | Cloudflare | The "are you human" check on Jagex's sign-in page |

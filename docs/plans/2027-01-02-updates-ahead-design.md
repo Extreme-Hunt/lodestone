@@ -19,7 +19,8 @@ its updates itself. RuneScape and RuneLite also get files of their own while the
 ## How
 
 - The worker that starts games also does this, when nothing happened for some seconds: three seconds after the start, and
-  then every four hours, or after half an hour when there was no answer. It is the same code as for Play, with the same
+  then every four hours, or after half an hour when there was no answer. A download that turns out to be no good isn't
+  tried again by itself for a day: it would be downloaded for nothing each time. It is the same code as for Play, with the same
   checks. So there are never two that write the same files or settings.
 - **The user comes first.** A download stops as soon as somebody presses Play for another client, signs in, or closes
   Lodestone. What was downloaded is thrown away: these downloads are at most some tens of MB, and the servers' answers are

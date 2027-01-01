@@ -242,8 +242,8 @@ mod tests {
     #[ignore = "needs an empty D-Bus session"]
     fn the_service_is_understood() {
         let found = zbus::block_on(async {
-            let builder = zbus::connection::Builder::session()?.name(SERVICE)?;
-            let builder = builder.serve_at("/net/hadess/SwitcherooControl", Service)?;
+            let builder = zbus::connection::Builder::session().name(SERVICE);
+            let builder = builder.serve_at("/net/hadess/SwitcherooControl", Service);
             let _service = builder.build().await?;
             ask(&Connection::session().await?).await
         });

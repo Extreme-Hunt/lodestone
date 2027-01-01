@@ -3034,6 +3034,26 @@ fn a_chosen_background_goes_before_the_wall_of_a_god() {
     }
 }
 
+#[test]
+fn the_settings_open_where_you_left_them() {
+    let mut w = Window::new().with_accounts();
+    let open = |w: &mut Window| {
+        w.click("Settings");
+        w.settle();
+    };
+    open(&mut w);
+    assert!(w.sees("Theme: RuneScape"));
+    w.click("Startup and closing");
+    w.press(Key::Escape);
+    open(&mut w);
+    assert!(w.sees("Start Lodestone when you sign in"));
+    // Also after another view.
+    w.press(Key::Escape);
+    w.click("Quick launch");
+    open(&mut w);
+    assert!(w.sees("Start Lodestone when you sign in"));
+}
+
 /// Whether this one of several choices is the chosen one.
 fn is_chosen(w: &Window, name: &str) -> bool {
     // Home behind the settings can have the same one.

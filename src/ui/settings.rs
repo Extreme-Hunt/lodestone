@@ -222,6 +222,7 @@ impl LodestoneApp {
         if close || page != before {
             self.save_launch_commands();
         }
+        self.settings_page = page;
         if !close {
             self.dialog = Some(Dialog::Settings(page));
             return;

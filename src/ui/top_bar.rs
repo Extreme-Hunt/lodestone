@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 
 use super::app::{Dialog, LodestoneApp, Task};
-use super::{settings, surface, theme, widgets};
+use super::{surface, theme, widgets};
 use crate::controller::Command;
 use crate::feeds::Game;
 
@@ -127,7 +127,7 @@ impl LodestoneApp {
         paint_gear(ui.painter(), center, link_color(&gear));
         widgets::focus_ring(ui, &gear);
         if gear.clicked() {
-            self.open_dialog(Dialog::Settings(settings::Page::General), &gear, gear.id);
+            self.open_dialog(Dialog::Settings(self.settings_page), &gear, gear.id);
         }
     }
 

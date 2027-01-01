@@ -19,6 +19,7 @@ use image::RgbImage;
 use url::Url;
 
 use super::banner::Unrolling;
+use super::settings::Page;
 use super::status::Light;
 use super::updating::Updating;
 use super::wear::Wearing;
@@ -149,7 +150,7 @@ pub(super) enum Picture {
 }
 
 pub(super) enum Dialog {
-    Settings(super::settings::Page),
+    Settings(Page),
     Account { sub: String, removing: bool },
 }
 
@@ -302,6 +303,8 @@ pub struct LodestoneApp {
     restarts: BTreeMap<Game, Restart>,
     wall: Option<(Background, TextureHandle)>,
     pub(super) god_pictures: HashMap<Piece, Picture>,
+    /// Where the settings open: as they were left.
+    pub(super) settings_page: Page,
     /// The page with the banners has scrolled to the one that hangs.
     pub(super) god_found: bool,
     /// The wall of a god that was painted last.
@@ -388,6 +391,7 @@ impl LodestoneApp {
             restarts: BTreeMap::new(),
             wall: None,
             god_pictures: HashMap::new(),
+            settings_page: Page::General,
             god_found: false,
             painted_wall: GodWall::default(),
             wall_wanted: None,

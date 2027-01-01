@@ -109,6 +109,9 @@ Twice, a test run on Windows ended with exit code 2173 and no failed test. That 
 Direct3D, which only builds for tests switch on. The window tests get a renderer without that layer. Then the same run is
 repeated several times.
 
+The result: with the layer 1 of 15 runs ended with 2173, without it 0 of 19. That fits the cause, but is too few to prove
+it. When 2173 comes back, the cause is something else.
+
 ## Order
 
 1. The window tests on Windows

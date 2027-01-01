@@ -7,8 +7,8 @@ use std::sync::Arc;
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::RectShape;
 use eframe::egui::{
-    Align, Align2, Color32, Context, Galley, Id, Layout, Pos2, Rect, ScrollArea, Sense, Shape,
-    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
+    Align, Align2, Color32, Context, Galley, Id, Layout, Pos2, Rect, Response, ScrollArea, Sense,
+    Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use super::app::{LodestoneApp, RunningGame};
@@ -40,6 +40,8 @@ const INSET: f32 = 8.0;
 /// The question whether to stop these games.
 pub(super) struct AskedToStop {
     pub games: Vec<u64>,
+    /// Asked in the line of this group, not in those of its characters.
+    pub group: Option<usize>,
     /// Gets the keyboard back when the answer is no.
     back: Option<Id>,
     /// In how many frames it was shown, up to `SETTLED`.
@@ -183,7 +185,25 @@ impl LodestoneApp {
         let by_keyboard = ui.memory(|memory| memory.has_focus(button));
         self.asked_to_stop = Some(AskedToStop {
             games,
+            group: None,
             back: by_keyboard.then_some(button),
+            frames: 0,
+        });
+    }
+
+    /// The question comes in the line of the group.
+    pub(super) fn ask_to_stop_group(
+        &mut self,
+        ui: &Ui,
+        at: usize,
+        games: Vec<u64>,
+        button: &Response,
+    ) {
+        self.remember_click(ui);
+        self.asked_to_stop = Some(AskedToStop {
+            games,
+            group: Some(at),
+            back: button.has_focus().then_some(button.id),
             frames: 0,
         });
     }

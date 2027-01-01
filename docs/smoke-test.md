@@ -84,6 +84,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P71 | Linux with NVIDIA on Wayland: start RuneScape without and with the fix | record both: whether it starts, how fast it is, and whether `zink` is in the name of the card that it says it uses. If not, try `__GLX_VENDOR_LIBRARY_NAME=mesa` in front of the launch command | n/a | |
 | P72 | Flatpak with NVIDIA: remove the package `org.freedesktop.Platform.GL.nvidia-…`, open Settings, Graphics, and run the command that it shows | the page warns, and after the command and a restart it says that the driver fits | n/a | |
 | P73 | Windows with the screen at 150%: start RuneLite | its text is sharp | | n/a |
+| P74 | Quick launch: make a group of three characters of two accounts, each with another client; start it, close one game, start it again, and stop all of them; restart Lodestone | they start one after the other, the second time only the one that was closed; Lodestone asks once and all three stop; the group is still there | | |
 
 ## macOS: setup checks
 

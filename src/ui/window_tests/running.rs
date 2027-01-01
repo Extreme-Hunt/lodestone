@@ -7,7 +7,7 @@ use crate::clients::launch::LaunchIdentity;
 use crate::secret::Secret;
 
 /// A game that counts how often it is stopped.
-struct Game {
+pub(super) struct Game {
     id: u64,
     of: (&'static str, &'static str),
     client: Client,
@@ -16,7 +16,7 @@ struct Game {
 }
 
 impl Game {
-    fn new(id: u64, sub: &'static str, character: &'static str, client: Client) -> Self {
+    pub(super) fn new(id: u64, sub: &'static str, character: &'static str, client: Client) -> Self {
         Self {
             id,
             of: (sub, character),
@@ -26,7 +26,7 @@ impl Game {
         }
     }
 
-    fn started(&self) -> Event {
+    pub(super) fn started(&self) -> Event {
         let (sub, character) = self.of;
         let stopped = self.stopped.clone();
         Event::GameStarted {
@@ -42,7 +42,7 @@ impl Game {
         }
     }
 
-    fn stops(&self) -> usize {
+    pub(super) fn stops(&self) -> usize {
         self.stopped.load(Ordering::Relaxed)
     }
 }

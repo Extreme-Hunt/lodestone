@@ -117,6 +117,7 @@ impl Web for FakeWeb {
 }
 
 mod graphics;
+mod groups;
 mod running;
 
 const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";

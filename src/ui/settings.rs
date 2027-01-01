@@ -560,13 +560,7 @@ impl LodestoneApp {
             .hint_text(hint)
             .char_limit(2000)
             .desired_width(f32::INFINITY)
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::now().menu)
-                    .stroke(Stroke::new(1.0, stroke))
-                    .corner_radius(2)
-                    .inner_margin(egui::Margin::symmetric(12, 10)),
-            );
+            .frame(widgets::field_frame(stroke));
         let field = ui.add(edit).labelled_by(label.id);
         widgets::focus_ring(ui, &field);
         if field.changed() {

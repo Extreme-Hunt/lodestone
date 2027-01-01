@@ -143,6 +143,10 @@ dots into the order you want. The up and down keys work too, after a click on th
 In **Settings**, **Quick launch**, you choose which buttons it has and in which order, for example only RuneScape, or
 RuneLite next to the official Old School client.
 
+Do you often play with the same characters together? Click **Make a group** at the bottom of Quick launch, tick them and
+choose the client for each. The group gets a line at the top, with one button that starts them one after the other. Who
+already plays is skipped. When all of them play, the same button stops them, after a question.
+
 On macOS and Windows, a click on a running game brings its window to the front: under **Running now**, or below the
 character in Quick launch.
 

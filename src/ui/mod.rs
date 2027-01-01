@@ -6,6 +6,7 @@ mod app;
 mod banner;
 mod gods;
 mod graphics;
+mod groups;
 mod makeover;
 mod messages;
 mod news;

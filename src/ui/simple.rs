@@ -7,7 +7,7 @@ use eframe::egui::{
     WidgetInfo, vec2,
 };
 
-use super::app::{Dialog, LodestoneApp, Start, StartState, Task};
+use super::app::{Dialog, LodestoneApp, StartState, Task};
 use super::play_panel::ALL_HIDDEN;
 use super::running::{self, show_name, stop_text};
 use super::settings::Page;
@@ -17,6 +17,7 @@ use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::controller::Command;
 use crate::feeds::Game;
+use crate::preferences::Start;
 use crate::settings::AccountEntry;
 
 const WIDTH: f32 = 640.0;
@@ -63,12 +64,14 @@ impl LodestoneApp {
                     if self.is_all_hidden() {
                         self.all_hidden(ui);
                     }
+                    self.groups(ui);
                     for account in self.shown_accounts() {
                         plate(ui, |ui| self.account_rows(ui, &account));
                     }
                     if self.prefs.show_dragonwilds {
                         plate(ui, |ui| self.dragonwilds_row(ui));
                     }
+                    self.make_group(ui);
                 });
             });
     }
@@ -218,14 +221,14 @@ impl LodestoneApp {
     }
 
     fn asks_to_stop(&self, character: &Character) -> bool {
-        let asked = self.asked_to_stop.as_ref();
+        let asked = self.asked_to_stop.as_ref().filter(|a| a.group.is_none());
         let is_asked = |id: &u64| asked.is_some_and(|asked| asked.games.contains(id));
         let mut games = self.running.iter();
         games.any(|g| g.character_id == character.account_id && is_asked(&g.id))
     }
 
     /// The question, in the place of the character.
-    fn stop_row(&mut self, ui: &mut Ui) {
+    pub(super) fn stop_row(&mut self, ui: &mut Ui) {
         let (question, explanation) = self.stop_question();
         let detail = Some((&[explanation][..], theme::now().weak_text, 0.0));
         let mut answer = None;
@@ -297,7 +300,7 @@ impl LodestoneApp {
     }
 }
 
-fn plate(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+pub(super) fn plate(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     let inside = Margin::symmetric(16, 6);
     widgets::plate().inner_margin(inside).show(ui, content);
     ui.add_space(14.0);
@@ -327,7 +330,7 @@ fn row(ui: &mut Ui, name: &str, color: Color32, buttons: impl FnOnce(&mut Ui)) {
 /// Also something small below the name: its texts, its colour, and the space to
 /// leave behind it. Of the texts it takes the first that fits. Returns where
 /// that is, with that space, and which one it is.
-fn row_with_detail(
+pub(super) fn row_with_detail(
     ui: &mut Ui,
     name: &str,
     color: Color32,

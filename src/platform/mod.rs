@@ -124,8 +124,14 @@ mod unix {
     pub fn local_day() -> i64 {
         let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
         let now = now.as_secs() as libc::time_t;
+        unsafe extern "C" {
+            /// Not in `libc`.
+            fn tzset();
+        }
         // SAFETY: all zeroes is a valid `tm`, and `localtime_r` only writes there.
         let ahead = unsafe {
+            // Otherwise Linux keeps the time zone of when Lodestone started.
+            tzset();
             let mut local: libc::tm = std::mem::zeroed();
             // Without an answer this stays UTC.
             libc::localtime_r(&now, &mut local);

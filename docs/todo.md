@@ -67,6 +67,7 @@
    - [x] Play button: four looks, and wear with its settings
    - [x] Play button: one reviewer, nothing important, 5 small points. Known and left: a click on Dragonwilds counts also
      when Steam then doesn't open
+   - [x] Play button: second round, three reviewers, against the list of concerns. A start that fails no longer counts
    - [ ] Play button: tried by hand (smoke test P56 and P57)
    - [ ] Plan for the gods
    - [ ] Gods: pictures, page in Settings, Banner and Temple

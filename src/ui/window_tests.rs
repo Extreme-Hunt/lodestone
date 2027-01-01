@@ -2210,52 +2210,60 @@ fn wearing(clicks: u32, prefs: Preferences) -> Window {
     Window::remembering(web.clone(), web, SIZE, &prefs).with_accounts()
 }
 
+/// How the worker says that a game runs.
+fn game_started(id: u64) -> Event {
+    Event::GameStarted {
+        character_id: "b-Lone Pine".into(),
+        id,
+        character: "Lone Pine".into(),
+        client: "RuneLite",
+        front: None,
+    }
+}
+
+/// How long Lodestone rests before it draws again.
+fn rest(w: &Window) -> Duration {
+    w.harness.output().viewport_output[&ViewportId::ROOT].repaint_delay
+}
+
 #[test]
-fn starting_a_game_wears_play_wherever_it_is_started() {
-    let mut w = wearing(0, Preferences::default());
+fn a_game_that_starts_wears_play_wherever_it_is_started() {
+    let clicks = |w: &Window| w.preferences().play_button.clicks;
     let shown = |w: &Window| w.harness.state().wearing.shown;
-    assert_eq!(shown(&w), 0.0);
+    let mut w = wearing(0, Preferences::default());
     w.click("Play");
+    // Not yet: it may still fail, for example without internet.
+    assert_eq!(w.harness.state().prefs.play_button.clicks, 0);
+    w.tell([Event::Error("Jagex can't be reached".into()), Event::Idle]);
+    assert_eq!(w.harness.state().prefs.play_button.clicks, 0);
+    w.click("Play");
+    w.tell([game_started(1), Event::Idle]);
     w.harness.run_steps(40);
-    assert_eq!(w.preferences().play_button.clicks, 1);
+    assert_eq!(clicks(&w), 1);
     assert!((shown(&w) - 1.0 / 30.0).abs() < 0.001, "{}", shown(&w));
-    w.tell([Event::Idle]);
     w.click("Dragonwilds");
     w.click("Play on Steam");
-    assert_eq!(w.preferences().play_button.clicks, 2);
+    assert_eq!(clicks(&w), 2);
     w.click("Quick launch");
     w.click("Play RuneLite as Copperling");
-    w.click("Play RuneLite as Lone Pine");
-    // The second one still waits.
-    assert_eq!(w.preferences().play_button.clicks, 3);
-    w.tell([Event::Idle]);
-    assert_eq!(w.preferences().play_button.clicks, 4);
+    w.tell([game_started(2), Event::Idle]);
+    assert_eq!(clicks(&w), 3);
 
-    // Nothing starts with a launch command that was damaged by hand.
-    let damaged = Preferences {
-        launch_commands: [(Client::RuneLite, "\"".into())].into(),
-        ..Default::default()
-    };
-    let mut w = wearing(0, damaged);
-    w.click("Play");
-    assert!(w.sees("The launch command in Settings can’t be used"));
-    assert_eq!(w.preferences().play_button.clicks, 0);
+    // The first one of a new week counts for that week.
+    w.today.set(FRIDAY + 3);
+    w.tell([game_started(3)]);
+    assert_eq!(clicks(&w), 1);
 
-    // Signing in starts nothing, and a fixed look and the other theme don't count.
-    let mut w = wearing(0, Preferences::default());
-    w.tell([Event::AccountsChanged(vec![]), Event::Idle]);
-    w.click("Sign in to Jagex");
-    assert_eq!(w.preferences().play_button.clicks, 0);
+    // A fixed look and the other theme don't count.
     let old_school = Preferences {
         theme: Theme::OldSchool,
         ..Default::default()
     };
-    let mut w = wearing(0, old_school);
-    w.click("Play");
-    assert_eq!(w.preferences().play_button.clicks, 0);
-    let mut w = Window::new().with_accounts();
-    w.click("Play");
-    assert_eq!(w.preferences().play_button.clicks, 0);
+    for mut w in [wearing(0, old_school), Window::new().with_accounts()] {
+        w.click("Play");
+        w.tell([game_started(1), Event::Idle]);
+        assert_eq!(w.harness.state().prefs.play_button.clicks, 0);
+    }
 }
 
 #[test]
@@ -2267,8 +2275,11 @@ fn play_becomes_new_calmly_in_a_new_week() {
     w.harness.step();
     w.harness.step();
     assert!(shown(&w) > 0.3, "{}", shown(&w));
+    // It goes on by itself, and then leaves the computer alone.
+    assert_eq!(rest(&w), Duration::ZERO);
     w.harness.run_steps(40);
     assert_eq!(shown(&w), 0.0);
+    assert!(rest(&w) > Duration::ZERO);
     assert_eq!(w.preferences().play_button.clicks, 0);
 
     // At once when the system is set to show less movement.
@@ -2278,6 +2289,25 @@ fn play_becomes_new_calmly_in_a_new_week() {
     w.harness.step();
     w.harness.step();
     assert_eq!(shown(&w), 0.0);
+}
+
+#[test]
+fn a_worn_play_is_drawn_with_its_wear() {
+    use eframe::egui::Shape;
+    let corners = |clicks| -> usize {
+        let w = wearing(clicks, Preferences::default());
+        let play = w.harness.get_by_label("Play").rect();
+        let shapes = w.harness.output().shapes.iter();
+        let meshes = shapes.filter_map(|clipped| match &clipped.shape {
+            Shape::Mesh(mesh) if play.expand(1.0).contains(mesh.calc_bounds().center()) => {
+                Some(mesh.vertices.len())
+            }
+            _ => None,
+        });
+        meshes.sum()
+    };
+    let (new, used, old) = (corners(0), corners(10), corners(30));
+    assert!(new < used && used < old, "{new}, {used}, {old}");
 }
 
 #[test]

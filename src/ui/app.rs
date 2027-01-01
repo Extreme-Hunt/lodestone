@@ -565,6 +565,7 @@ impl LodestoneApp {
                     client,
                     front,
                 });
+                self.wear_play();
                 // Quick launch is for starting the next one. A window in the
                 // tray would come back to the taskbar.
                 let is_home = !self.prefs.simple_view && !self.in_tray;
@@ -1077,7 +1078,7 @@ impl LodestoneApp {
         }
     }
 
-    /// A game is started.
+    /// A game has started.
     fn wear_play(&mut self) {
         // The Play of the other theme never wears.
         if self.prefs.theme != Theme::RuneScape {
@@ -1166,9 +1167,7 @@ impl LodestoneApp {
                 wrapper,
             },
         };
-        if self.commands.send(command).is_ok() {
-            self.wear_play();
-        } else {
+        if self.commands.send(command).is_err() {
             self.stop_without_worker();
         }
     }
@@ -1463,11 +1462,12 @@ impl LodestoneApp {
 impl eframe::App for LodestoneApp {
     /// Also runs while the window is hidden, when nothing is drawn.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Here, so that games that wait for their turn also start then.
-        self.take_events(ctx);
+        // Before the events: a game that started counts for the new week.
         if self.prefs.play_button.renew((self.today)()) {
             self.save_preferences();
         }
+        // Here, so that games that wait for their turn also start then.
+        self.take_events(ctx);
         if self.saver.take_failure() {
             self.error("Couldn’t save your last choice — check your free disk space");
         }

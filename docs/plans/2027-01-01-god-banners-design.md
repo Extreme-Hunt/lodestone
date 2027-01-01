@@ -41,7 +41,8 @@ Not included: a banner for each character, and a theme or god that follows the o
 - After 5 seconds without data, Play says "Waiting for data…". After 30 seconds Lodestone stops, as it does now, and
   the banner hangs again, with the message that exists today.
 - Choosing another god drops its banner in about a second.
-- Not for a download that is done within a second, a normal start, or what clients download in their own window (HDOS,
+- Every download starts with a banner that rolls up. A short one is done by then, and the banner drops at once.
+- Not for a normal start, or what clients download in their own window (HDOS,
   RuneScape). Starting a game never waits for the cloth.
 - With less movement set on the computer, the banner only hangs.
 

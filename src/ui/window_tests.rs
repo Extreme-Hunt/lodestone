@@ -2595,7 +2595,6 @@ fn the_banner_comes_down_with_a_download() {
     };
     let before = places(&w);
     w.tell([Event::Progress(0.1)]);
-    assert_eq!(cloth_down(&w), 1.0, "it may be done within a second");
     // It rolls up first.
     pass(&mut w, 3.5);
     let down = cloth_down(&w);
@@ -2617,18 +2616,33 @@ fn the_banner_comes_down_with_a_download() {
 }
 
 #[test]
-fn the_banner_stays_for_a_short_download_and_with_less_movement() {
+fn a_short_download_also_rolls_the_banner_up_and_lets_it_drop() {
     let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
     w.click("Play");
-    for part in [0.2, 0.7, 1.0] {
-        w.events.send(Event::Progress(part)).unwrap();
-        pass(&mut w, 0.25);
-        assert_eq!(cloth_down(&w), 1.0);
+    // Done before the banner is up, and the game has started too.
+    w.events.send(Event::Progress(0.5)).unwrap();
+    pass(&mut w, 0.1);
+    w.events.send(Event::Progress(1.0)).unwrap();
+    pass(&mut w, 0.1);
+    w.events.send(Event::Idle).unwrap();
+    let mut highest = 1.0_f32;
+    for _ in 0..10 {
+        pass(&mut w, 0.05);
+        highest = highest.min(cloth_down(&w));
     }
-    // What was downloaded is unpacked.
-    pass(&mut w, 6.0);
+    assert!(highest < 0.08, "{highest}");
+    pass(&mut w, 1.5);
     assert_eq!(cloth_down(&w), 1.0);
-    assert!(w.sees("Downloading 100%"));
+    assert!(!rest(&w).is_zero());
+}
+
+#[test]
+fn the_banner_stays_for_a_start_without_a_download_and_with_less_movement() {
+    let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
+    w.click("Play");
+    pass(&mut w, 1.0);
+    assert!(w.sees("Starting…"));
+    assert_eq!(cloth_down(&w), 1.0);
 
     let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
     w.harness.state().less_motion.store(true, Ordering::Relaxed);

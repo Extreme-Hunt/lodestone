@@ -207,21 +207,13 @@ pub(super) struct RunningGame {
 pub(super) struct Download {
     /// From 0 to 1.
     pub(super) part: f32,
-    /// Both are filled in when the window is drawn: the clock stands still while
-    /// it is hidden.
-    began: Option<f64>,
-    /// When data last came in.
+    /// When data last came in. Filled in when the window is drawn: the clock
+    /// stands still while it is hidden.
     latest: Option<f64>,
 }
 
 impl Download {
-    /// The banner doesn't move for a shorter one.
-    const LONG: f64 = 1.0;
     const SILENT: f64 = 5.0;
-
-    fn is_long(&self, now: f64) -> bool {
-        self.began.is_some_and(|began| now - began >= Self::LONG)
-    }
 
     /// Nothing comes in, while there is more to come.
     pub(super) fn is_silent(&self, now: f64) -> bool {
@@ -229,14 +221,11 @@ impl Download {
         self.part < 1.0 && is_late
     }
 
-    /// Returns when one of the above changes, if nothing else happens.
+    /// Returns when it becomes silent, if nothing else happens.
     fn look(&mut self, now: f64) -> Option<Duration> {
-        let began = *self.began.get_or_insert(now);
         let latest = *self.latest.get_or_insert(now);
-        let changes = [began + Self::LONG, latest + Self::SILENT];
-        let next = changes.into_iter().filter(|at| *at > now);
-        next.reduce(f64::min)
-            .map(|at| Duration::from_secs_f64(at - now))
+        let left = latest + Self::SILENT - now;
+        (left > 0.0).then(|| Duration::from_secs_f64(left))
     }
 }
 
@@ -585,7 +574,6 @@ impl LodestoneApp {
             Event::Progress(part) => {
                 self.download = Some(Download {
                     part: part.clamp(0.0, 1.0),
-                    began: self.download.as_ref().and_then(|d| d.began),
                     latest: None,
                 });
             }
@@ -1513,12 +1501,12 @@ impl LodestoneApp {
         if let Some(next) = download.as_mut().and_then(|d| d.look(now)) {
             ctx.request_repaint_after(next);
         }
-        let part = download.filter(|d| d.is_long(now)).map(|d| d.part);
+        let part = download.map(|download| download.part);
         if self.less_motion.load(Ordering::Relaxed) {
             self.unrolling = Unrolling::HANGS;
         } else if self.prefs.god.is_none() || self.prefs.simple_view {
             // Nobody sees it. When Home opens it is where it has to be.
-            self.unrolling = Unrolling::at(part.unwrap_or(1.0));
+            self.unrolling = Unrolling::at(part);
         } else if self.unrolling.follow(part, dt) {
             ctx.request_repaint();
         }

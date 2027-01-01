@@ -20,28 +20,48 @@ pub struct Unrolling {
     pub shown: f32,
     /// In a second.
     speed: f32,
+    downloads: bool,
+    /// Every download starts with a banner that is up, also a short one.
+    rolls_up: bool,
 }
 
 impl Unrolling {
-    pub const HANGS: Self = Self::at(1.0);
-    pub const ROLLED_UP: Self = Self::at(0.0);
+    pub const HANGS: Self = Self::at(None);
+    /// For a new banner, which then drops.
+    pub const ROLLED_UP: Self = Self {
+        shown: 0.0,
+        ..Self::HANGS
+    };
 
-    pub const fn at(shown: f32) -> Self {
-        Self { shown, speed: 0.0 }
+    /// Where it ends up with this download, or without one.
+    pub const fn at(download: Option<f32>) -> Self {
+        Self {
+            shown: match download {
+                Some(part) => part,
+                None => 1.0,
+            },
+            speed: 0.0,
+            downloads: download.is_some(),
+            rolls_up: false,
+        }
     }
 
-    /// Follows a download, or hangs without one. A spring without bounce, and
-    /// exact: the same at any frame rate. Returns whether it still moves. `dt`
-    /// is in seconds.
+    /// Rolls up and then follows a download, or hangs without one. A spring
+    /// without bounce, and exact: the same at any frame rate. Returns whether it
+    /// still moves. `dt` is in seconds.
     pub fn follow(&mut self, download: Option<f32>, dt: f32) -> bool {
-        let goal = download.unwrap_or(1.0);
-        let before = self.shown;
-        // Calmer behind a download, which comes in jumps.
-        let pull = if download.is_some() && before <= goal {
-            3.0
-        } else {
-            6.0
+        /// Near enough to the top to come down again.
+        const UP: f32 = 0.03;
+        self.rolls_up |= download.is_some() && !self.downloads;
+        self.downloads = download.is_some();
+        self.rolls_up &= self.shown > UP;
+        let (goal, pull) = match download {
+            _ if self.rolls_up => (0.0, 12.0),
+            // Calmer, because a download comes in jumps.
+            Some(part) => (part, 3.0),
+            None => (1.0, 6.0),
         };
+        let before = self.shown;
         let away = before - goal;
         let push = self.speed + pull * away;
         let left = (-pull * dt).exp();
@@ -52,9 +72,9 @@ impl Unrolling {
         }
         let is_there = (self.shown - goal).abs() < 0.0005 && self.speed.abs() < 0.005;
         if is_there {
-            *self = Self::at(goal);
+            (self.shown, self.speed) = (goal, 0.0);
         }
-        !is_there
+        self.rolls_up || !is_there
     }
 }
 
@@ -196,7 +216,7 @@ mod tests {
     fn it_moves_the_same_at_any_frame_rate() {
         let after = |frames: usize| {
             let mut cloth = Unrolling::HANGS;
-            for (download, seconds) in [(Some(0.2), 0.5), (Some(0.6), 1.0), (None, 0.25)] {
+            for (download, seconds) in [(Some(0.2), 1.5), (Some(0.6), 1.0), (None, 0.25)] {
                 let count = (frames as f32 * seconds) as usize;
                 for _ in 0..count {
                     cloth.follow(download, seconds / count as f32);
@@ -204,7 +224,27 @@ mod tests {
             }
             cloth.shown
         };
-        assert!((after(32) - after(144)).abs() < 0.001);
+        // It can only turn round at a frame.
+        assert!((after(32) - after(144)).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_download_first_rolls_the_banner_up() {
+        // Nothing yet, half of it, and done at once.
+        for part in [0.0, 0.5, 1.0] {
+            let mut cloth = Unrolling::HANGS;
+            let mut frames = 0;
+            let mut before = 1.0;
+            while cloth.shown > 0.03 {
+                assert!(cloth.follow(Some(part), 1.0 / 60.0), "{part}");
+                assert!(cloth.shown < before);
+                before = cloth.shown;
+                frames += 1;
+            }
+            assert!((15..40).contains(&frames), "{part}: {frames}");
+            while cloth.follow(Some(part), 1.0 / 60.0) {}
+            assert_eq!(cloth.shown, part);
+        }
     }
 
     #[test]

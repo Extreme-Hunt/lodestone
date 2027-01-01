@@ -284,7 +284,7 @@ impl LodestoneApp {
                 StartState::Ready => "Lodestone is busy with something else",
             });
         } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked()
-            && !self.is_second_click(ui)
+            && !self.is_second_click(ui.ctx())
         {
             self.start(start);
         }

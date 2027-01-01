@@ -266,6 +266,91 @@ fn a_double_click_on_save_starts_nothing() {
 }
 
 #[test]
+fn a_double_click_changes_nothing_in_the_window_that_opens() {
+    let another = Group {
+        name: "Morning".into(),
+        ..evening()
+    };
+    for (button, clue) in [
+        ("Change Morning", "Save, with 3 characters"),
+        ("Change Third", "Save, with 3 characters"),
+        ("Make another group", "Save"),
+    ] {
+        for size in [SIMPLE_SIZE, vec2(1180.0, 900.0)] {
+            let third = Group {
+                name: "Third".into(),
+                ..evening()
+            };
+            let prefs = Preferences {
+                simple_view: true,
+                groups: vec![evening(), another.clone(), third],
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+            w.harness.get_by_label(button).scroll_to_me();
+            w.harness.run_steps(4);
+            let at = w.harness.get_by_label(button).rect().center();
+            click_twice(&mut w, at, 0.2);
+            assert!(w.harness.query_by_label(clue).is_some(), "{button} {size}");
+        }
+    }
+}
+
+#[test]
+fn a_double_click_on_keep_it_keeps_the_window() {
+    let mut w = with(vec![evening()], accounts());
+    w.click("Change Evening");
+    w.click("Delete group");
+    let at = w.harness.get_by_label("Keep it").rect().center();
+    click_twice(&mut w, at, 0.2);
+    assert!(w.sees("Save, with 3 characters"));
+}
+
+#[test]
+fn what_went_wrong_with_one_stays_readable() {
+    let commands = [(Client::RuneLite, "a program without the game".to_owned())];
+    let prefs = Preferences {
+        simple_view: true,
+        groups: vec![evening()],
+        launch_commands: commands.into(),
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web.clone(), web, SIMPLE_SIZE, &prefs).with_accounts();
+    w.click("Evening: Start all 3");
+    assert_eq!(started(&w), ["b-Lone Pine"]);
+    assert!(w.sees("The launch command in Settings can’t be used"));
+}
+
+#[test]
+fn only_who_is_there_counts() {
+    let mut group = evening();
+    group.starts.push(of(Client::RuneLite, "a", "Gone"));
+    let mut w = with(vec![group], accounts());
+    w.tell([Running::new(1, "a", "Stonecutter", Client::RuneLite).started()]);
+    assert!(w.sees("1 of 3 running"));
+}
+
+#[test]
+fn a_group_that_left_while_open_becomes_a_new_one() {
+    let alone = Group {
+        name: "Alone".into(),
+        starts: vec![of(Client::Hdos, "b", "Lone Pine")],
+    };
+    let mut w = with(vec![alone, evening()], accounts());
+    w.click("Change Alone");
+    let mut fewer = accounts();
+    fewer.retain(|account| account.sub != "b");
+    w.tell([Event::AccountsChanged(fewer)]);
+    w.click("Copperling (Main#1234)");
+    w.click("Save, with 1 character");
+    let groups = w.preferences().groups.into_iter();
+    let groups: Vec<_> = groups.map(|g| (g.name, g.starts.len())).collect();
+    assert_eq!(groups, [("Evening".into(), 2), ("Alone".into(), 1)]);
+}
+
+#[test]
 fn who_plays_twice_stops_twice() {
     let mut w = with(vec![evening()], accounts());
     let games = [1, 2].map(|id| Running::new(id, "b", "Lone Pine", Client::Hdos));
@@ -303,6 +388,39 @@ fn the_keyboard_finds_its_way_back_from_the_window() {
     use_key(&mut w, "Delete group");
     use_key(&mut w, "Delete");
     assert!(is_focused(&w, "Make a group"));
+}
+
+#[test]
+fn the_keyboard_finds_its_way_back_when_an_account_leaves() {
+    let alone = Group {
+        name: "Alone".into(),
+        starts: vec![of(Client::Hdos, "b", "Lone Pine")],
+    };
+    let mut w = with(vec![alone, evening()], accounts());
+    w.harness.get_by_label("Change Evening").focus();
+    w.harness.run_steps(2);
+    w.press(Key::Enter);
+    let mut fewer = accounts();
+    fewer.retain(|account| account.sub != "b");
+    w.tell([Event::AccountsChanged(fewer.clone())]);
+    w.press(Key::Escape);
+    let is_focused = |w: &Window, name| w.harness.get_by_label(name).is_focused();
+    assert!(is_focused(&w, "Make another group"));
+
+    // Not much later, when that button comes back.
+    fewer.truncate(1);
+    fewer[0].characters.truncate(1);
+    w.tell([Event::AccountsChanged(fewer.clone())]);
+    w.harness.get_by_label("Change Evening").focus();
+    w.harness.run_steps(2);
+    w.press(Key::Enter);
+    for name in ["Delete group", "Delete"] {
+        w.harness.get_by_label(name).focus();
+        w.harness.run_steps(2);
+        w.press(Key::Enter);
+    }
+    w.tell([Event::AccountsChanged(accounts())]);
+    assert!(!is_focused(&w, "Make a group"));
 }
 
 #[test]

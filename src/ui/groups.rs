@@ -70,6 +70,8 @@ pub(super) struct GroupDraft {
     /// What it is called without a name.
     otherwise: String,
     asks_to_delete: bool,
+    /// How many groups there were when the window opened.
+    count: usize,
     /// The button that was used is gone; another one gets the keyboard.
     gives_keyboard: bool,
 }
@@ -199,7 +201,7 @@ impl LodestoneApp {
                 Action::Stop => widgets::quiet_button(ui, &text, &spoken),
                 _ => widgets::button(ui, &text, &spoken),
             });
-            if works && main.clicked() && !self.is_second_click(ui) {
+            if works && main.clicked() && !self.is_second_click(ui.ctx()) {
                 match action {
                     Action::Stop => self.ask_to_stop_group(ui, at, now.games.clone(), &main),
                     _ => self.start_all(now.ready),
@@ -211,8 +213,10 @@ impl LodestoneApp {
                     at: Some(at),
                     group: group.clone(),
                     otherwise: name.clone(),
+                    count: self.prefs.groups.len(),
                     ..Default::default()
                 };
+                self.remember_click(ui.ctx());
                 self.open_dialog(Dialog::Group, &change, change.id);
             }
         });
@@ -222,6 +226,7 @@ impl LodestoneApp {
     pub(super) fn make_group(&mut self, ui: &mut Ui) {
         let characters = self.accounts.iter().map(|a| a.characters.len());
         if characters.sum::<usize>() < 2 {
+            self.keyboard_to_groups = false;
             return;
         }
         let text = match self.prefs.groups.len() {
@@ -248,8 +253,10 @@ impl LodestoneApp {
                         starts: vec![],
                     },
                     otherwise: name,
+                    count: self.prefs.groups.len(),
                     ..Default::default()
                 };
+                self.remember_click(ui.ctx());
                 self.open_dialog(Dialog::Group, &make, make.id);
             }
         });
@@ -261,9 +268,14 @@ impl LodestoneApp {
             None => "Make a group",
         };
         let take_keyboard = std::mem::take(&mut self.focus_dialog);
-        let before = self.prefs.groups.len();
+        let before = self.group_draft.count;
+        // The second click of two was for what was here before.
+        let is_second = self.is_second_click(ctx);
         let mut done = false;
         let close = dialog(ctx, title, SIZE, take_keyboard, |ui, rect| {
+            if is_second {
+                ui.disable();
+            }
             let (above, below) = rect.split_top_bottom_at_y(rect.bottom() - BOTTOM);
             ui.scope_builder(UiBuilder::new().max_rect(above), |ui| {
                 ScrollArea::vertical()
@@ -275,7 +287,7 @@ impl LodestoneApp {
             ui.painter().hline(below.x_range(), below.top(), line);
             done = self.group_buttons(ui, below.shrink2(vec2(22.0, 12.0)));
         });
-        if !close && !done {
+        if (!close || is_second) && !done {
             self.dialog = Some(Dialog::Group);
             return;
         }
@@ -367,6 +379,7 @@ impl LodestoneApp {
                     keep.request_focus();
                 }
                 if keep.clicked() {
+                    self.remember_click(ui.ctx());
                     self.group_draft.asks_to_delete = false;
                     self.group_draft.gives_keyboard = keep.has_focus();
                 }
@@ -395,6 +408,7 @@ impl LodestoneApp {
                         delete.request_focus();
                     }
                     if delete.clicked() {
+                        self.remember_click(ui.ctx());
                         self.group_draft.asks_to_delete = true;
                         self.group_draft.gives_keyboard = delete.has_focus();
                     }
@@ -497,6 +511,10 @@ mod tests {
         ] {
             assert_eq!(now.action(), (action, text.to_owned()));
         }
+        // Who has to sign in again is in the group too.
+        let mut now = now(1, 1, 1, 1);
+        now.signed_out.1 = 2;
+        assert_eq!(now.all(), 6);
     }
 
     #[test]

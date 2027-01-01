@@ -81,4 +81,5 @@
    - [x] Chosen from three clickable ideas
    - [x] One page, with a small Lodestone to click on
    - [x] Review: one reviewer, 1 important and 4 small points, all fixed
+   - [x] Second round, three reviewers, against the list of concerns: 9 small points, all fixed
    - [ ] Tried by hand (smoke test P56 and P58)

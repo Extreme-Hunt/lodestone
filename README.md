@@ -11,6 +11,8 @@ You choose how Lodestone looks in **Settings**, under **Makeover Mage**: click w
 Lodestone there. In the RuneScape theme Play wears with use: a little with every game you start, until it is new again
 next month. You can also choose how fast that goes, or one look that stays, from new to old.
 
+![Makeover Mage in the settings: a small Lodestone with the red banner of Zamorak, and below it the banners to choose from](docs/makeover-mage.png)
+
 You can also hang the banner of your god next to Play, out of 38. With the style **Temple** the whole window takes its
 colours. The wall behind it is smooth, of stone or rough, or a background of your choice.
 

@@ -2378,6 +2378,15 @@ fn a_scroll_bar_in_the_settings_moves_nothing() {
         w.click("Play button: Wears with use");
         w.harness.run_steps(40);
         assert_eq!(places(&w), without, "{size}");
+        // It is next to the choices, not on them.
+        let right = places(&w)[4].right();
+        let bar = egui::pos2(right + 5.0, places(&w)[4].bottom() + 20.0);
+        let all = w.harness.output().shapes.iter();
+        let bars = all.filter(|shape| match &shape.shape {
+            Shape::Rect(rect) => rect.rect.width() < 12.0 && rect.rect.contains(bar),
+            _ => false,
+        });
+        assert!(bars.count() > 0, "{size}");
     }
 }
 
@@ -2458,6 +2467,7 @@ fn the_wall_behind_a_banner_is_chosen_in_the_settings() {
         assert!(is_chosen(&w, name));
         assert_eq!(w.preferences().god_wall, wall);
         assert_eq!(walls(&w).len(), 3);
+        assert!(walls(&w).contains(&(wall, true)));
     }
     // Only the chosen one is kept.
     w.press(Key::Escape);
@@ -2578,6 +2588,13 @@ fn only_the_pictures_that_are_shown_are_kept() {
     w.settle();
     w.scroll_and_click("God: Armadyl");
     w.scroll_and_click("God: Breach");
+    w.settle();
+    assert!(pieces(&w) > 10);
+    // The other parts need none of them.
+    w.click("Change: Theme");
+    w.settle();
+    assert_eq!(pieces(&w), 4);
+    w.click("Change: God banner");
     w.settle();
     assert!(pieces(&w) > 10);
     w.press(Key::Escape);
@@ -3038,12 +3055,15 @@ fn a_click_on_the_small_lodestone_opens_its_choices() {
         let tabs = ["Change: Theme", "Change: Play button"];
         let [first, last] = tabs.map(|tab| w.harness.get_by_label(tab).rect());
         let width = last.right() - first.left();
-        let top = first.top() - 14.0 - width * 428.0 / 1240.0;
+        // Its lower part may be gone, so measured from a text in it.
+        let texts = painted(&w);
+        let news = texts.iter().find(|text| text.text == "News").unwrap();
+        let top = news.place.center().y - width * 237.0 / 1240.0;
         let at = |x: f32, y: f32| egui::pos2(first.left(), top) + vec2(x, y) * width / 1240.0;
         for (place, part, choice) in [
             (at(1085.0, 238.0), "Play button", ""),
-            (at(500.0, 372.0), "Background", "Castle wall"),
-            (at(1085.0, 400.0), "God banner", "God: None"),
+            (at(916.0, 200.0), "Background", "Castle wall"),
+            (at(1085.0, 160.0), "God banner", "God: None"),
             (at(500.0, 30.0), "Theme", "Theme: RuneScape"),
         ] {
             w.harness.hover_at(place);
@@ -3093,28 +3113,97 @@ fn nothing_moves_from_one_part_of_the_makeover_to_the_other() {
 }
 
 #[test]
-fn a_whole_choice_fits_in_the_lowest_window() {
+fn a_whole_choice_fits_in_every_window() {
     for theme in [Theme::RuneScape, Theme::OldSchool] {
-        let prefs = Preferences {
-            theme,
-            ..Default::default()
-        };
-        let mut w = with_god(God::Seren, GodStyle::Banner, prefs);
-        w.harness.set_size(vec2(650.0, 460.0));
-        w.settle();
-        for (part, above, choice) in [
-            ("God banner", "Style: Temple", "God: Seren"),
-            ("Background", "Change: Theme", "Smooth wall Of Seren"),
+        for (size, has_example) in [
+            (vec2(650.0, 460.0), false),
+            (vec2(720.0, 560.0), true),
+            (vec2(1000.0, 620.0), true),
+            (vec2(1240.0, 560.0), true),
+            (SIZE, true),
         ] {
-            open_settings(&mut w, part);
+            let prefs = Preferences {
+                theme,
+                ..Default::default()
+            };
+            let mut w = with_god(God::Seren, GodStyle::Banner, prefs);
+            w.harness.set_size(size);
             w.settle();
-            let [above, choice] = [above, choice].map(|name| w.harness.get_by_label(name).rect());
-            assert!(above.top() > 0.0, "{theme:?}, {part}: {above}");
-            assert!(choice.top() > above.bottom(), "{theme:?}, {part}: {choice}");
-            assert!(choice.bottom() < 448.0, "{theme:?}, {part}: {choice}");
-            w.press(Key::Escape);
+            for (part, above, choice) in [
+                ("God banner", "Style: Temple", "God: Seren"),
+                ("Background", "Change: Theme", "Smooth wall Of Seren"),
+            ] {
+                let about = format!("{theme:?}, {size}, {part}");
+                open_settings(&mut w, part);
+                w.settle();
+                let [above, choice] =
+                    [above, choice].map(|name| w.harness.get_by_label(name).rect());
+                assert!(choice.top() >= above.bottom(), "{about}: {choice}");
+                assert!(choice.bottom() <= size.y - 12.0, "{about}: {choice}");
+                let example = painted(&w).iter().any(|text| text.text == "News");
+                assert_eq!(example, has_example, "{about}");
+                w.press(Key::Escape);
+            }
         }
     }
+}
+
+#[test]
+fn the_makeover_itself_never_scrolls() {
+    for height in [460.0, 560.0, 590.0, 600.0, 610.0, 700.0] {
+        let mut w = with_god(God::Seren, GodStyle::Banner, Preferences::default());
+        w.harness.set_size(vec2(1240.0, height));
+        w.settle();
+        open_settings(&mut w, "God banner");
+        let tab = |w: &Window| w.harness.get_by_label("Change: Theme").rect();
+        let before = tab(&w);
+        w.harness.hover_at(before.center());
+        w.harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -60.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        w.harness.run_steps(20);
+        assert_eq!(tab(&w), before, "{height}");
+    }
+}
+
+#[test]
+fn the_wear_can_be_seen_without_the_small_lodestone() {
+    for (size, is_below) in [(vec2(650.0, 460.0), true), (SIZE, false)] {
+        let mut w = Window::new().with_accounts();
+        w.harness.set_size(size);
+        w.settle();
+        open_settings(&mut w, "Play button");
+        w.settle();
+        // In the order in which they are painted, so the real one comes first.
+        let texts = painted(&w);
+        let last = |name: &str| texts.iter().rposition(|text| text.text == name).unwrap();
+        assert!(last("Play") > last("Launcher settings"), "{size}");
+        assert_eq!(last("Play") > last("Theme"), is_below, "{size}");
+    }
+}
+
+#[test]
+fn news_without_a_picture_looks_the_same_in_the_small_lodestone() {
+    let castles = |w: &Window| {
+        let Some(Picture::Ready(castle)) = w.harness.state().previews.get(&Background::Castle)
+        else {
+            panic!("no castle");
+        };
+        let castle = castle.id();
+        let all = w.harness.output().shapes.iter();
+        all.filter(|shape| shape.shape.texture_id() == castle)
+            .count()
+    };
+    let mut w = Window::new().with_accounts();
+    w.settle();
+    let before = castles(&w);
+    assert!(before > 0);
+    open_settings(&mut w, "Theme");
+    assert_eq!(castles(&w), before + 1);
 }
 
 #[test]
@@ -3169,7 +3258,7 @@ fn the_walls_of_kreath_takla_have_words_of_their_own() {
             }
             assert!(!w.sees("Of Kreath Takla"));
             let cut = cut_off(&w);
-            assert!(!cut.iter().any(|text| text.starts_with("It ")), "{cut:?}");
+            assert!(!cut.iter().any(|text| text.contains("...")), "{cut:?}");
         }
     }
 }
@@ -3994,6 +4083,18 @@ fn pictures_of_the_makeover() {
             GodStyle::Banner,
         ),
         (Theme::RuneScape, SIZE, Some(God::Guthix), GodStyle::Banner),
+        (
+            Theme::RuneScape,
+            vec2(1000.0, 620.0),
+            Some(God::Armadyl),
+            GodStyle::Banner,
+        ),
+        (
+            Theme::OldSchool,
+            vec2(1240.0, 560.0),
+            Some(God::Armadyl),
+            GodStyle::Banner,
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -4022,7 +4123,8 @@ fn pictures_of_the_makeover() {
     }
 }
 
-/// Makes the pictures in README.md. Nothing in them was made by Jagex.
+/// Makes the pictures in README.md. The news in them is made up, and its
+/// pictures are Lodestone's own.
 #[test]
 #[ignore = "writes the pictures in docs"]
 fn readme_images() {
@@ -4049,6 +4151,15 @@ fn readme_images() {
     w.settle();
     let picture = w.harness.render().unwrap();
     picture.save(docs.join("simple-view.png")).unwrap();
+
+    let mut w = with_god(God::Zamorak, GodStyle::Banner, Preferences::default());
+    open_settings(&mut w, "God banner");
+    w.harness.run_steps(40);
+    w.harness
+        .hover_at(w.harness.get_by_label("God: Zamorak").rect().center());
+    w.settle();
+    let picture = w.harness.render().unwrap();
+    picture.save(docs.join("makeover-mage.png")).unwrap();
 }
 
 /// `cargo test pictures_of_every_state -- --ignored` with LODESTONE_PICTURES

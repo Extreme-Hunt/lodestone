@@ -116,21 +116,35 @@ pub(super) fn dialog(
     shown.inner || shown.should_close()
 }
 
+/// The space beside the content of a page, and above and below it.
+const SIDE: i8 = 22;
+const ABOVE: i8 = 18;
+
 /// Scrolls when the content doesn't fit. The room for the scroll bar is always
 /// free, so that nothing moves when it comes or goes.
 pub(super) fn pane(ui: &mut Ui, rect: Rect, name: &str, content: impl FnOnce(&mut Ui)) {
-    const SIDE: i8 = 22;
     ui.scope_builder(UiBuilder::new().id_salt(name).max_rect(rect), |ui| {
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
         ScrollArea::vertical()
             .id_salt(name)
             .auto_shrink(false)
-            .content_margin(egui::Margin::symmetric(SIDE, 18))
+            .content_margin(egui::Margin::symmetric(SIDE, ABOVE))
             .show(ui, |ui| {
                 let bar = ui.spacing().scroll.allocated_width();
                 ui.set_max_width(rect.width() - 2.0 * f32::from(SIDE) - bar);
                 content(ui);
             });
+    });
+}
+
+/// The same for a page that fits, because it scrolls only a part of itself.
+fn still_pane(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui)) {
+    let bar = ui.spacing().scroll.allocated_width();
+    let mut inside = rect.shrink2(vec2(SIDE.into(), ABOVE.into()));
+    inside.max.x -= bar;
+    ui.scope_builder(UiBuilder::new().max_rect(inside), |ui| {
+        ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+        content(ui);
     });
 }
 
@@ -205,8 +219,13 @@ impl LodestoneApp {
                     }
                 }
             });
+            if page == Page::Makeover {
+                still_pane(ui, right, |ui| self.makeover(ui));
+                return;
+            }
             pane(ui, right, PAGES[page as usize].1, |ui| match page {
-                Page::Makeover => self.makeover(ui),
+                // It has the whole space for itself, see above.
+                Page::Makeover => {}
                 Page::General => self.general(ui),
                 Page::Characters => self.characters(ui),
                 Page::SimpleView => self.simple_view_page(ui),

@@ -44,17 +44,30 @@ enum Wall {
 
 /// How large the window is that the example shows.
 const EXAMPLE: Vec2 = vec2(1240.0, 428.0);
-/// What the buttons between the example and the choices need, with the style.
-const BUTTONS: f32 = 150.0;
-/// The least height for the choices.
-const LOWEST: f32 = 130.0;
+/// The part of it down to below Play, which is always there.
+const LEAST: f32 = 272.0;
+/// Smaller than this it says nothing any more.
+const SMALLEST: f32 = 0.33;
+/// What the rows of buttons below the example need, with the style and the
+/// space around them.
+const BUTTONS: f32 = 146.0;
+/// A whole banner with its name, and the line around it for the keyboard.
+const CHOICE: f32 = 196.0;
+
+/// How large the example is, and how much of its height is there. The choices
+/// go first: without room for both there is no example, because the buttons
+/// do the same.
+fn example_size(page: Vec2) -> Option<Vec2> {
+    let room = page.y - BUTTONS - CHOICE;
+    let scale = (page.x / EXAMPLE.x).min(room / LEAST);
+    (scale >= SMALLEST).then(|| vec2(EXAMPLE.x * scale, room.min(EXAMPLE.y * scale)))
+}
 
 impl LodestoneApp {
     pub(super) fn makeover(&mut self, ui: &mut Ui) {
         let before = self.prefs.clone();
-        // Without room for both, the choices go first: the buttons open them too.
-        let size = EXAMPLE * (ui.available_width() / EXAMPLE.x);
-        if ui.clip_rect().height() >= size.y + BUTTONS + LOWEST {
+        let example = example_size(ui.max_rect().size());
+        if let Some(size) = example {
             self.example(ui, size);
             ui.add_space(12.0);
         }
@@ -64,15 +77,11 @@ impl LodestoneApp {
             self.god_style(ui);
             ui.add_space(10.0);
         }
-        let height = ui.clip_rect().bottom() - ui.cursor().top() - 18.0;
-        let height = height.max(LOWEST);
-        // Its scroll bar goes where that of the page would be, so that nothing
+        // Its scroll bar goes where that of other pages is, so that nothing
         // moves when it comes or goes.
-        let width = ui.available_width();
-        let mut room = ui
-            .available_rect_before_wrap()
-            .with_max_y(ui.cursor().top() + height);
-        room.max.x = room.min.x + width + ui.spacing().scroll.allocated_width();
+        let mut room = ui.available_rect_before_wrap();
+        let (width, height) = (room.width(), room.height());
+        room.max.x += ui.spacing().scroll.allocated_width();
         ui.scope_builder(UiBuilder::new().max_rect(room), |ui| {
             ScrollArea::vertical()
                 .id_salt(self.makeover as usize)
@@ -85,7 +94,7 @@ impl LodestoneApp {
                         Part::Theme => self.themes(ui),
                         Part::God => self.god_tiles(ui),
                         Part::Background => self.backgrounds(ui),
-                        Part::Play => self.play_look(ui),
+                        Part::Play => self.play_look(ui, example.is_none()),
                     }
                 });
         });
@@ -98,14 +107,22 @@ impl LodestoneApp {
     /// Lodestone in small, as it looks now. Every part of it opens its
     /// choices. Only for the mouse: the buttons below it do the same.
     fn example(&mut self, ui: &mut Ui, size: Vec2) {
-        let (whole, _) = ui.allocate_exact_size(size, Sense::hover());
-        let scale = size.x / EXAMPLE.x;
+        let row = vec2(ui.available_width(), size.y);
+        let (row, _) = ui.allocate_exact_size(row, Sense::hover());
+        let whole = Rect::from_center_size(row.center(), size);
+        let mut inside = ui.new_child(UiBuilder::new().max_rect(whole));
+        inside.set_clip_rect(whole.intersect(ui.clip_rect()));
+        self.paint_example(&mut inside, whole);
+    }
+
+    fn paint_example(&mut self, ui: &mut Ui, whole: Rect) {
+        let scale = whole.width() / EXAMPLE.x;
         let place = |x: f32, y: f32, width: f32, height: f32| {
             let place = Rect::from_min_size(pos2(x, y), vec2(width, height)) * scale;
             place.translate(whole.min.to_vec2())
         };
         let now = theme::now();
-        let painter = ui.painter().with_clip_rect(whole.intersect(ui.clip_rect()));
+        let painter = ui.painter().clone();
         let bar = place(0.0, 0.0, 1240.0, 78.0);
         let side = place(930.0, 78.0, 310.0, 350.0);
         let wall = place(0.0, 78.0, 930.0, 350.0);
@@ -138,7 +155,10 @@ impl LodestoneApp {
 
         painter.rect_filled(side, 0.0, now.plate);
         if let Some(god) = self.prefs.god {
-            self.small_cloth(&painter, side, place(1039.0, 300.0, 92.0, 108.0), god);
+            // Whole or left out, as on Home.
+            let symbol = place(1039.0, 300.0, 92.0, 108.0);
+            let symbol = (symbol.bottom() <= whole.bottom()).then_some(symbol);
+            self.small_cloth(&painter, side, symbol, god);
         }
         painter.vline(side.left(), side.y_range(), Stroke::new(1.5, now.frame));
         let title = place(930.0, 92.0, 310.0, 60.0);
@@ -173,6 +193,7 @@ impl LodestoneApp {
             (play, Part::Play),
         ] {
             let id = ui.make_persistent_id(("example", part as usize));
+            let rect = rect.intersect(whole);
             let area = ui.interact(rect, id, Sense::CLICK);
             let name = PARTS[part as usize].1;
             if area.hovered() {
@@ -199,10 +220,16 @@ impl LodestoneApp {
     }
 
     /// How worn Play looks.
-    fn play_look(&mut self, ui: &mut Ui) {
+    fn play_look(&mut self, ui: &mut Ui, needs_example: bool) {
         if self.prefs.theme == Theme::OldSchool {
             ui.label(small("Only wears in the RuneScape theme"));
             return;
+        }
+        if needs_example {
+            // As large as the real one.
+            let (play, _) = ui.allocate_exact_size(vec2(244.0, 62.0), Sense::hover());
+            paint_play(ui, play, "Play", true, false, None, self.wearing.shown);
+            ui.add_space(10.0);
         }
         ui.label("How worn it is");
         ui.add_space(6.0);

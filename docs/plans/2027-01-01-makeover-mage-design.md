@@ -15,7 +15,9 @@ the same picture, and two of them depend on each other, so you went back and for
   **Theme**, the Play panel for the **God banner**, the wall for the **Background**, and Play for the **Play button**.
 - **Four buttons below it** do the same, for the keyboard and screen readers, and to see what there is.
 - Below those are the choices of that one part. Only they scroll; the small Lodestone stays in view.
-  In a window too low for both, such as one that is zoomed in far, it is left out and the buttons do its work.
+  A whole banner with its name always fits below it. So in a lower window the small Lodestone ends just below Play, then
+  it gets smaller, and when it would be too small, such as in a window that is zoomed in far, it is left out. The
+  buttons do its work then, and the Play button has an example of its own.
 - **No setting for the wall.** With a god, its three walls (smooth, stone, rough) are the first backgrounds. Without one,
   "Plain" is there instead. So one click says what is behind everything, and nothing needs to explain what goes first.
   Each says whose wall it is; those of Kreath Takla have a sentence of their own instead.
@@ -38,5 +40,5 @@ cloth, the stone, Play), so it can't look different from it.
 
 - A click on each part of the small Lodestone opens its choices, in both themes.
 - Every part has the same width and place, in both themes and in the smallest window.
-- A whole banner or background fits in the lowest window.
+- A whole banner or background fits in every window, from the lowest one, and the page itself never scrolls.
 - Nothing is cut off. Pictures of every part: `pictures_of_the_makeover`.

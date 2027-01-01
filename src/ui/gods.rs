@@ -232,7 +232,13 @@ impl LodestoneApp {
     }
 
     /// In the example in the settings.
-    pub(super) fn small_cloth(&mut self, painter: &Painter, panel: Rect, space: Rect, god: God) {
+    pub(super) fn small_cloth(
+        &mut self,
+        painter: &Painter,
+        panel: Rect,
+        space: Option<Rect>,
+        god: God,
+    ) {
         let calm = theme::calm_cloth(hex(god.colors().cloth));
         let cloth = self.god_piece(Piece::Cloth);
         // As wide as it hangs next to Play, so only the top of it.
@@ -243,7 +249,8 @@ impl LodestoneApp {
             part,
             &[(0.0, calm), (1.0, calm)],
         ));
-        if let Some(picture) = self.god_piece(Piece::Symbol(god)) {
+        let picture = self.god_piece(Piece::Symbol(god));
+        if let (Some(space), Some(picture)) = (space, picture) {
             painter.add(symbol(space, &picture));
         }
     }
@@ -302,7 +309,7 @@ impl LodestoneApp {
         let now = theme::now();
         let is_chosen = self.prefs.god == god;
         let name = god.map_or("None", God::name);
-        let size = vec2(width, width * 1.45 + 46.0);
+        let size = vec2(width, width * 1.45 + 42.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let tile = widgets::area(ui, rect, ("god", name), &format!("God: {name}"));
         widgets::chosen(&tile, Role::RadioButton, is_chosen);

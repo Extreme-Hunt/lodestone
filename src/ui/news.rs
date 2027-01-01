@@ -252,9 +252,21 @@ impl LodestoneApp {
             Some(Feed::Posts(posts)) => posts.first(),
             _ => None,
         };
-        let url = newest.and_then(|post| post.picture.as_ref());
-        if let Some(Picture::Ready(picture)) = url.and_then(|url| self.pictures.get(url)) {
+        if let Some(picture) = newest.and_then(|post| self.picture_of(post)) {
             widgets::cover(painter, rect, picture);
+        }
+    }
+
+    /// Its own, or the castle wall when it has none.
+    fn picture_of(&self, post: &Post) -> Option<&egui::TextureHandle> {
+        let own = post.picture.as_ref().map(|url| self.pictures.get(url));
+        match own {
+            Some(Some(Picture::Ready(picture))) => Some(picture),
+            Some(None | Some(Picture::Loading)) => None,
+            Some(Some(Picture::Failed)) | None => match self.previews.get(&Background::Castle) {
+                Some(Picture::Ready(wall)) => Some(wall),
+                _ => None,
+            },
         }
     }
 
@@ -265,21 +277,15 @@ impl LodestoneApp {
             return;
         }
         let Some(post) = post else { return };
-        let found = post.picture.as_ref().map(|url| {
+        if let Some(url) = &post.picture {
             self.pictures.entry(url.clone()).or_insert_with(|| {
                 self.loader.ask(Want::Picture(url.clone()));
                 Picture::Loading
-            })
-        });
-        let picture = match found {
-            Some(Picture::Loading) => return,
-            Some(Picture::Ready(picture)) => picture,
-            Some(Picture::Failed) | None => match self.previews.get(&Background::Castle) {
-                Some(Picture::Ready(wall)) => wall,
-                _ => return,
-            },
-        };
-        widgets::cover(ui.painter(), rect, picture);
+            });
+        }
+        if let Some(picture) = self.picture_of(post) {
+            widgets::cover(ui.painter(), rect, picture);
+        }
     }
 }
 

@@ -36,6 +36,8 @@ Not included: a banner for each character, and a theme or god that follows the o
 
 - While RuneLite downloads, the cloth comes down with it, from a roll that gets thinner. It follows the real percentage
   calmly: never ahead of it and never back.
+- The roll lies in front of the cloth, so its front turns down while it comes down, exactly as far as the cloth it lays
+  down: a thinner roll turns faster. Rolling up is the same the other way round.
 - After 5 seconds without data, Play says "Waiting for data…". After 30 seconds Lodestone stops, as it does now, and
   the banner hangs again, with the message that exists today.
 - Choosing another god drops its banner in about a second.
@@ -66,7 +68,8 @@ button is above the choices, because the settings cover the real one.
 - **Pictures** in `assets/gods`: one grey cloth, one grey wall and 38 symbols, together less than 1 MB. The grey ones are
   coloured while painting, so there is no picture per god. Only the symbol in use is unpacked, and the whole row only
   while its page is open.
-- **`ui/gods.rs`** (new): the list of gods with their three colours (symbol, cloth, wall), and the pictures.
+- **`gods.rs`** (new): the list of gods with their three colours (symbol, cloth, wall) and their symbols.
+  **`ui/gods.rs`** (new) paints them.
 - **`ui/theme.rs`**: `now()` returns a palette that belongs to the theme, the god and the style together. Computed when
   one of them changes, not on every frame. Everything that already asks `theme::now()` follows by itself; the fixed
   colours in `surface.rs` for bars, buttons and Play move into the palette.

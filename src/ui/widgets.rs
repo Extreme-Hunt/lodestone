@@ -19,10 +19,25 @@ pub const ROW: f32 = 40.0;
 
 /// Something to click at a fixed place.
 pub fn area(ui: &mut Ui, rect: Rect, salt: impl egui::AsIdSalt, name: &str) -> Response {
+    area_when(ui, true, rect, salt, name)
+}
+
+/// The same, but maybe not now.
+pub fn area_when(
+    ui: &mut Ui,
+    works: bool,
+    rect: Rect,
+    salt: impl egui::AsIdSalt,
+    name: &str,
+) -> Response {
     let id = ui.make_persistent_id(salt);
-    let response = ui.interact(rect, id, Sense::click());
-    describe(&response, Role::Button, true, name);
-    response.on_hover_cursor(CursorIcon::PointingHand)
+    let response = ui.interact(rect, id, clicks(works));
+    describe(&response, Role::Button, works, name);
+    if works {
+        response.on_hover_cursor(CursorIcon::PointingHand)
+    } else {
+        response
+    }
 }
 
 fn describe(response: &Response, kind: Role, works: bool, name: &str) {
@@ -43,7 +58,7 @@ pub fn only_when<R>(ui: &mut Ui, works: bool, content: impl FnOnce(&mut Ui) -> R
     ui.scope_builder(place, content).inner
 }
 
-fn is_available(ui: &Ui) -> bool {
+pub fn is_available(ui: &Ui) -> bool {
     let is_unavailable = |part: &egui::UiStack| part.tags().contains(UNAVAILABLE);
     !ui.stack().iter().any(is_unavailable)
 }
@@ -174,7 +189,7 @@ pub fn cover(painter: &egui::Painter, rect: Rect, picture: &TextureHandle) {
 }
 
 /// The part of a picture that fills `space`, in 0 to 1.
-fn cover_part(picture: Vec2, space: Vec2) -> Rect {
+pub fn cover_part(picture: Vec2, space: Vec2) -> Rect {
     if picture.min_elem() <= 0.0 || space.min_elem() <= 0.0 {
         return Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
     }

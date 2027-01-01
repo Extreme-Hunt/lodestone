@@ -4,6 +4,7 @@ pub mod clients;
 pub mod controller;
 pub mod feeds;
 pub mod files;
+pub mod gods;
 pub mod helper;
 pub mod http;
 pub mod instance;

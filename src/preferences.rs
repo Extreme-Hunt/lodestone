@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::clients::Client;
 use crate::feeds::Game;
+use crate::gods::{God, GodStyle};
 use crate::play_button::PlayButton;
 use crate::{files, log, platform};
 
@@ -106,6 +107,9 @@ pub struct Preferences {
     pub news_count: usize,
     pub theme: Theme,
     pub play_button: PlayButton,
+    /// Whose banner hangs in the window.
+    pub god: Option<God>,
+    pub god_style: GodStyle,
     pub background: Background,
     /// The name of the picture behind `Background::Own`.
     pub own_picture: Option<String>,
@@ -140,6 +144,8 @@ impl Default for Preferences {
             news_count: 6,
             theme: Theme::default(),
             play_button: PlayButton::default(),
+            god: None,
+            god_style: GodStyle::default(),
             background: Background::default(),
             own_picture: None,
             old_school_client: Client::RuneLite,
@@ -390,6 +396,8 @@ mod tests {
                 clicks: 12,
                 since: 20_819,
             },
+            god: Some(God::ZarosOsrs),
+            god_style: GodStyle::Temple,
             close_to_tray: true,
             runelite_jar: Some("/a/b.jar".into()),
             old_school_client: Client::Hdos,
@@ -478,6 +486,7 @@ mod tests {
             "account_order":["b","a"],
             "character_order":{"a":["a2","a1"],"b":7},
             "play_button":{"look":"golden","speed":"slowly","clicks":3},
+            "god":"nobody","god_style":"temple",
             "launch_commands":{"runelite":"a %command%","newer":"b %command%"}}"#;
         std::fs::write(&path, text).unwrap();
         let expected = Preferences {
@@ -489,6 +498,7 @@ mod tests {
                 clicks: 3,
                 ..Default::default()
             },
+            god_style: GodStyle::Temple,
             launch_commands: [(Client::RuneLite, "a %command%".into())].into(),
             ..Default::default()
         };

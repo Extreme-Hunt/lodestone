@@ -27,7 +27,7 @@ use crate::clients::Client;
 use crate::clients::launch::Front;
 use crate::clients::wrapper::{Wrapper, WrapperError};
 use crate::controller::{Command, Event, Finish};
-use crate::feeds::loader::{Got, Loader, Want};
+use crate::feeds::loader::{Got, Loader, Piece, Want};
 use crate::feeds::news::Post;
 use crate::feeds::notice::{Notice, Restart};
 use crate::feeds::servers::Servers;
@@ -272,6 +272,9 @@ pub struct LodestoneApp {
     servers_silent: BTreeMap<Game, u32>,
     restarts: BTreeMap<Game, Restart>,
     wall: Option<(Background, TextureHandle)>,
+    pub(super) god_pictures: HashMap<Piece, Picture>,
+    /// The page with the banners has scrolled to the one that hangs.
+    pub(super) god_found: bool,
     /// The background that is being loaded, and what to go back to.
     pub(super) wall_wanted: Option<Background>,
     /// A picture of the user's own is being read and copied.
@@ -294,7 +297,7 @@ pub struct LodestoneApp {
 
 impl LodestoneApp {
     pub fn new(ctx: &egui::Context, parts: Parts) -> Self {
-        theme::apply(ctx, parts.prefs.theme);
+        theme::apply(ctx, &parts.prefs);
         let mut app = Self {
             commands: parts.commands,
             events: parts.events,
@@ -352,6 +355,8 @@ impl LodestoneApp {
             servers_silent: BTreeMap::new(),
             restarts: BTreeMap::new(),
             wall: None,
+            god_pictures: HashMap::new(),
+            god_found: false,
             wall_wanted: None,
             copying_wall: false,
             previews: BTreeMap::new(),
@@ -374,9 +379,7 @@ impl LodestoneApp {
             app.take_lost(lost);
         }
         app.update_tray();
-        if app.prefs.background != Background::Plain {
-            app.loader.ask(Want::Wall(app.prefs.background));
-        }
+        app.ask_wall();
         // Also shown at news without a picture.
         app.loader.ask(Want::Preview(Background::Castle));
         app
@@ -667,6 +670,18 @@ impl LodestoneApp {
                 Want::Preview(wall) => {
                     self.previews.insert(wall, picture(got, "preview"));
                 }
+                Want::God(piece) => {
+                    let ready = match got {
+                        Some(Got::Symbol(symbol)) => {
+                            let size = [symbol.width() as usize, symbol.height() as usize];
+                            let image = ColorImage::from_rgba_unmultiplied(size, symbol.as_raw());
+                            let options = TextureOptions::LINEAR;
+                            Picture::Ready(ctx.load_texture("symbol", image, options))
+                        }
+                        got => picture(got, "banner"),
+                    };
+                    self.god_pictures.insert(piece, ready);
+                }
                 Want::Wall(wall) => self.take_wall(wall, picture(got, "wall")),
                 Want::NewWall(path) => {
                     self.copying_wall = false;
@@ -750,6 +765,14 @@ impl LodestoneApp {
         self.pictures.retain(|url, _| used.contains(&url));
     }
 
+    /// The chosen background, unless a banner covers it.
+    pub(super) fn ask_wall(&mut self) {
+        let is_seen = self.prefs.god.is_none() && self.prefs.background != Background::Plain;
+        if is_seen && self.wall.is_none() {
+            self.loader.ask(Want::Wall(self.prefs.background));
+        }
+    }
+
     fn take_wall(&mut self, wall: Background, picture: Picture) {
         let chosen = self.wall_wanted == Some(wall);
         if chosen {
@@ -775,7 +798,7 @@ impl LodestoneApp {
                 "Couldn’t load that background — check your connection. \
                  Your background hasn’t changed.",
             ),
-            // At start, such as when the file is gone. The choice stays: the
+            // Not just chosen, such as when the file is gone. The choice stays: the
             // next start tries again.
             _ => {}
         }
@@ -1383,6 +1406,7 @@ impl LodestoneApp {
         self.take_failures();
         self.load_what_is_due(&ctx);
         self.follow_wear(&ctx);
+        self.drop_god_pieces();
 
         let window = ui.max_rect();
         limit_zoom(&ctx, window.size());
@@ -1395,9 +1419,10 @@ impl LodestoneApp {
         body.min.y += self.update_bar(ui, body, is_first);
         let side = if wide { 310.0 } else { 270.0 };
         let (left, right) = body.split_left_right_at_x(body.right() - side);
-        match &self.wall {
-            Some((_, wall)) => widgets::cover(ui.painter(), body, wall),
-            None => surface::plain(ui.painter(), body),
+        match (self.prefs.god, &self.wall) {
+            (Some(god), _) => self.god_wall(ui.painter(), body, god),
+            (None, Some((_, wall))) => widgets::cover(ui.painter(), body, wall),
+            (None, None) => surface::plain(ui.painter(), body),
         }
         if self.prefs.simple_view {
             region(ui, "simple", body, |ui| self.simple_view(ui));
@@ -1407,7 +1432,9 @@ impl LodestoneApp {
             region(ui, "news", left, |ui| self.news(ui, wide));
         }
         // In a narrow window the tabs reach the middle.
-        super::top_bar::ornament(ui, bar, wide || self.prefs.simple_view);
+        if wide || self.prefs.simple_view {
+            self.ornament(ui, bar, body.top() == bar.bottom());
+        }
 
         self.dialogs(&ctx);
         self.messages(&ctx);
@@ -1552,7 +1579,7 @@ pub struct AlreadyOpen;
 
 impl AlreadyOpen {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        theme::apply(&cc.egui_ctx, Theme::default());
+        theme::apply(&cc.egui_ctx, &Preferences::default());
         Self
     }
 }

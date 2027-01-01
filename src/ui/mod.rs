@@ -3,6 +3,7 @@
 
 mod account;
 mod app;
+mod gods;
 mod messages;
 mod news;
 mod order;

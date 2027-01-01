@@ -117,6 +117,7 @@ fn settings() -> Window {
     std::fs::write(folder.join("js5-1.jcache"), vec![0; 3_000_000]).unwrap();
     std::fs::write(folder.join("Settings.jcache"), "login").unwrap();
     open_settings(&mut w, "RuneScape");
+    w.settle();
     w
 }
 
@@ -190,6 +191,7 @@ fn files_of_an_open_game_stay() {
 fn without_files_there_is_nothing_to_clear() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "RuneScape");
+    w.settle();
     assert!(!w.sees("Downloaded game files"));
 }
 

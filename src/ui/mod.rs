@@ -5,6 +5,7 @@ mod account;
 mod app;
 mod banner;
 mod gods;
+mod makeover;
 mod messages;
 mod news;
 mod order;

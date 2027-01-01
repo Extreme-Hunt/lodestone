@@ -23,6 +23,18 @@ pub enum GodWall {
     Rough,
 }
 
+impl GodWall {
+    pub const ALL: [GodWall; 3] = [GodWall::Smooth, GodWall::Stone, GodWall::Rough];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GodWall::Smooth => "Smooth wall",
+            GodWall::Stone => "Stone wall",
+            GodWall::Rough => "Rough wall",
+        }
+    }
+}
+
 /// Red, green and blue, as in `0xRRGGBB`.
 pub struct Colors {
     /// What stands out most in the symbol.

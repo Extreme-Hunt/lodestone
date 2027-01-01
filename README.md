@@ -7,13 +7,12 @@ account, then start any of your characters with one click, on Windows, Linux and
 |---|---|
 | ![Lodestone's window: the news of Old School RuneScape, and next to it the Play button with a menu of the characters of three accounts](docs/full-view.png) | ![The same window in the Old School theme: darker, with the small letters of that game](docs/full-view-old-school.png) |
 
-You choose the theme in **Settings**, under **General**. In the RuneScape theme Play wears with use: a little
-with every game you start, until it is new again next month. There you also choose how fast that goes, or one look that
-stays, from new to old.
+You choose how Lodestone looks in **Settings**, under **Makeover Mage**: click what you want to change in the small
+Lodestone there. In the RuneScape theme Play wears with use: a little with every game you start, until it is new again
+next month. You can also choose how fast that goes, or one look that stays, from new to old.
 
-Under **God banner** you can hang the banner of your god next to Play, out of 38. With the style **Temple** the whole
-window takes its colours. The wall behind it is smooth, of stone or rough, unless you
-chose a background.
+You can also hang the banner of your god next to Play, out of 38. With the style **Temple** the whole window takes its
+colours. The wall behind it is smooth, of stone or rough, or a background of your choice.
 
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
 a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.
@@ -194,7 +193,7 @@ Lodestone sends no usage data. It talks only to:
 | GitHub | The newer Lodestone when you press Update, and whether there is one: at the start and once a day. You can switch that off in Settings, General; then only when you press Check now in Settings, About |
 | Cloudflare | The "are you human" check on Jagex's sign-in page |
 | Steam | News of Dragonwilds with its pictures, when you open that tab |
-| framerusercontent.com, which hosts Jagex's website | The official wall, when you open the Background settings or use it |
+| framerusercontent.com, which hosts Jagex's website | The official wall, when you open **Background** under Makeover Mage or use it |
 
 Like any website, these see your internet address, but no account details with the
 news. The games connect to their own servers.

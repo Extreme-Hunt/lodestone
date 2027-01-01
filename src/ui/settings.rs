@@ -13,40 +13,36 @@ use eframe::egui::{
 
 use super::app::{Check, Dialog, Draft, LodestoneApp, Pick, Picture, Task};
 use super::order::Order;
-use super::play_panel::{STEAM, choices, paint_play};
+use super::play_panel::{STEAM, choices};
 use super::{surface, theme, widgets};
 use crate::clients::{Client, wrapper};
 use crate::controller::Command;
 use crate::feeds::Game;
-use crate::feeds::loader::Want;
 use crate::platform;
-use crate::play_button::{Look, Renewal, Speed};
-use crate::preferences::{Background, NEWS_COUNTS, Theme};
+use crate::preferences::NEWS_COUNTS;
 
 /// Long enough to see that something happened.
 const CHECK_SECONDS: f64 = 1.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Page {
+    Makeover,
     General,
-    God,
     Characters,
     SimpleView,
     StartAndClose,
-    Background,
     OldSchool,
     RuneScape,
     Dragonwilds,
     About,
 }
 
-const PAGES: [(Page, &str); 10] = [
+const PAGES: [(Page, &str); 9] = [
+    (Page::Makeover, "Makeover Mage"),
     (Page::General, "General"),
-    (Page::God, "God banner"),
     (Page::Characters, "Characters"),
     (Page::SimpleView, "Quick launch"),
     (Page::StartAndClose, "Startup and closing"),
-    (Page::Background, "Background"),
     (Page::OldSchool, "Old School"),
     (Page::RuneScape, "RuneScape"),
     (Page::Dragonwilds, "Dragonwilds"),
@@ -139,7 +135,12 @@ pub(super) fn pane(ui: &mut Ui, rect: Rect, name: &str, content: impl FnOnce(&mu
 }
 
 /// A row of choices for one value.
-fn choose<T: Copy + PartialEq>(ui: &mut Ui, label: &str, all: &[(T, &str)], value: &mut T) {
+pub(super) fn choose<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    label: &str,
+    all: &[(T, &str)],
+    value: &mut T,
+) {
     let names: Vec<_> = all.iter().map(|(_, name)| (*name, *name)).collect();
     let now = all.iter().position(|(one, _)| one == value).unwrap_or(0);
     if let Some(chosen) = choices(ui, label, &names, now) {
@@ -184,7 +185,7 @@ pub(super) fn entry(ui: &mut Ui, title: &str, detail: &str, action: impl FnOnce(
 impl LodestoneApp {
     pub(super) fn settings_dialog(&mut self, ctx: &egui::Context, mut page: Page) {
         let before = page;
-        let size = vec2(780.0, 550.0);
+        let size = vec2(900.0, 690.0);
         let take_keyboard = std::mem::take(&mut self.focus_dialog);
         let close = dialog(ctx, "Launcher settings", size, take_keyboard, |ui, rect| {
             let (left, right) = rect.split_left_right_at_x(rect.left() + SECTIONS);
@@ -205,12 +206,11 @@ impl LodestoneApp {
                 }
             });
             pane(ui, right, PAGES[page as usize].1, |ui| match page {
+                Page::Makeover => self.makeover(ui),
                 Page::General => self.general(ui),
-                Page::God => self.god_page(ui),
                 Page::Characters => self.characters(ui),
                 Page::SimpleView => self.simple_view_page(ui),
                 Page::StartAndClose => self.start_and_close(ui),
-                Page::Background => self.backgrounds(ui),
                 Page::OldSchool => self.old_school(ui),
                 Page::RuneScape => self.runescape(ui),
                 Page::Dragonwilds => {
@@ -388,20 +388,6 @@ impl LodestoneApp {
 
     fn general(&mut self, ui: &mut Ui) {
         let before = self.prefs.clone();
-        ui.label("Theme");
-        ui.add_space(6.0);
-        let themes = [
-            (Theme::RuneScape, "RuneScape"),
-            (Theme::OldSchool, "Old School"),
-        ];
-        choose(ui, "Theme", &themes, &mut self.prefs.theme);
-        if self.prefs.theme != before.theme {
-            theme::apply(ui.ctx(), &self.prefs);
-            ui.ctx().request_repaint();
-        }
-        ui.add_space(12.0);
-        self.play_look(ui);
-        ui.add_space(8.0);
         let notices = "Show maintenance notices";
         if widgets::checkbox(ui, before.show_notices, notices).clicked() {
             self.prefs.show_notices ^= true;
@@ -427,200 +413,6 @@ impl LodestoneApp {
         });
         if self.prefs != before {
             self.save_preferences();
-        }
-    }
-
-    /// How worn Play looks. Whoever calls this saves it.
-    fn play_look(&mut self, ui: &mut Ui) {
-        ui.label("Play button");
-        ui.add_space(6.0);
-        // Not that of before this frame: the theme may have just changed.
-        if self.prefs.theme == Theme::OldSchool {
-            ui.label(small("Only wears in the RuneScape theme"));
-            return;
-        }
-        // The settings are in front of the real one. As wide as that is.
-        let size = vec2(244.0, 62.0);
-        let (example, _) = ui.allocate_exact_size(size, Sense::hover());
-        paint_play(ui, example, "Play", true, false, None, self.wearing.shown);
-        ui.add_space(10.0);
-        let button = &mut self.prefs.play_button;
-        let looks = [
-            (Look::New, "New"),
-            (Look::LightlyUsed, "Lightly used"),
-            (Look::Worn, "Worn"),
-            (Look::Old, "Old"),
-            (Look::WearsWithUse, "Wears with use"),
-        ];
-        choose(ui, "Play button", &looks, &mut button.look);
-        if button.look != Look::WearsWithUse {
-            return;
-        }
-        ui.add_space(10.0);
-        ui.label("How fast it wears");
-        ui.add_space(6.0);
-        let speeds = [
-            (Speed::Slowly, "Slowly"),
-            (Speed::Normally, "Normally"),
-            (Speed::Quickly, "Quickly"),
-        ];
-        choose(ui, "How fast it wears", &speeds, &mut button.speed);
-        let clicks = button.speed.clicks();
-        ui.label(small(format!("Old after starting {clicks} games")));
-        ui.add_space(10.0);
-        ui.label("New again");
-        ui.add_space(6.0);
-        let renewals = [
-            (Renewal::EveryWeek, "Every week"),
-            (Renewal::EveryMonth, "Every month"),
-            (Renewal::Never, "Never"),
-        ];
-        let mut renewal = button.renewal;
-        choose(ui, "New again", &renewals, &mut renewal);
-        if renewal != button.renewal {
-            button.choose_renewal(renewal, (self.today)());
-        }
-        ui.label(small(match button.renewal {
-            Renewal::EveryWeek => "On Monday",
-            Renewal::EveryMonth => "On the first day of the month",
-            Renewal::Never => "Once old, it stays old",
-        }));
-    }
-
-    fn backgrounds(&mut self, ui: &mut Ui) {
-        let width = (ui.available_width() - 24.0) / 3.0;
-        for row in Background::ALL.chunks(3) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                for wall in row {
-                    self.tile(ui, *wall, width);
-                }
-            });
-            ui.add_space(6.0);
-        }
-        let text = if self.wall_wanted.is_some() {
-            "Loading…"
-        } else if self.prefs.background.is_official() {
-            "Artwork by Jagex. Lodestone doesn’t include it."
-        } else {
-            ""
-        };
-        ui.label(RichText::new(text).color(theme::now().soft_text));
-    }
-
-    fn tile(&mut self, ui: &mut Ui, wall: Background, width: f32) {
-        let is_chosen = self.prefs.background == wall;
-        let own = self.prefs.own_picture.clone();
-        let (name, detail) = match wall {
-            Background::Plain if self.prefs.god.is_some() => ("None", "Your god’s wall".into()),
-            Background::Plain => ("Plain", String::new()),
-            Background::Castle => ("Castle wall", String::new()),
-            Background::Ruin => ("Torchlit ruin", String::new()),
-            Background::GreenRuin => ("Green ruin", String::new()),
-            Background::TealRuin => ("Teal ruin", String::new()),
-            Background::BlueRuin => ("Blue ruin", String::new()),
-            Background::PurpleRuin => ("Purple ruin", String::new()),
-            Background::PinkRuin => ("Pink ruin", String::new()),
-            Background::Official => ("Official wall", "From Jagex’s site".into()),
-            Background::OfficialTorches => ("Official torches", "From Jagex’s site".into()),
-            Background::Own if is_chosen => ("Your own image", "Click to change".into()),
-            Background::Own => (
-                "Your own image",
-                own.clone().unwrap_or_else(|| "JPG, PNG or WebP".into()),
-            ),
-        };
-        let picture_height = width * 9.0 / 16.0;
-        let size = vec2(width, picture_height + 54.0);
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        let spoken = format!("{name} {detail}");
-        response.widget_info(|| WidgetInfo::labeled(Role::RadioButton, true, spoken.trim_end()));
-        widgets::chosen(&response, Role::RadioButton, is_chosen);
-        ui.painter().rect_filled(rect, 0.0, theme::now().plate);
-        let picture = rect.with_max_y(rect.top() + picture_height).shrink(2.0);
-        self.preview(ui, wall, picture, own.is_some());
-
-        let text = Rect::from_min_max(pos2(rect.left(), picture.bottom()), rect.max);
-        let text = text.shrink2(vec2(9.0, 5.0));
-        let (first, second) = text.split_top_bottom_at_fraction(0.5);
-        let title = theme::semibold(16.0);
-        widgets::line_in(ui, first, Align::Min, name, title, theme::now().text);
-        let small = theme::regular(14.0);
-        widgets::line_in(
-            ui,
-            second,
-            Align::Min,
-            &detail,
-            small,
-            theme::now().weak_text,
-        );
-        let (thick, color) = match (is_chosen, response.hovered()) {
-            (true, _) => (3.0, theme::now().link),
-            (false, true) => (2.0, theme::now().frame_hover),
-            (false, false) => (2.0, theme::now().inner_frame),
-        };
-        if is_chosen {
-            let at = pos2(text.right() - 6.0, first.center().y);
-            widgets::tick(ui.painter(), at, theme::now().gold);
-        }
-        let stroke = Stroke::new(thick, color);
-        ui.painter()
-            .rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
-        widgets::focus_ring(ui, &response);
-
-        if !response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            return;
-        }
-        let is_settled = is_chosen && self.wall_wanted.is_none();
-        let is_there = self.wall_shown() == Some(wall);
-        if wall == Background::Own && self.copying_wall {
-            self.wall_wanted = Some(wall);
-        } else if wall == Background::Own && (own.is_none() || is_settled) {
-            if !self.is_picking() {
-                self.pick = Some(Pick::Wall);
-            }
-        } else if is_settled && is_there {
-            self.choose_wall(Background::Plain);
-        } else {
-            self.choose_wall(wall);
-        }
-    }
-
-    fn preview(&mut self, ui: &Ui, wall: Background, rect: Rect, have_own: bool) {
-        if wall == Background::Plain {
-            match self.prefs.god {
-                Some(god) => self.god_wall(ui.painter(), rect, god),
-                None => surface::plain(ui.painter(), rect),
-            }
-            return;
-        }
-        ui.painter().rect_filled(rect, 0.0, theme::now().menu);
-        if wall == Background::Own && !have_own {
-            let stroke = Stroke::new(2.5, theme::now().gold);
-            let (center, arm) = (rect.center(), 11.0);
-            ui.painter()
-                .hline(center.x - arm..=center.x + arm, center.y, stroke);
-            ui.painter()
-                .vline(center.x, center.y - arm..=center.y + arm, stroke);
-            return;
-        }
-        let preview = self.previews.entry(wall).or_insert_with(|| {
-            self.loader.ask(Want::Preview(wall));
-            Picture::Loading
-        });
-        match preview {
-            Picture::Ready(picture) => widgets::cover(ui.painter(), rect, picture),
-            Picture::Loading => {}
-            Picture::Failed => {
-                let font = theme::regular(14.0);
-                widgets::line_in(
-                    ui,
-                    rect,
-                    Align::Center,
-                    "No preview",
-                    font,
-                    theme::now().soft_text,
-                );
-            }
         }
     }
 

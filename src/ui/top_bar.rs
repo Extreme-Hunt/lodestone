@@ -60,9 +60,13 @@ impl LodestoneApp {
     /// bar. With a banner the symbol is in the stone. It is smaller when a
     /// notice is right below it.
     pub(super) fn ornament(&mut self, ui: &egui::Ui, bar: Rect, has_room: bool) {
-        let painter = ui.painter();
         let center = bar.with_min_y(bar.bottom() - EDGE).center();
         let size = if has_room { 24.0 } else { 13.5 };
+        self.stone(ui.painter(), center, size, 1.0);
+    }
+
+    /// `scale` is for the needles.
+    pub(super) fn stone(&mut self, painter: &egui::Painter, center: Pos2, size: f32, scale: f32) {
         let shape = |points: Vec<Pos2>, color, stroke| {
             painter.add(Shape::convex_polygon(points, color, stroke));
         };
@@ -70,13 +74,14 @@ impl LodestoneApp {
             for (half, color) in [-4.5, 4.5].into_iter().zip(theme::now().needle) {
                 // From under the frame.
                 let needle = [(-2.7, 0.0), (7.0, half), (72.5, 0.0)];
-                let needle = needle.map(|(x, y)| center + vec2((size + x) * side, y));
+                let needle =
+                    needle.map(|(x, y)| center + vec2((size + x * scale) * side, y * scale));
                 shape(needle.to_vec(), color, Stroke::NONE);
             }
         }
         let corner = |n: i32| center + size * egui::Vec2::angled((n as f32 + 0.5) * TAU / 6.0);
         let corners = (0..6).map(corner).collect();
-        let frame = Stroke::new(1.8, theme::now().needle[0]);
+        let frame = Stroke::new(1.8 * scale.sqrt(), theme::now().needle[0]);
         let Some(god) = self.prefs.god else {
             shape(corners, Color32::from_gray(0x1B), frame);
             return cube(painter, center, size / 67.5);

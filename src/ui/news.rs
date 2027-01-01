@@ -245,6 +245,19 @@ impl LodestoneApp {
         }
     }
 
+    /// That of the newest post, for the example in the settings.
+    pub(super) fn newest_picture(&self, painter: &egui::Painter, rect: Rect) {
+        painter.rect_filled(rect, 0.0, theme::now().menu);
+        let newest = match self.news.get(&self.prefs.game).map(|news| &news.feed) {
+            Some(Feed::Posts(posts)) => posts.first(),
+            _ => None,
+        };
+        let url = newest.and_then(|post| post.picture.as_ref());
+        if let Some(Picture::Ready(picture)) = url.and_then(|url| self.pictures.get(url)) {
+            widgets::cover(painter, rect, picture);
+        }
+    }
+
     /// Asks for the picture the first time it is on screen.
     fn picture(&mut self, ui: &Ui, rect: Rect, post: Option<&Post>) {
         ui.painter().rect_filled(rect, 0.0, theme::now().menu);

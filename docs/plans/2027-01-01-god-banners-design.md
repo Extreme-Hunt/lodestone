@@ -36,6 +36,8 @@ Not included: a banner for each character, and a theme or god that follows the o
 
 - While RuneLite downloads, the cloth comes down with it, from a roll that gets thinner. It follows the real percentage
   calmly: never ahead of it and never back.
+- The roll lies in front of the cloth, so its front turns down while it comes down, exactly as far as the cloth it lays
+  down: a thinner roll turns faster. Rolling up is the same the other way round.
 - After 5 seconds without data, Play says "Waiting for data…". After 30 seconds Lodestone stops, as it does now, and
   the banner hangs again, with the message that exists today.
 - Choosing another god drops its banner in about a second.

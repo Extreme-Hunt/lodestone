@@ -306,7 +306,12 @@ fn palette(skin: Skin) -> Palette {
     let quiet = theme.unavailable.text;
     let play = if is_flat {
         Play {
-            face: banner.main,
+            // Also under the quieter text of when it is unavailable.
+            face: Face {
+                top: readable(banner.main.top, quiet),
+                bottom: readable(banner.main.bottom, quiet),
+                ..banner.main
+            },
             hot: banner.main_hot,
             ..theme.play
         }
@@ -625,7 +630,12 @@ mod tests {
                 (p.soft_text, p.other.top),
                 (p.play.face.text, p.play.left),
             ];
-            for (text, back) in on_dark.chain(on_faces).chain(others) {
+            // Only the Old School theme keeps the colours of Play when it is unavailable.
+            let unavailable = [p.play.face.top, p.play.left]
+                .into_iter()
+                .filter(|_| skin.theme == Theme::OldSchool)
+                .map(|back| (p.soft_text, back));
+            for (text, back) in on_dark.chain(on_faces).chain(others).chain(unavailable) {
                 let found = contrast(text, back);
                 assert!(found >= READABLE, "{skin:?}: {text:?} on {back:?}: {found}");
             }

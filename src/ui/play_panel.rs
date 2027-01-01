@@ -502,15 +502,17 @@ pub(super) fn paint_play(
     wear: f32,
 ) {
     let painter = ui.painter();
-    let color = surface::play(painter, rect, lit, hot, progress, wear);
     let face = rect.shrink(4.0);
     let width = face.width() - 8.0;
-    let line = |text: &str, font| widgets::lines(ui, text, font, color, width, 1);
+    let line = |text: &str, font, color| widgets::lines(ui, text, font, color, width, 1);
     // A download keeps the size that also fits its end.
     let longest = progress.map_or(text, |_| "Downloading 100%");
     let mut fonts = theme::carved_or_smaller(22.0);
-    let font = fonts.find(|font| !line(longest, font.clone()).elided);
-    let galley = line(text, font.unwrap_or_else(|| theme::semibold(14.0)));
+    let font = fonts.find(|font| !line(longest, font.clone(), theme::DARK_TEXT).elided);
+    let font = font.unwrap_or_else(|| theme::semibold(14.0));
+    let text_width = line(longest, font.clone(), theme::DARK_TEXT).size().x;
+    let color = surface::play(painter, rect, lit, hot, progress, wear, text_width);
+    let galley = line(text, font, color);
     let at = face.center() - galley.size() / 2.0;
     painter.galley(at, galley, color);
 }

@@ -56,7 +56,7 @@ pub struct PlayButton {
     pub renewal: Renewal,
     /// Since it was new.
     pub clicks: u32,
-    /// The day of the first of those clicks.
+    /// The day from which the time until it is new counts.
     pub since: i64,
 }
 
@@ -77,21 +77,26 @@ impl PlayButton {
         if self.look != Look::WearsWithUse {
             return;
         }
-        if self.clicks == 0 {
+        // The clock was far ahead. Without this it would stay worn until then.
+        // A day is nothing: in another time zone it may still be yesterday.
+        let was_ahead = self.since > today + 1;
+        if self.clicks == 0 || was_ahead {
             self.since = today;
         }
         self.clicks = self.clicks.saturating_add(1);
+    }
+
+    /// Counts from today. Otherwise a look at the other choices could make it
+    /// new at once.
+    pub fn choose_renewal(&mut self, renewal: Renewal, today: i64) {
+        self.renewal = renewal;
+        self.since = today;
     }
 
     /// Makes it new when its time has come. Returns whether anything changed.
     pub fn renew(&mut self, today: i64) -> bool {
         if self.clicks == 0 {
             return false;
-        }
-        // The clock was ahead. Without this it would stay worn until then.
-        if self.since > today {
-            self.since = today;
-            return true;
         }
         let period = match self.renewal {
             Renewal::EveryWeek => week,
@@ -223,12 +228,34 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_clock_neither_renews_nor_stops_renewing() {
+    fn a_clock_that_was_behind_for_a_while_changes_nothing() {
+        let mut button = used(Renewal::EveryWeek, NEW_YEAR);
+        let before = button.clone();
+        assert!(!button.renew(NEW_YEAR - 4_000));
+        assert!(!button.renew(NEW_YEAR));
+        assert_eq!(button, before);
+        // West on a Monday it is Sunday again.
+        let mut button = used(Renewal::EveryWeek, NEW_YEAR + 3);
+        button.click(NEW_YEAR + 2);
+        assert!(!button.renew(NEW_YEAR + 3));
+        assert_eq!(button.clicks, 8);
+    }
+
+    #[test]
+    fn a_clock_that_was_far_ahead_does_not_stop_renewing() {
         let mut button = used(Renewal::EveryWeek, NEW_YEAR + 5_000);
-        button.renew(NEW_YEAR);
-        assert_eq!(button.clicks, 7);
+        assert!(!button.renew(NEW_YEAR));
+        button.click(NEW_YEAR);
+        assert_eq!(button.clicks, 8);
         assert!(button.renew(NEW_YEAR + 3));
-        assert_eq!(button.clicks, 0);
+    }
+
+    #[test]
+    fn another_renewal_counts_from_the_day_it_was_chosen() {
+        let mut button = used(Renewal::Never, NEW_YEAR - 90);
+        button.choose_renewal(Renewal::EveryWeek, NEW_YEAR);
+        assert!(!button.renew(NEW_YEAR));
+        assert!(button.renew(NEW_YEAR + 3));
     }
 
     #[test]

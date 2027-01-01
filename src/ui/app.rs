@@ -210,7 +210,7 @@ pub struct LodestoneApp {
     /// The worker, to let it finish. Shared with who opened the window.
     finish: SharedFinish,
     open_address: OpenAddress,
-    today: Today,
+    pub(super) today: Today,
     pub(super) less_motion: Arc<AtomicBool>,
     /// What Play looks like now.
     pub(super) wearing: Wearing,
@@ -1121,7 +1121,6 @@ impl LodestoneApp {
         }
         self.message = None;
         self.starts.push_back(start);
-        self.wear_play();
         if self.task.is_none() {
             self.start_next();
         }
@@ -1167,7 +1166,9 @@ impl LodestoneApp {
                 wrapper,
             },
         };
-        if self.commands.send(command).is_err() {
+        if self.commands.send(command).is_ok() {
+            self.wear_play();
+        } else {
             self.stop_without_worker();
         }
     }

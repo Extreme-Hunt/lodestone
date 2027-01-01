@@ -43,25 +43,42 @@ pub fn dull(color: Color32, wear: f32) -> Color32 {
     color.lerp_to_gamma(hex(0x8A7350), 0.27 * wear)
 }
 
+/// So much in the middle of `FACE` is free of cracks.
+const FREE: f32 = 156.0;
+
+/// How clear the wear can be: only faint when a text this wide reaches it.
+pub fn strength(text: f32, face: f32) -> f32 {
+    if text > FREE * face / FACE.x {
+        0.35
+    } else {
+        1.0
+    }
+}
+
 /// Over the face of the button, behind its text.
-pub fn on_face(painter: &Painter, face: Rect, wear: f32) {
+pub fn on_face(painter: &Painter, face: Rect, wear: f32, strength: f32) {
     if wear <= 0.0 {
         return;
     }
     let ink = Ink::new(painter, face);
     let mut mesh = Mesh::default();
     for patch in &PATCHES {
-        ink.patch(&mut mesh, patch, wear);
+        ink.patch(&mut mesh, patch, wear * strength);
     }
     for (scratch, grown) in scratches(wear) {
         for (by, color) in [(vec2(0.3, 0.6), LIGHT), (Vec2::ZERO, DARK)] {
-            ink.ribbon(&mut mesh, scratch, by, color.gamma_multiply(0.23 * grown));
+            ink.ribbon(
+                &mut mesh,
+                scratch,
+                by,
+                color.gamma_multiply(0.23 * grown * strength),
+            );
         }
     }
     for crack in cracks(wear) {
         for (by, color) in [
-            (vec2(0.5, 0.7), LIGHT.gamma_multiply(0.3)),
-            (Vec2::ZERO, DARK.gamma_multiply(0.74)),
+            (vec2(0.5, 0.7), LIGHT.gamma_multiply(0.3 * strength)),
+            (Vec2::ZERO, DARK.gamma_multiply(0.74 * strength)),
         ] {
             ink.ribbon(&mut mesh, &crack, by, color);
         }
@@ -481,12 +498,21 @@ mod tests {
     }
 
     #[test]
-    fn no_crack_or_scratch_runs_behind_the_word_play() {
+    fn no_crack_runs_behind_the_text() {
         let lines = cracks(1.0).chain(scratches(1.0).map(|(line, _)| line.to_vec()));
         for point in lines.flatten() {
             let from_middle = (point.at.x - FACE.x / 2.0).abs();
+            // "Play" is less wide.
             assert!(from_middle > 34.0, "{point:?}");
         }
+        for point in cracks(1.0).flatten() {
+            let from_middle = (point.at.x - FACE.x / 2.0).abs();
+            assert!(from_middle > FREE / 2.0, "{point:?}");
+        }
+        // Behind a longer text they are only faint.
+        assert_eq!(strength(FREE - 1.0, FACE.x), 1.0);
+        assert!(strength(FREE + 1.0, FACE.x) < 0.4);
+        assert!(strength(FREE - 1.0, FACE.x / 2.0) < 0.4);
     }
 
     #[test]

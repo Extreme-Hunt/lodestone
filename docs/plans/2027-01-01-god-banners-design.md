@@ -46,7 +46,7 @@ General gets **Play button**: New, **Lightly used** (default), Worn, Old, or **W
 button is above the choices, because the settings cover the real one.
 
 - New has no cracks at all. The other three get duller, with more rubbed edges and two, three and four thin cracks. Away
-  from the text, and in a darker shade of the button's own colour. The cracks of today go.
+  from "Play" and only faint behind a longer text, and in a darker shade of the button's own colour. The cracks of today go.
 - With "Wears with use" two more choices appear:
   - **How fast it wears**: Slowly, Normally (default) or Quickly: old after 300, 100 or 30 clicks.
   - **New again**: Every week (default, on Monday), Every month (on the first day), or Never. In the time zone of the
@@ -80,7 +80,8 @@ button is above the choices, because the settings cover the real one.
 ## When something goes wrong
 
 - A symbol that can't be read: the cloth hangs without it, and the log says so.
-- The clock goes back: the count stays. Only a later week or month makes the button new.
+- The clock goes back: the count stays. Only a later week or month makes the button new. Choosing another moment for
+  that counts from today, so looking at the choices never wipes the count.
 - The count can't be saved: as with every other choice, the log says so and the button keeps wearing until Lodestone
   closes.
 

@@ -2226,7 +2226,20 @@ fn starting_a_game_wears_play_wherever_it_is_started() {
     w.click("Quick launch");
     w.click("Play RuneLite as Copperling");
     w.click("Play RuneLite as Lone Pine");
+    // The second one still waits.
+    assert_eq!(w.preferences().play_button.clicks, 3);
+    w.tell([Event::Idle]);
     assert_eq!(w.preferences().play_button.clicks, 4);
+
+    // Nothing starts with a launch command that was damaged by hand.
+    let damaged = Preferences {
+        launch_commands: [(Client::RuneLite, "\"".into())].into(),
+        ..Default::default()
+    };
+    let mut w = wearing(0, damaged);
+    w.click("Play");
+    assert!(w.sees("The launch command in Settings can’t be used"));
+    assert_eq!(w.preferences().play_button.clicks, 0);
 
     // Signing in starts nothing, and a fixed look and the other theme don't count.
     let mut w = wearing(0, Preferences::default());
@@ -2284,6 +2297,7 @@ fn the_play_button_is_chosen_in_the_settings() {
         look: Look::WearsWithUse,
         speed: Speed::Slowly,
         renewal: Renewal::EveryMonth,
+        since: FRIDAY,
         ..Default::default()
     };
     assert_eq!(w.preferences().play_button, expected);

@@ -465,7 +465,11 @@ impl LodestoneApp {
             (Renewal::EveryMonth, "Every month"),
             (Renewal::Never, "Never"),
         ];
-        choose(ui, "New again", &renewals, &mut button.renewal);
+        let mut renewal = button.renewal;
+        choose(ui, "New again", &renewals, &mut renewal);
+        if renewal != button.renewal {
+            button.choose_renewal(renewal, (self.today)());
+        }
         ui.label(small(match button.renewal {
             Renewal::EveryWeek => "On Monday",
             Renewal::EveryMonth => "On the first day of the month",

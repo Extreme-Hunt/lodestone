@@ -65,7 +65,9 @@
    - [x] Design approved
    - [x] [Plan](plans/2027-01-01-play-button-plan.md) for the Play button
    - [x] Play button: four looks, and wear with its settings
-   - [ ] Play button: review, and tried by hand
+   - [x] Play button: one reviewer, nothing important, 5 small points. Known and left: a click on Dragonwilds counts also
+     when Steam then doesn't open
+   - [ ] Play button: tried by hand (smoke test P56 and P57)
    - [ ] Plan for the gods
    - [ ] Gods: pictures, page in Settings, Banner and Temple
    - [ ] Unrolling

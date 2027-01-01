@@ -121,7 +121,7 @@ pub fn choice(painter: &Painter, rect: Rect, is_chosen: bool, is_hot: bool) -> C
 }
 
 /// The large button to start a game, with its `wear` from 0 to 1. Returns the
-/// colour of its text.
+/// colour of its text, which is `text_width` wide.
 pub fn play(
     painter: &Painter,
     rect: Rect,
@@ -129,6 +129,7 @@ pub fn play(
     is_hot: bool,
     progress: Option<f32>,
     wear: f32,
+    text_width: f32,
 ) -> Color32 {
     let now = theme::now();
     let left_over = |face: Rect| {
@@ -163,7 +164,8 @@ pub fn play(
     if let Some(left) = left_over(face) {
         painter.rect_filled(left, 0.0, dull(0xA98A50));
     }
-    wear::on_face(painter, face, wear);
+    let strength = wear::strength(text_width, face.width());
+    wear::on_face(painter, face, wear, strength);
     theme::DARK_TEXT
 }
 

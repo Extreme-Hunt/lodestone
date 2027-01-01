@@ -154,7 +154,8 @@ impl LodestoneApp {
         response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &text));
         let (hot, down) = (response.hovered(), response.is_pointer_button_down_on());
         let is_hot = works && hot && !down;
-        paint_play(ui, rect, &text, works || ours, is_hot, progress);
+        let wear = self.wearing.shown;
+        paint_play(ui, rect, &text, works || ours, is_hot, progress, wear);
         widgets::focus_ring(ui, &response);
         if !works {
             response.on_hover_text(match play {
@@ -491,9 +492,17 @@ fn panel_link(ui: &mut Ui, text: &str) -> bool {
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
-fn paint_play(ui: &Ui, rect: Rect, text: &str, lit: bool, hot: bool, progress: Option<f32>) {
+pub(super) fn paint_play(
+    ui: &Ui,
+    rect: Rect,
+    text: &str,
+    lit: bool,
+    hot: bool,
+    progress: Option<f32>,
+    wear: f32,
+) {
     let painter = ui.painter();
-    let color = surface::play(painter, rect, lit, hot, progress);
+    let color = surface::play(painter, rect, lit, hot, progress, wear);
     let face = rect.shrink(4.0);
     let width = face.width() - 8.0;
     let line = |text: &str, font| widgets::lines(ui, text, font, color, width, 1);

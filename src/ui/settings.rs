@@ -13,13 +13,14 @@ use eframe::egui::{
 
 use super::app::{Check, Dialog, Draft, LodestoneApp, Pick, Picture, Task};
 use super::order::Order;
-use super::play_panel::{STEAM, choices};
+use super::play_panel::{STEAM, choices, paint_play};
 use super::{surface, theme, widgets};
 use crate::clients::{Client, wrapper};
 use crate::controller::Command;
 use crate::feeds::Game;
 use crate::feeds::loader::Want;
 use crate::platform;
+use crate::play_button::{Look, Renewal, Speed};
 use crate::preferences::{Background, NEWS_COUNTS, Theme};
 
 /// Long enough to see that something happened.
@@ -127,6 +128,15 @@ pub(super) fn pane(ui: &mut Ui, rect: Rect, name: &str, content: impl FnOnce(&mu
             .content_margin(egui::Margin::symmetric(22, 18))
             .show(ui, content);
     });
+}
+
+/// A row of choices for one value.
+fn choose<T: Copy + PartialEq>(ui: &mut Ui, label: &str, all: &[(T, &str)], value: &mut T) {
+    let names: Vec<_> = all.iter().map(|(_, name)| (*name, *name)).collect();
+    let now = all.iter().position(|(one, _)| one == value).unwrap_or(0);
+    if let Some(chosen) = choices(ui, label, &names, now) {
+        *value = all[chosen].0;
+    }
 }
 
 /// An explanation.
@@ -370,14 +380,17 @@ impl LodestoneApp {
         let before = self.prefs.clone();
         ui.label("Theme");
         ui.add_space(6.0);
-        let all = [Theme::RuneScape, Theme::OldSchool];
-        let names = ["RuneScape", "Old School"].map(|name| (name, name));
-        let now = all.iter().position(|t| *t == before.theme).unwrap_or(0);
-        if let Some(chosen) = choices(ui, "Theme", &names, now) {
-            self.prefs.theme = all[chosen];
-            theme::apply(ui.ctx(), all[chosen]);
+        let themes = [
+            (Theme::RuneScape, "RuneScape"),
+            (Theme::OldSchool, "Old School"),
+        ];
+        choose(ui, "Theme", &themes, &mut self.prefs.theme);
+        if self.prefs.theme != before.theme {
+            theme::apply(ui.ctx(), self.prefs.theme);
             ui.ctx().request_repaint();
         }
+        ui.add_space(12.0);
+        self.play_look(ui);
         ui.add_space(8.0);
         let notices = "Show maintenance notices";
         if widgets::checkbox(ui, before.show_notices, notices).clicked() {
@@ -405,6 +418,59 @@ impl LodestoneApp {
         if self.prefs != before {
             self.save_preferences();
         }
+    }
+
+    /// How worn Play looks. Whoever calls this saves it.
+    fn play_look(&mut self, ui: &mut Ui) {
+        ui.label("Play button");
+        ui.add_space(6.0);
+        // Not that of before this frame: the theme may have just changed.
+        if self.prefs.theme == Theme::OldSchool {
+            ui.label(small("Only wears in the RuneScape theme"));
+            return;
+        }
+        // The settings are in front of the real one. As wide as that is.
+        let size = vec2(244.0, 62.0);
+        let (example, _) = ui.allocate_exact_size(size, Sense::hover());
+        paint_play(ui, example, "Play", true, false, None, self.wearing.shown);
+        ui.add_space(10.0);
+        let button = &mut self.prefs.play_button;
+        let looks = [
+            (Look::New, "New"),
+            (Look::LightlyUsed, "Lightly used"),
+            (Look::Worn, "Worn"),
+            (Look::Old, "Old"),
+            (Look::WearsWithUse, "Wears with use"),
+        ];
+        choose(ui, "Play button", &looks, &mut button.look);
+        if button.look != Look::WearsWithUse {
+            return;
+        }
+        ui.add_space(10.0);
+        ui.label("How fast it wears");
+        ui.add_space(6.0);
+        let speeds = [
+            (Speed::Slowly, "Slowly"),
+            (Speed::Normally, "Normally"),
+            (Speed::Quickly, "Quickly"),
+        ];
+        choose(ui, "How fast it wears", &speeds, &mut button.speed);
+        let clicks = button.speed.clicks();
+        ui.label(small(format!("Old after starting {clicks} games")));
+        ui.add_space(10.0);
+        ui.label("New again");
+        ui.add_space(6.0);
+        let renewals = [
+            (Renewal::EveryWeek, "Every week"),
+            (Renewal::EveryMonth, "Every month"),
+            (Renewal::Never, "Never"),
+        ];
+        choose(ui, "New again", &renewals, &mut button.renewal);
+        ui.label(small(match button.renewal {
+            Renewal::EveryWeek => "On Monday",
+            Renewal::EveryMonth => "On the first day of the month",
+            Renewal::Never => "Once old, it stays old",
+        }));
     }
 
     fn backgrounds(&mut self, ui: &mut Ui) {

@@ -66,6 +66,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P53 | Flatpak: a news item, Dragonwilds, and your own background | the browser, Steam and the desktop's file window open | n/a | |
 | P54 | Flatpak: start Lodestone when you sign in; restart the computer | the desktop may ask first; Lodestone opens by itself | n/a | |
 | P55 | Flatpak: install a newer file over it | the accounts and settings are still there | n/a | |
+| P56 | Settings, General, Play button: choose each look, then Wears with use and Quickly; start a few games from Home and from Quick launch; restart Lodestone | every change is smooth and the example shows it too; Play is as worn after the restart | | |
+| P57 | Set the system to show less movement, restart Lodestone and choose another look | it changes at once | | |
 
 ## macOS: setup checks
 

@@ -10,6 +10,7 @@ pub mod instance;
 pub mod ipc;
 pub mod log;
 pub mod platform;
+pub mod play_button;
 pub mod preferences;
 pub mod secret;
 pub mod settings;

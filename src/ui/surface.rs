@@ -8,7 +8,7 @@ use eframe::egui::layers::ShapeIdx;
 use eframe::egui::{self, Color32, Painter, Rect, Shape, Stroke, Vec2, vec2};
 
 use super::theme::{self, hex};
-use super::widgets;
+use super::{wear, widgets};
 use crate::preferences::Theme;
 
 fn is_old_school() -> bool {
@@ -120,13 +120,15 @@ pub fn choice(painter: &Painter, rect: Rect, is_chosen: bool, is_hot: bool) -> C
     }
 }
 
-/// The large button to start a game. Returns the colour of its text.
+/// The large button to start a game, with its `wear` from 0 to 1. Returns the
+/// colour of its text.
 pub fn play(
     painter: &Painter,
     rect: Rect,
     is_lit: bool,
     is_hot: bool,
     progress: Option<f32>,
+    wear: f32,
 ) -> Color32 {
     let now = theme::now();
     let left_over = |face: Rect| {
@@ -151,36 +153,18 @@ pub fn play(
         (true, true) => (0xFFE58A, 0xEDB23A, 0xFFF6CC),
         (true, false) => (0xF9D25F, 0xD8962A, 0xFFF0B0),
     };
+    let dull = |color| wear::dull(hex(color), wear);
     painter.rect_filled(rect, 2.0, hex(0x5A3A0E));
     let face = rect.shrink(1.0);
-    painter.rect_filled(face, 1.0, hex(edge));
-    let face = face.shrink(2.0);
-    widgets::gradient(painter, face, hex(top), hex(bottom));
+    painter.rect_filled(face, 1.0, dull(edge));
+    let face = face.shrink(wear::RIM);
+    wear::on_rim(painter, face, wear);
+    widgets::gradient(painter, face, dull(top), dull(bottom));
     if let Some(left) = left_over(face) {
-        painter.rect_filled(left, 0.0, hex(0xA98A50));
+        painter.rect_filled(left, 0.0, dull(0xA98A50));
     }
-    cracks(&painter.with_clip_rect(face), face);
+    wear::on_face(painter, face, wear);
     theme::DARK_TEXT
-}
-
-/// Thin cracks at both ends, away from the text.
-fn cracks(painter: &Painter, face: Rect) {
-    // In 0 to 1, from the upper left.
-    const CRACKS: [&[(f32, f32)]; 4] = [
-        &[(0.05, 1.0), (0.10, 0.62), (0.17, 0.45), (0.21, 0.0)],
-        &[(0.10, 0.62), (0.03, 0.38)],
-        &[(0.78, 0.0), (0.83, 0.42), (0.90, 0.58), (0.94, 1.0)],
-        &[(0.83, 0.42), (0.77, 0.75), (0.79, 1.0)],
-    ];
-    let shade = Color32::from_rgba_unmultiplied(0x7A, 0x4A, 0x08, 110);
-    let light = Color32::from_white_alpha(110);
-    for crack in CRACKS {
-        for (by, color) in [(1.0, shade), (0.0, light)] {
-            let at = |&(x, y): &(f32, f32)| face.min + face.size() * vec2(x, y) + Vec2::splat(by);
-            let points = crack.iter().map(at).collect();
-            painter.add(Shape::line(points, Stroke::new(1.0, color)));
-        }
-    }
 }
 
 /// How wide the arrow of a menu is.

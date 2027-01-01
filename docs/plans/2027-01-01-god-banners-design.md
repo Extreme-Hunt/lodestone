@@ -1,6 +1,6 @@
 # God banners, and a Play button that wears
 
-Date: 1 January 2027. Status: waiting for approval. Tried out first in two clickable mock-ups.
+Date: 1 January 2027. Status: approved. Tried out first in two clickable mock-ups.
 
 ## Why
 
@@ -42,7 +42,8 @@ Not included: a banner for each character, and a theme or god that follows the o
 
 ## 2. The Play button
 
-General gets **Play button**: New, **Lightly used** (default), Worn, Old, or **Wears with use**.
+General gets **Play button**: New, **Lightly used** (default), Worn, Old, or **Wears with use**. An example of the
+button is above the choices, because the settings cover the real one.
 
 - New has no cracks at all. The other three get duller, with more rubbed edges and two, three and four thin cracks. Away
   from the text, and in a darker shade of the button's own colour. The cracks of today go.
@@ -55,7 +56,7 @@ General gets **Play button**: New, **Lightly used** (default), Worn, Old, or **W
 - It wears smoothly: a crack grows a little with each click, and every change (a click, another choice, a new week)
   takes one to two seconds. With less movement set, it changes at once.
 - A new week or month counts when Lodestone starts and while it stays open.
-- In the Old School theme Play is flat and never wears. The choices are then unavailable, with the reason next to them.
+- In the Old School theme Play is flat and never wears. One line then says so instead of the choices.
 
 ## How
 

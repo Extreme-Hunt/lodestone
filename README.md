@@ -7,7 +7,9 @@ account, then start any of your characters with one click, on Windows, Linux and
 |---|---|
 | ![Lodestone's window: the news of Old School RuneScape, and next to it the Play button with a menu of the characters of three accounts](docs/full-view.png) | ![The same window in the Old School theme: darker, with the small letters of that game](docs/full-view-old-school.png) |
 
-You choose the theme in **Settings**, under **General**.
+You choose the theme in **Settings**, under **General**. There you also choose how worn Play looks in the RuneScape
+theme, from new to old. Or let it wear with use: a little with every game you start, until it is new again next week or
+next month.
 
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
 a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.

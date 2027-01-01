@@ -62,9 +62,11 @@
    - Later, if wanted: Flathub, which needs an account there, builds from source, and then updates Lodestone too
 10. **God banners, and a Play button that wears**: [design](plans/2027-01-01-god-banners-design.md)
    - [x] Tried out in two clickable mock-ups
-   - [ ] Design approved
-   - [ ] Plan
-   - [ ] Play button: four looks, and wear with its settings
+   - [x] Design approved
+   - [x] [Plan](plans/2027-01-01-play-button-plan.md) for the Play button
+   - [x] Play button: four looks, and wear with its settings
+   - [ ] Play button: review, and tried by hand
+   - [ ] Plan for the gods
    - [ ] Gods: pictures, page in Settings, Banner and Temple
    - [ ] Unrolling
    - [ ] Review, and tried on macOS, Windows and Linux

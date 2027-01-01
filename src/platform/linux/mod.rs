@@ -5,6 +5,7 @@ mod appdir;
 mod appimage;
 mod flatpak;
 pub mod login;
+mod motion;
 mod portal;
 mod rs3;
 mod store;
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 use super::unix::open_with;
 pub use super::unix::{
     Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_locked,
-    summon, tray,
+    local_day, summon, tray,
 };
 use crate::clients::launch::LaunchError;
 use crate::clients::managed::ManagedLauncher;
@@ -24,6 +25,7 @@ use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
 use crate::update::IS_PACKAGED;
+pub use motion::wants_less_motion;
 
 pub const STORE_MESSAGE: &str = "Your password store couldn't read or save this login — unlock it (GNOME Keyring or KDE Wallet) and try again";
 /// The program in the folder of a Java.

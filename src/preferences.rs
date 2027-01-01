@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::clients::Client;
 use crate::feeds::Game;
+use crate::play_button::PlayButton;
 use crate::{files, log, platform};
 
 pub const NEWS_COUNTS: [usize; 4] = [3, 6, 9, 12];
@@ -104,6 +105,7 @@ pub struct Preferences {
     pub closed_update: Option<String>,
     pub news_count: usize,
     pub theme: Theme,
+    pub play_button: PlayButton,
     pub background: Background,
     /// The name of the picture behind `Background::Own`.
     pub own_picture: Option<String>,
@@ -137,6 +139,7 @@ impl Default for Preferences {
             closed_update: None,
             news_count: 6,
             theme: Theme::default(),
+            play_button: PlayButton::default(),
             background: Background::default(),
             own_picture: None,
             old_school_client: Client::RuneLite,
@@ -363,6 +366,7 @@ impl Drop for Saver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::play_button::{Look, Renewal, Speed};
 
     #[test]
     fn comes_back_as_it_was_saved() {
@@ -379,6 +383,13 @@ mod tests {
             button_order: vec![Client::RuneScape, Client::RuneLite],
             show_dragonwilds: false,
             theme: Theme::OldSchool,
+            play_button: PlayButton {
+                look: Look::WearsWithUse,
+                speed: Speed::Quickly,
+                renewal: Renewal::EveryMonth,
+                clicks: 12,
+                since: 20_819,
+            },
             close_to_tray: true,
             runelite_jar: Some("/a/b.jar".into()),
             old_school_client: Client::Hdos,
@@ -466,12 +477,18 @@ mod tests {
         let text = r#"{"background":"lava","news_count":12,"simple_view":"yes","unheard_of":1,
             "account_order":["b","a"],
             "character_order":{"a":["a2","a1"],"b":7},
+            "play_button":{"look":"golden","speed":"slowly","clicks":3},
             "launch_commands":{"runelite":"a %command%","newer":"b %command%"}}"#;
         std::fs::write(&path, text).unwrap();
         let expected = Preferences {
             news_count: 12,
             account_order: vec!["b".into(), "a".into()],
             character_order: [("a".into(), vec!["a2".into(), "a1".into()])].into(),
+            play_button: PlayButton {
+                speed: Speed::Slowly,
+                clicks: 3,
+                ..Default::default()
+            },
             launch_commands: [(Client::RuneLite, "a %command%".into())].into(),
             ..Default::default()
         };

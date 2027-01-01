@@ -14,10 +14,13 @@ mod surface;
 mod theme;
 mod top_bar;
 mod updating;
+mod wear;
 mod widgets;
 #[cfg(test)]
 mod window_tests;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use eframe::egui;
@@ -113,7 +116,9 @@ pub fn run() {
             prefs,
             lost_prefs,
             finish: worker.clone(),
-            open_address: std::sync::Arc::new(platform::open_address),
+            open_address: Arc::new(platform::open_address),
+            today: Box::new(platform::local_day),
+            less_motion: less_motion(),
             startup: platform::startup(&exe),
             tray: platform::tray(&platform::settings_dir(), wake()),
             updater: updater(&exe),
@@ -138,6 +143,15 @@ pub fn run() {
             let _ = std::process::Command::new(&exe).spawn();
         }
     }
+}
+
+/// Whether the system is set to show less movement. On Linux the answer can
+/// take a while, and the window doesn't wait for it.
+fn less_motion() -> Arc<AtomicBool> {
+    let answer: Arc<AtomicBool> = Arc::default();
+    let theirs = answer.clone();
+    std::thread::spawn(move || theirs.store(platform::wants_less_motion(), Ordering::Relaxed));
+    answer
 }
 
 /// `exe` is this program.

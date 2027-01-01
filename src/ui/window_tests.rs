@@ -3993,6 +3993,7 @@ fn pictures_of_the_makeover() {
             Some(God::KreathTakla),
             GodStyle::Banner,
         ),
+        (Theme::RuneScape, SIZE, Some(God::Guthix), GodStyle::Banner),
     ]
     .into_iter()
     .enumerate()
@@ -4001,6 +4002,10 @@ fn pictures_of_the_makeover() {
             theme,
             god,
             god_style: style,
+            god_wall: match god {
+                Some(God::Guthix) => GodWall::Rough,
+                _ => GodWall::default(),
+            },
             ..Default::default()
         };
         let mut w =

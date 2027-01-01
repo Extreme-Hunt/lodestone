@@ -9,7 +9,7 @@ doesn't choose one sees a difference, except for the new look of Play.
 
 ## 1. God banners
 
-**Settings gets a page "God banner"**, below General. A row of hanging banners: "None" first, then the 34 designs of the
+**Settings gets a page "God banner"**, below General. A row of hanging banners: "None" first, then the 38 designs of the
 [god-banners](https://github.com/Extreme-Hunt/god-banners) project. None is the default. Below it, **Style**:
 
 - **Banner** (default): the Play panel becomes the god's cloth, with the symbol on it. The wall behind everything, the
@@ -17,6 +17,9 @@ doesn't choose one sees a difference, except for the new look of Play.
 - **Temple**: bars, frames, titles and Play follow the god as well.
 
 Style can't be clicked while the god is None.
+
+Every banner has the name of its design, except two: Entity is **Kreath Takla** in Lodestone and Void is **Breach**. The
+row is sorted by the names that it shows.
 
 - It works in both themes. The cloth and the symbol are the same smooth pictures in Old School; letters and edges stay
   those of the theme.
@@ -60,7 +63,7 @@ button is above the choices, because the settings cover the real one.
 
 ## How
 
-- **Pictures** in `assets/gods`: one grey cloth, one grey wall and 34 symbols, together about 0.7 MB. The grey ones are
+- **Pictures** in `assets/gods`: one grey cloth, one grey wall and 38 symbols, together less than 1 MB. The grey ones are
   coloured while painting, so there is no picture per god. Only the symbol in use is unpacked, and the whole row only
   while its page is open.
 - **`ui/gods.rs`** (new): the list of gods with their three colours (symbol, cloth, wall), and the pictures.
@@ -91,16 +94,16 @@ button is above the choices, because the settings cover the real one.
   second.
 - No crack touches the text, and a little more wear never changes the picture by more than a little.
 - Renewal around Monday, the first of the month, New Year, a clock that goes back, and after weeks without Lodestone.
-- Contrast for all 34 gods in both styles and both themes.
+- Contrast for all 38 gods in both styles and both themes.
 - With None, the window is the same as before, apart from Play.
 - By hand, on macOS, Windows and Linux: how the movement feels, and what it costs while nothing moves (nothing).
 
 ## Other ways
 
-- **34 finished banners as pictures**: no colouring in the code, but at least ten times as large, and the cloth can't
+- **38 finished banners as pictures**: no colouring in the code, but at least ten times as large, and the cloth can't
   stretch with the window.
 - **The banners as a download**: a smaller Lodestone, but another thing that can fail, for less than a megabyte.
-- **A theme for each god**: the banner is something on top of both themes. As themes it would be 68 of them.
+- **A theme for each god**: the banner is something on top of both themes. As themes it would be 76 of them.
 
 ## Credits
 

@@ -43,8 +43,9 @@ use crate::graphics::Found;
 use crate::play_button::{Look, PlayButton, Renewal, Speed};
 use crate::preferences::{Background, Chosen, Lost, Preferences, Theme};
 use crate::settings::AccountEntry;
+use crate::shortcut::Wish;
 use crate::startup::Startup;
-use crate::tray::{Asked, Tray};
+use crate::tray::{Asked, Offer, Tray};
 use crate::update::{Update, UpdateError, Updater};
 
 /// Without the debug layer that a build for tests switches on. On Windows, a
@@ -118,6 +119,7 @@ impl Web for FakeWeb {
 
 mod graphics;
 mod groups;
+mod outside;
 mod running;
 
 const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";
@@ -141,6 +143,7 @@ struct Window {
     graphics: Arc<Mutex<Found>>,
     startup: FakeStartup,
     tray: FakeTray,
+    made: Made,
     updater: Arc<FakeUpdater>,
     reopen: Reopen,
     /// What the calendar says.
@@ -188,9 +191,16 @@ impl Updater for FakeUpdater {
     }
 }
 
+/// The shortcuts.
+type Made = Arc<Mutex<Vec<(String, Wish)>>>;
+
 /// Whether the icon is there, and what the user does with it.
 #[derive(Clone, Default)]
-struct FakeTray(Arc<Mutex<bool>>, Arc<Mutex<Vec<Asked>>>);
+struct FakeTray(
+    Arc<Mutex<bool>>,
+    Arc<Mutex<Vec<Asked>>>,
+    Arc<Mutex<Vec<Offer>>>,
+);
 
 impl Tray for FakeTray {
     fn show(&mut self) -> bool {
@@ -199,6 +209,9 @@ impl Tray for FakeTray {
     }
     fn hide(&mut self) {
         *self.0.lock().unwrap() = false;
+    }
+    fn offer(&mut self, all: Vec<Offer>) {
+        *self.2.lock().unwrap() = all;
     }
     fn asked(&mut self) -> Option<Asked> {
         self.1.lock().unwrap().pop()
@@ -269,6 +282,7 @@ impl Window {
         };
         let startup = FakeStartup::default();
         let tray = FakeTray::default();
+        let made: Made = Arc::default();
         let updater = Arc::new(FakeUpdater::default());
         let reopen = Reopen::default();
         let today = Rc::new(Cell::new(FRIDAY));
@@ -286,6 +300,17 @@ impl Window {
             has_graphics: true,
             startup: Box::new(startup.clone()),
             tray: Some(Box::new(tray.clone())),
+            wish: None,
+            shortcuts: {
+                let made = made.clone();
+                Some(Box::new(move |name, wish| {
+                    if name.starts_with("Lone Pine") {
+                        return Err(std::io::Error::other("no room"));
+                    }
+                    made.lock().unwrap().push((name.to_owned(), wish.clone()));
+                    Ok(())
+                }))
+            },
             commands: command_sender,
             events: event_receiver,
             loader: Loader::new(sources, || {}),
@@ -316,6 +341,7 @@ impl Window {
             graphics,
             startup,
             tray,
+            made,
             updater,
             reopen,
             today,

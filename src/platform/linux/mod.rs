@@ -9,25 +9,30 @@ pub mod login;
 mod motion;
 mod portal;
 mod rs3;
+mod shortcut;
 mod store;
 pub mod update;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
 
+use super::inbox::Inbox;
 use super::unix::open_with;
 pub use super::unix::{
     Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_crash,
-    is_locked, local_day, summon, tray,
+    is_locked, local_day, summon,
 };
 use crate::clients::launch::LaunchError;
 use crate::clients::managed::ManagedLauncher;
 use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
+use crate::tray::{Asked, Offer, Tray};
 use crate::update::IS_PACKAGED;
 pub use graphics::{graphics, use_graphics};
 pub use motion::wants_less_motion;
+pub use shortcut::make as make_shortcut;
 
 pub const STORE_MESSAGE: &str = "Your password store couldn't read or save this login — unlock it (GNOME Keyring or KDE Wallet) and try again";
 /// The program in the folder of a Java.
@@ -78,6 +83,55 @@ pub fn games_home() -> PathBuf {
     }
 }
 
+/// Without an icon or a menu: only shortcuts come in here.
+struct Shortcuts {
+    asked: Receiver<Asked>,
+    _inbox: Inbox,
+}
+
+impl Tray for Shortcuts {
+    fn show(&mut self) -> bool {
+        false
+    }
+
+    fn hide(&mut self) {}
+
+    fn offer(&mut self, _: Vec<Offer>) {}
+
+    fn asked(&mut self) -> Option<Asked> {
+        self.asked.try_recv().ok()
+    }
+}
+
+pub fn tray(dir: &Path, wake: impl Fn() + Clone + Send + Sync + 'static) -> Option<Box<dyn Tray>> {
+    let (sender, asked) = channel();
+    let inbox = Inbox::new(dir, move |wish| {
+        if sender.send(Asked::Start(vec![wish])).is_ok() {
+            wake();
+        }
+    });
+    match inbox {
+        Ok(inbox) => Some(Box::new(Shortcuts {
+            asked,
+            _inbox: inbox,
+        })),
+        Err(e) => {
+            crate::log::note("listening to shortcuts", &e);
+            None
+        }
+    }
+}
+
+/// In front of the clients for a shortcut, and after one was made. Not every
+/// desktop shows what is on it, but all have a menu.
+pub const SHORTCUT: &str = "Add to your applications menu, to start with";
+pub const SHORTCUT_MADE: &str = "It’s in your applications menu";
+
+/// The desktop's own menu isn't in the sandbox.
+pub fn has_shortcuts() -> bool {
+    flatpak::id().is_none()
+}
+
 /// `exe` is this program. The file is in the desktop's folder for this;
 /// scripts/install-linux.sh removes it.
 pub fn startup(exe: &Path) -> Box<dyn Startup> {
@@ -95,6 +149,11 @@ pub fn startup(exe: &Path) -> Box<dyn Startup> {
 
 /// `TryExec` keeps the desktop quiet once Lodestone is removed.
 fn autostart_entry(exe: &Path) -> Result<String, &'static str> {
+    entry(exe, "Lodestone", "")
+}
+
+/// `args` has nothing to quote.
+fn entry(exe: &Path, name: &str, args: &str) -> Result<String, &'static str> {
     let exe = exe
         .to_str()
         .filter(|exe| !exe.contains(char::is_control))
@@ -110,8 +169,10 @@ fn autostart_entry(exe: &Path) -> Result<String, &'static str> {
     }
     let quoted = quoted.replace('\\', r"\\");
     let plain = exe.replace('\\', r"\\");
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name = name.replace('\\', r"\\");
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName=Lodestone\nExec=\"{quoted}\"\nTryExec={plain}\nIcon=lodestone\n"
+        "[Desktop Entry]\nType=Application\nName={name}\nExec=\"{quoted}\"{args}\nTryExec={plain}\nIcon=lodestone\n"
     ))
 }
 

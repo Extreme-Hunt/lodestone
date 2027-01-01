@@ -3,6 +3,7 @@
 mod consts;
 mod copies;
 mod disk;
+mod dock;
 mod front;
 mod hdos_app;
 mod keychain;
@@ -10,6 +11,7 @@ mod launch;
 pub mod login;
 mod rs3_game;
 mod runelite;
+mod shortcut;
 pub mod update;
 mod verify;
 
@@ -18,10 +20,11 @@ use std::path::{Path, PathBuf};
 use super::unix::open_with;
 pub use front::{close_windows, programs, show};
 pub use rs3_game::run_helper;
+pub use shortcut::make as make_shortcut;
 
 pub use super::unix::{
     Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_crash,
-    is_locked, local_day, summon, tray,
+    is_locked, local_day, summon,
 };
 use crate::auth::consts::STORE_SERVICE;
 use crate::clients::download::HttpWeb;
@@ -30,6 +33,7 @@ use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::graphics::{Card, Found, Graphics};
 use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
+use crate::tray::Tray;
 
 pub const STORE_MESSAGE: &str = "Lodestone couldn't read its saved logins — allow access when macOS asks, or re-add the account";
 /// The program in the folder of a Java.
@@ -122,6 +126,18 @@ pub fn games_home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
+/// In front of the clients for a shortcut, and after one was made.
+pub const SHORTCUT: &str = "Put a shortcut on your desktop that starts";
+pub const SHORTCUT_MADE: &str = "It’s on your desktop";
+
+pub fn has_shortcuts() -> bool {
+    true
+}
+
+pub fn tray(dir: &Path, wake: impl Fn() + Clone + Send + Sync + 'static) -> Option<Box<dyn Tray>> {
+    Some(Box::new(dock::Dock::new(dir, wake)))
+}
+
 /// `exe` is this program.
 pub fn startup(exe: &Path) -> Box<dyn Startup> {
     let home = std::env::home_dir().unwrap_or_default();
@@ -134,16 +150,7 @@ pub fn startup(exe: &Path) -> Box<dyn Startup> {
 /// Opens the app the way Finder does, which also brings an open one to the
 /// front instead of starting a second.
 fn launch_agent(exe: &Path) -> Result<String, &'static str> {
-    let app = exe
-        .ancestors()
-        .find(|dir| dir.extension().is_some_and(|e| e == "app"))
-        .and_then(Path::to_str)
-        .ok_or("this Lodestone isn’t an app")?;
-    // macOS runs a download from a temporary place until it is moved.
-    if app.starts_with("/Volumes/") || app.contains("/AppTranslocation/") {
-        return Err("move Lodestone to Applications first");
-    }
-    let app = app
+    let app = app_of(exe)?
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
@@ -165,6 +172,20 @@ fn launch_agent(exe: &Path) -> Result<String, &'static str> {
 </plist>
 "#
     ))
+}
+
+/// The app with this program in it, in a place where it stays.
+fn app_of(exe: &Path) -> Result<&str, &'static str> {
+    let app = exe
+        .ancestors()
+        .find(|dir| dir.extension().is_some_and(|e| e == "app"))
+        .and_then(Path::to_str)
+        .ok_or("this Lodestone isn’t an app")?;
+    // macOS runs a download from a temporary place until it is moved.
+    if app.starts_with("/Volumes/") || app.contains("/AppTranslocation/") {
+        return Err("move Lodestone to Applications first");
+    }
+    Ok(app)
 }
 
 /// Whether the system is set to show less movement.

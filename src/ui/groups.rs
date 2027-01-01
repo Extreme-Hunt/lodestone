@@ -132,7 +132,7 @@ impl LodestoneApp {
     }
 
     /// As in the list that the user sees, which can have changed since.
-    fn in_order(&self, starts: &[Start]) -> Vec<Start> {
+    pub(super) fn in_order(&self, starts: &[Start]) -> Vec<Start> {
         let all = self.accounts.iter().flat_map(|a| &a.characters);
         let all: Vec<_> = all.map(|c| c.account_id.as_str()).collect();
         let place = |start: &Start| all.iter().position(|id| *id == start.character_id);

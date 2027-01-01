@@ -1,0 +1,170 @@
+//! Shortcuts, and the menu of Lodestone's icon.
+
+use super::running::Game as Running;
+use super::*;
+use crate::preferences::{Group, Start};
+
+fn wish(client: Client, character: &str) -> Wish {
+    Wish::new(client, character).unwrap()
+}
+
+/// Ids as Jagex has them, and two accounts that can play.
+fn numbered() -> Vec<AccountEntry> {
+    let mut all = accounts();
+    let mut number = 0;
+    for character in all.iter_mut().flat_map(|a| &mut a.characters) {
+        number += 1;
+        character.account_id = number.to_string();
+    }
+    all
+}
+
+fn window() -> Window {
+    let mut w = Window::new();
+    w.tell([Event::AccountsChanged(numbered()), Event::Idle]);
+    w
+}
+
+fn ask(w: &mut Window, wishes: &[Wish]) {
+    w.tray.1.lock().unwrap().push(Asked::Start(wishes.to_vec()));
+    w.harness.run_steps(3);
+}
+
+fn started(w: &Window) -> Vec<String> {
+    let all = w.commands.try_iter().filter_map(|command| match command {
+        Command::LaunchRuneLite { character_id, .. } => Some(format!("runelite {character_id}")),
+        Command::LaunchHdos { character_id, .. } => Some(format!("hdos {character_id}")),
+        _ => None,
+    });
+    all.collect()
+}
+
+#[test]
+fn a_shortcut_starts_its_character() {
+    let mut w = window();
+    ask(&mut w, &[wish(Client::Hdos, "2")]);
+    assert_eq!(started(&w), ["hdos 2"]);
+}
+
+#[test]
+fn what_is_asked_too_early_waits_for_the_accounts() {
+    let mut w = Window::new();
+    ask(&mut w, &[wish(Client::RuneLite, "1")]);
+    assert!(started(&w).is_empty() && !w.sees("This shortcut is for"));
+    w.tell([Event::AccountsChanged(numbered()), Event::Idle]);
+    assert_eq!(started(&w), ["runelite 1"]);
+}
+
+#[test]
+fn a_shortcut_without_a_character_says_so() {
+    let mut w = window();
+    ask(&mut w, &[wish(Client::RuneLite, "99")]);
+    assert!(w.sees("This shortcut is for a character"));
+    ask(&mut w, &[wish(Client::RuneLite, "4")]);
+    assert!(w.sees("Old one#9012 has to sign in again"));
+    assert!(started(&w).is_empty());
+}
+
+#[test]
+fn a_game_that_runs_isnt_started_again() {
+    let mut w = window();
+    let mut running = Running::new(1, "a", "Stonecutter", Client::RuneLite).started();
+    if let Event::GameStarted { character_id, .. } = &mut running {
+        *character_id = "1".into();
+    }
+    w.tell([running]);
+    ask(&mut w, &[wish(Client::RuneLite, "1")]);
+    assert!(started(&w).is_empty());
+    ask(
+        &mut w,
+        &[wish(Client::RuneLite, "1"), wish(Client::RuneLite, "2")],
+    );
+    assert_eq!(started(&w), ["runelite 2"]);
+}
+
+#[test]
+fn the_menu_has_the_groups_and_who_can_play() {
+    let prefs = Preferences {
+        buttons: Some([Client::RuneLite, Client::Hdos].into()),
+        groups: vec![Group {
+            name: "Evening".into(),
+            starts: [("b", "3"), ("a", "1"), ("c", "4")]
+                .map(|(sub, id)| Start {
+                    client: Client::Hdos,
+                    sub: sub.into(),
+                    character_id: id.into(),
+                })
+                .into(),
+        }],
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs);
+    w.tell([Event::AccountsChanged(numbered()), Event::Idle]);
+    let character = |name: &str, id| Offer::Character {
+        name: name.into(),
+        wishes: vec![wish(Client::RuneLite, id), wish(Client::Hdos, id)],
+    };
+    let group = Offer::Group {
+        text: "Evening (2 characters)".into(),
+        wishes: vec![wish(Client::Hdos, "1"), wish(Client::Hdos, "3")],
+    };
+    let all = [
+        group,
+        character("Stonecutter", "1"),
+        character("Copperling", "2"),
+        character("Lone Pine", "3"),
+    ];
+    assert_eq!(*w.tray.2.lock().unwrap(), all);
+    // Who is hidden isn't in it either.
+    w.harness.state_mut().prefs.toggle_character("a", "2");
+    w.harness.state_mut().save_preferences();
+    assert_eq!(w.tray.2.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn a_shortcut_is_made_in_the_settings() {
+    let mut w = window();
+    open_settings(&mut w, "Characters");
+    assert!(!w.sees("Make a shortcut"));
+    w.click("Shortcut for Copperling");
+    assert!(w.sees("It doesn’t hold your login"));
+    w.click("Make a shortcut: RuneLite as Copperling");
+    let made = (
+        "Copperling (RuneLite)".to_owned(),
+        wish(Client::RuneLite, "2"),
+    );
+    assert_eq!(*w.made.lock().unwrap(), [made]);
+    assert!(w.sees(": Copperling (RuneLite)"));
+    w.click("Close shortcut for Copperling");
+    assert!(!w.sees("Make a shortcut"));
+    w.click("Shortcut for Lone Pine");
+    w.click("Make a shortcut: HDOS as Lone Pine");
+    assert!(w.sees("Couldn’t make the shortcut: no room"));
+}
+
+#[test]
+#[ignore = "writes pictures"]
+fn pictures_of_shortcuts() {
+    let Ok(folder) = std::env::var("LODESTONE_PICTURES") else {
+        return;
+    };
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for size in [SIZE, vec2(720.0, 560.0)] {
+            let prefs = Preferences {
+                theme,
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let mut w = Window::remembering(web.clone(), web, size, &prefs);
+            w.tell([Event::AccountsChanged(numbered()), Event::Idle]);
+            open_settings(&mut w, "Characters");
+            w.click("Shortcut for Stonecutter");
+            w.click("Make a shortcut: RuneLite as Stonecutter");
+            w.settle();
+            let picture = w.harness.render().unwrap();
+            let name = format!("shortcuts-{theme:?}-{}.png", size.y);
+            picture.save(PathBuf::from(&folder).join(name)).unwrap();
+        }
+    }
+}

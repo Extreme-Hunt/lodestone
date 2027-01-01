@@ -22,6 +22,7 @@ use super::banner::Unrolling;
 use super::graphics::Checked;
 use super::groups::{self, GroupDraft};
 use super::makeover::Part;
+use super::outside::{MakeShortcut, Outside};
 use super::running::{AskedToStop, Turned};
 use super::settings::{self, Page};
 use super::status::Light;
@@ -45,6 +46,7 @@ use crate::gods::GodWall;
 use crate::platform;
 use crate::preferences::{Background, Chosen, Lost, Preferences, Saver, Start, Theme};
 use crate::settings::AccountEntry;
+use crate::shortcut::Wish;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
 use crate::update::{Update, Updater};
@@ -113,6 +115,10 @@ pub struct Parts {
     pub has_graphics: bool,
     pub startup: Box<dyn Startup>,
     pub tray: Option<Box<dyn Tray>>,
+    /// What this Lodestone was started for.
+    pub wish: Option<Wish>,
+    /// `None` where no shortcut can be made.
+    pub shortcuts: Option<Box<MakeShortcut>>,
     /// `None` when this Lodestone can't replace itself.
     pub updater: Option<Arc<dyn Updater>>,
     /// Then Lodestone doesn't look for newer versions itself.
@@ -268,7 +274,8 @@ pub struct LodestoneApp {
     pub(super) wearing: Wearing,
     pub(super) unrolling: Unrolling,
     startup: Box<dyn Startup>,
-    tray: Option<Box<dyn Tray>>,
+    pub(super) tray: Option<Box<dyn Tray>>,
+    pub(super) outside: Outside,
     pub(super) updater: Option<Arc<dyn Updater>>,
     pub(super) updated_by_system: bool,
     pub(super) updating: Option<Updating>,
@@ -394,6 +401,7 @@ impl LodestoneApp {
             },
             startup: parts.startup,
             tray: parts.tray,
+            outside: Outside::new(parts.wish, parts.shortcuts),
             updater: parts.updater,
             updated_by_system: parts.updated_by_system,
             updating: None,
@@ -473,6 +481,7 @@ impl LodestoneApp {
             app.take_lost(lost);
         }
         app.update_tray();
+        app.offer();
         app.ask_wall();
         // Also shown at news without a picture.
         app.loader.ask(Want::Preview(Background::Castle));
@@ -594,7 +603,7 @@ impl LodestoneApp {
         }
     }
 
-    fn open_again(&mut self, ctx: &egui::Context) {
+    pub(super) fn open_again(&mut self, ctx: &egui::Context) {
         self.in_tray = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -618,6 +627,7 @@ impl LodestoneApp {
                 let before = std::mem::replace(&mut self.accounts, accounts);
                 self.forget_removed(&before);
                 self.sort_accounts();
+                self.offer();
             }
             Event::SettingsChanged {
                 runelite_app,
@@ -950,6 +960,7 @@ impl LodestoneApp {
         if self.may_save {
             self.saver.save(self.prefs.clone());
         }
+        self.offer();
     }
 
     /// Which picture is behind the window. `None` for the plain background.
@@ -1669,8 +1680,10 @@ impl eframe::App for LodestoneApp {
             match asked {
                 Asked::Open => self.open_again(ctx),
                 Asked::Quit => self.quit(ctx),
+                Asked::Start(wishes) => self.outside.wishes.push_back(wishes),
             }
         }
+        self.fulfil_wishes(ctx);
         self.continue_update(ctx);
     }
 

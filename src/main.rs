@@ -13,5 +13,5 @@ fn main() {
     if lodestone::platform::update::finish(&args) {
         return;
     }
-    lodestone::ui::run();
+    lodestone::ui::run(lodestone::shortcut::Wish::from_args(&args));
 }

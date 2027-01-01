@@ -8,6 +8,12 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 
+/// For shortcuts.
+#[cfg(unix)]
+mod inbox;
+#[cfg(not(target_os = "linux"))]
+mod menu;
+
 #[cfg(target_os = "linux")]
 use linux as system;
 #[cfg(target_os = "macos")]
@@ -17,12 +23,12 @@ use windows as system;
 
 pub use system::{
     CAN_SHOW, CHOOSES_RUNELITE, Family, GRAPHICS_HINT, HAS_GRAPHICS, HAS_TRAY, JAVA_PROGRAM,
-    LOGIN_START_MESSAGE, OLD_SCHOOL, QUITS_AT_ONCE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STARTUP_HINT,
-    STORE_MESSAGE, app_id, cache_dir, create_file, create_private_dir, create_private_file,
-    data_dir, games_home, graphics, is_crash, is_injection_var, is_locked, is_updated_by_system,
-    java_can_read, local_day, login, old_school_installer, open_address, open_store, rs3_installer,
-    run_helper, settings_dir, show, startup, summon, system_launcher, tray, update, use_graphics,
-    wants_less_motion,
+    LOGIN_START_MESSAGE, OLD_SCHOOL, QUITS_AT_ONCE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, SHORTCUT,
+    SHORTCUT_MADE, STARTUP_HINT, STORE_MESSAGE, app_id, cache_dir, create_file, create_private_dir,
+    create_private_file, data_dir, games_home, graphics, has_shortcuts, is_crash, is_injection_var,
+    is_locked, is_updated_by_system, java_can_read, local_day, login, make_shortcut,
+    old_school_installer, open_address, open_store, rs3_installer, run_helper, settings_dir, show,
+    startup, summon, system_launcher, tray, update, use_graphics, wants_less_motion,
 };
 
 #[cfg(test)]
@@ -128,7 +134,7 @@ mod unix {
 
     use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process_group};
 
-    use crate::tray::Tray;
+    use crate::shortcut::Wish;
 
     /// Creates `dir` readable by this user only.
     pub fn create_private_dir(dir: &Path) -> io::Result<()> {
@@ -195,12 +201,10 @@ mod unix {
     /// the Dock couldn't bring a hidden one back.
     pub const HAS_TRAY: bool = false;
 
-    pub fn tray(_: &Path, _: impl Fn() + Clone + Send + Sync + 'static) -> Option<Box<dyn Tray>> {
-        None
-    }
-
-    pub fn summon(_: &Path) -> bool {
-        false
+    /// Only a shortcut: neither system lets one program open the window of
+    /// another everywhere.
+    pub fn summon(dir: &Path, wish: Option<&Wish>) -> bool {
+        wish.is_some_and(|wish| super::inbox::send(dir, wish))
     }
 
     /// In its own process group, so signals to Lodestone don't reach it.

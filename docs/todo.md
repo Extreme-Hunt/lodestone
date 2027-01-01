@@ -112,3 +112,9 @@
    - [x] Review: one reviewer, 4 important and 9 small points, all fixed
    - [ ] Second round
    - [ ] Tried by hand (smoke test P74)
+15. **Shortcuts and menus**: [design](plans/2027-01-01-shortcuts-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] Shortcuts on Windows, macOS and Linux, and the menus in the tray and the Dock
+   - [x] README, CHANGELOG and smoke test
+   - [ ] Review
+   - [ ] Tried by hand (smoke test P75 to P77, D13 and D14)

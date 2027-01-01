@@ -11,6 +11,7 @@ mod makeover;
 mod messages;
 mod news;
 mod order;
+mod outside;
 mod play_panel;
 mod running;
 mod settings;
@@ -26,9 +27,10 @@ mod widgets;
 #[cfg(test)]
 mod window_tests;
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 
@@ -46,6 +48,7 @@ use crate::log;
 use crate::platform;
 use crate::preferences::Preferences;
 use crate::settings::Settings;
+use crate::shortcut::Wish;
 use crate::update::{self, SignedUpdater, Updater};
 
 fn real_deps(logs: Logs) -> Deps {
@@ -77,22 +80,16 @@ fn real_deps(logs: Logs) -> Deps {
     }
 }
 
-/// Opens the window and returns when it is closed.
-pub fn run() {
+/// How long a shortcut tries to reach a Lodestone that is just opening.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// Opens the window and returns when it is closed. `wish` starts at once.
+pub fn run(wish: Option<Wish>) {
     let dir = platform::settings_dir();
-    let claimed = instance::claim(&dir).or_else(|| {
-        if platform::summon(&dir) {
-            return None;
-        }
-        // Where the other one would have answered, it is just closing.
-        let claimed = platform::HAS_TRAY
-            .then(|| instance::claim_within(&dir, app::FINISHING + Duration::from_secs(1)))
-            .flatten();
-        if claimed.is_none() {
-            show_already_open();
-        }
-        claimed
-    });
+    let claimed = match &wish {
+        Some(wish) => claim_or_pass_on(&dir, wish),
+        None => claim(&dir),
+    };
     let Some(instance) = claimed else { return };
     log::start(&dir);
     platform::login::remove_leftovers();
@@ -135,6 +132,8 @@ pub fn run() {
             less_motion: less_motion(),
             has_graphics: platform::HAS_GRAPHICS,
             startup: platform::startup(&exe),
+            wish,
+            shortcuts: shortcuts(&exe),
             tray: platform::tray(&platform::settings_dir(), wake()),
             updater: updater(&exe),
             updated_by_system: platform::is_updated_by_system(),
@@ -160,6 +159,37 @@ pub fn run() {
     }
 }
 
+/// `None` when the Lodestone that is open starts the game.
+fn claim_or_pass_on(dir: &Path, wish: &Wish) -> Option<instance::Instance> {
+    let end = Instant::now() + PATIENCE;
+    while Instant::now() < end {
+        let claimed = instance::claim(dir);
+        if claimed.is_some() || platform::summon(dir, Some(wish)) {
+            return claimed;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    show_already_open();
+    None
+}
+
+/// `None` when another Lodestone is open.
+fn claim(dir: &Path) -> Option<instance::Instance> {
+    instance::claim(dir).or_else(|| {
+        if platform::summon(dir, None) {
+            return None;
+        }
+        // Where the other one would have answered, it is just closing.
+        let claimed = platform::HAS_TRAY
+            .then(|| instance::claim_within(dir, app::FINISHING + Duration::from_secs(1)))
+            .flatten();
+        if claimed.is_none() {
+            show_already_open();
+        }
+        claimed
+    })
+}
+
 /// Whether the system is set to show less movement. On Linux the answer can
 /// take a while, and the window doesn't wait for it.
 fn less_motion() -> Arc<AtomicBool> {
@@ -170,7 +200,7 @@ fn less_motion() -> Arc<AtomicBool> {
 }
 
 /// `exe` is this program.
-fn updater(exe: &std::path::Path) -> Option<std::sync::Arc<dyn Updater>> {
+fn updater(exe: &Path) -> Option<std::sync::Arc<dyn Updater>> {
     let way = update::IS_PACKAGED.then(|| platform::update::way(exe))??;
     let dir = platform::cache_dir().join("update");
     // Of earlier updates. What is still in use goes the next time.
@@ -192,6 +222,13 @@ fn sources(logs: Logs) -> Sources {
         logs,
         graphics: Box::new(crate::graphics::look),
     }
+}
+
+fn shortcuts(exe: &Path) -> Option<Box<outside::MakeShortcut>> {
+    let exe = exe.to_owned();
+    platform::has_shortcuts().then(|| -> Box<outside::MakeShortcut> {
+        Box::new(move |name, wish| platform::make_shortcut(&exe, name, wish))
+    })
 }
 
 fn show_already_open() {

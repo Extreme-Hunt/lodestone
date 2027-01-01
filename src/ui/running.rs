@@ -160,7 +160,7 @@ impl LodestoneApp {
             }
         }
         if let Some((client, front)) = shown
-            && !self.is_second_click(ui)
+            && !self.is_second_click(ui.ctx())
         {
             self.show_game(client, &front);
         }
@@ -177,7 +177,7 @@ impl LodestoneApp {
 
     /// `key` is that of the button for it, in the same `ui`.
     pub(super) fn ask_to_stop(&mut self, ui: &Ui, games: Vec<u64>, key: impl Hash + Debug) {
-        if self.is_second_click(ui) {
+        if self.is_second_click(ui.ctx()) {
             return;
         }
         self.remember_click(ui.ctx());
@@ -217,18 +217,18 @@ impl LodestoneApp {
     }
 
     /// Whether this click was meant for what was here before.
-    pub(super) fn is_second_click(&mut self, ui: &Ui) -> bool {
+    pub(super) fn is_second_click(&mut self, ctx: &Context) -> bool {
         let Some(turned) = &self.turned else {
             return false;
         };
-        let is_second = ui.input(|i| {
+        let is_second = ctx.input(|i| {
             let here = i.pointer.interact_pos().filter(|_| i.pointer.any_click());
             i.time - turned.at < SECOND_CLICK
                 && here.is_some_and(|here| here.distance(turned.place) < SAME_PLACE)
         });
         if is_second {
             // There can be a third.
-            self.remember_click(ui.ctx());
+            self.remember_click(ctx);
         }
         is_second
     }
@@ -292,7 +292,7 @@ impl LodestoneApp {
             _ => return None,
         };
         // The second click of two on the cross lands here.
-        (!self.is_second_click(ui)).then_some(answer)
+        (!self.is_second_click(ui.ctx())).then_some(answer)
     }
 
     pub(super) fn answer_stop(&mut self, ui: &Ui, answer: Option<Answer>) {

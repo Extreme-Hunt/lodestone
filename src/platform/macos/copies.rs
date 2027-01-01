@@ -196,8 +196,18 @@ pub fn programs_in(folder: &Path) -> Option<Vec<c_int>> {
 
 /// Whether RuneScape runs, also when something else started it.
 pub fn has_rs3_open(_files: &[PathBuf]) -> bool {
-    let mut all = running().into_iter().filter_map(program_of);
-    all.any(|program| program.file_name() == Some(OsStr::new("rs2client")))
+    runs("rs2client")
+}
+
+/// Also when macOS doesn't tell.
+fn runs(name: &str) -> bool {
+    let all = running();
+    // At least this program runs.
+    all.is_empty()
+        || all
+            .into_iter()
+            .filter_map(program_of)
+            .any(|program| program.file_name() == Some(OsStr::new(name)))
 }
 
 fn running() -> Vec<c_int> {
@@ -292,6 +302,13 @@ pub(super) mod tests {
                 .args(["detach", "-quiet", "-force"])
                 .arg(self.0.path().join("disk")));
         }
+    }
+
+    #[test]
+    fn a_program_is_found_whoever_started_it() {
+        let ours = std::env::current_exe().unwrap();
+        assert!(runs(ours.file_name().unwrap().to_str().unwrap()));
+        assert!(!runs("a-program-that-nobody-has"));
     }
 
     #[test]

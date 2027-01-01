@@ -609,6 +609,8 @@ impl LodestoneApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         if tray.show() {
             self.in_tray = true;
+            // For the user Lodestone is closed.
+            self.world = World::Live;
             // Who closes the window has seen it. A new one opens it again.
             self.message = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -1261,7 +1263,11 @@ impl LodestoneApp {
                 client: self.prefs.client(game),
                 sub,
                 character_id,
-                world: self.world,
+                // Only RuneScape has the choice.
+                world: match game {
+                    Game::RuneScape => self.world,
+                    _ => World::Live,
+                },
             }),
         }
     }
@@ -1295,13 +1301,17 @@ impl LodestoneApp {
     }
 
     pub(super) fn start_state(&self, start: &Start) -> StartState {
-        match self.starts.iter().position(|s| s == start) {
+        match self.starts.iter().position(|s| s.is_same_game(start)) {
             None => StartState::Ready,
             Some(0) if self.task == Some(Task::Launch(start.client.game())) => {
                 StartState::Starting(self.progress())
             }
             Some(_) => StartState::Waiting,
         }
+    }
+
+    pub(super) fn is_queued(&self, start: &Start) -> bool {
+        self.start_state(start) != StartState::Ready
     }
 
     pub(super) fn start(&mut self, start: Start) {
@@ -1321,7 +1331,7 @@ impl LodestoneApp {
     /// As `start_all`, for who may not have seen the window.
     pub(super) fn queue(&mut self, starts: impl IntoIterator<Item = Start>) {
         for start in starts {
-            if !self.starts.contains(&start) {
+            if !self.is_queued(&start) {
                 self.starts.push_back(start);
             }
         }

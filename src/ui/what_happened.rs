@@ -317,7 +317,7 @@ impl LodestoneApp {
 
     /// Returns whether it was clicked.
     fn again_button(&mut self, ui: &mut Ui, again: Start) -> bool {
-        let works = self.can_start() && !self.starts.contains(&again);
+        let works = self.can_start() && !self.is_queued(&again);
         let clicked = widgets::only_when(ui, works, |ui| {
             widgets::quiet_button(ui, "Play again", "Play again").clicked()
         });

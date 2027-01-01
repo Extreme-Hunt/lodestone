@@ -14,6 +14,7 @@ mod store;
 pub mod update;
 
 use std::ffi::OsString;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
@@ -277,10 +278,31 @@ fn before(program: PathBuf) -> PathBuf {
 }
 
 /// Whether RuneScape runs, also when something else started it.
-pub fn has_rs3_open(_files: &[PathBuf]) -> bool {
-    let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
-    all.filter_map(|process| std::fs::read_link(process.path().join("exe")).ok())
-        .any(|program| before(program).file_name() == Some("rs2client".as_ref()))
+pub fn has_rs3_open(files: &[PathBuf]) -> bool {
+    runs("rs2client") || files.iter().any(|file| is_in_use(file))
+}
+
+/// In a Flatpak only what this Lodestone started can be seen. Also when the
+/// system doesn't tell.
+fn runs(name: &str) -> bool {
+    let Ok(all) = std::fs::read_dir("/proc") else {
+        return true;
+    };
+    all.flatten()
+        .filter_map(|process| std::fs::read_link(process.path().join("exe")).ok())
+        .any(|program| before(program).file_name() == Some(name.as_ref()))
+}
+
+/// Whether any program has it open, also one that can't be seen from here.
+fn is_in_use(file: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(file) else {
+        return false;
+    };
+    // Linux only gives this to who is alone with the file. Closing it gives it
+    // back. Some file systems don't have it.
+    // SAFETY: the file is open.
+    let lease = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLEASE, libc::F_WRLCK) };
+    lease != 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
 }
 
 /// The process group in a line of `/proc/<pid>/stat`, unless it has ended.
@@ -330,15 +352,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn runescape_is_found_whoever_started_it() {
+    fn a_program_is_found_whoever_started_it() {
+        let ours = std::env::current_exe().unwrap();
+        assert!(runs(ours.file_name().unwrap().to_str().unwrap()));
+        assert!(!runs("a-program-that-nobody-has"));
+    }
+
+    #[test]
+    fn a_file_that_another_has_open_is_in_use() {
         let dir = tempfile::tempdir().unwrap();
-        let game = dir.path().join("rs2client");
-        std::fs::copy("/bin/sleep", &game).unwrap();
-        let mut game = std::process::Command::new(game).arg("60").spawn().unwrap();
-        assert!(has_rs3_open(&[]));
-        game.kill().unwrap();
-        game.wait().unwrap();
-        assert!(!has_rs3_open(&[]));
+        let file = dir.path().join("js5-1.jcache");
+        std::fs::write(&file, "1").unwrap();
+        assert!(!is_in_use(&file) && !is_in_use(&dir.path().join("none")));
+        let mut other = std::process::Command::new("sleep")
+            .arg("60")
+            .stdin(std::fs::File::open(&file).unwrap())
+            .spawn()
+            .unwrap();
+        assert!(is_in_use(&file));
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert!(!is_in_use(&file));
     }
 
     #[test]

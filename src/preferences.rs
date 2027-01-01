@@ -87,6 +87,15 @@ pub struct Start {
     pub world: World,
 }
 
+impl Start {
+    /// The same character with the same client, whatever the world.
+    pub fn is_same_game(&self, other: &Self) -> bool {
+        self.client == other.client
+            && self.sub == other.sub
+            && self.character_id == other.character_id
+    }
+}
+
 /// Characters that start together.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Group {

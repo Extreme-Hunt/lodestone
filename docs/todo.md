@@ -130,5 +130,6 @@
    - [x] Pictures looked at, and approved
    - [x] The world, and clearing the files
    - [x] README, CHANGELOG and smoke test
-   - [ ] Review
+   - [x] Review: one reviewer, 2 important and 6 small points, all fixed
+   - [ ] Second round
    - [ ] Tried by hand (smoke test P81 and P82)

@@ -1,7 +1,8 @@
 //! The world of RuneScape, and clearing what it downloaded.
 
 use super::*;
-use crate::preferences::Group;
+use crate::preferences::{Group, Start};
+use crate::ui::app::StartState;
 
 /// On Home, with the tab of RuneScape open.
 fn home() -> Window {
@@ -41,7 +42,7 @@ fn only_play_on_home_goes_to_a_test_world() {
     w.harness.state_mut().prefs.simple_view = true;
     w.harness.state_mut().prefs.groups = vec![Group {
         name: "Evening".into(),
-        starts: vec![crate::preferences::Start {
+        starts: vec![Start {
             client: Client::RuneScape,
             sub: "a".into(),
             character_id: "a-Stonecutter".into(),
@@ -53,6 +54,49 @@ fn only_play_on_home_goes_to_a_test_world() {
     w.tell([Event::Idle]);
     w.click("Evening: Start");
     assert_eq!(worlds(&w), [World::Live; 2]);
+}
+
+/// The same character twice would throw one of them out of the game.
+#[test]
+fn a_character_starts_once_whatever_the_world() {
+    let mut w = home();
+    w.click("World: Plugin test");
+    w.click("Play");
+    w.click("World: Live game");
+    let again = Start {
+        world: World::Live,
+        ..w.harness.state().starts[0].clone()
+    };
+    assert_ne!(w.harness.state().start_state(&again), StartState::Ready);
+    w.harness.state_mut().start(again);
+    w.tell([Event::Idle]);
+    assert_eq!(worlds(&w), [World::PluginTest]);
+}
+
+#[test]
+fn the_choice_says_nothing_about_another_game() {
+    let mut w = home();
+    w.click("World: Plugin test");
+    w.click("Old School");
+    w.click("Play");
+    assert_eq!(w.harness.state().starts[0].world, World::Live);
+}
+
+#[test]
+fn closing_to_the_tray_goes_back_to_the_live_game() {
+    let prefs = Preferences {
+        close_to_tray: true,
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs).with_accounts();
+    w.click("RuneScape");
+    w.click("World: Plugin test");
+    w.after(ViewportEvent::Close);
+    assert!(w.harness.state().in_tray);
+    w.tray.1.lock().unwrap().push(Asked::Open);
+    w.harness.run_steps(3);
+    assert!(!w.harness.state().in_tray && !w.sees("its own save"));
 }
 
 #[test]
@@ -121,6 +165,14 @@ fn files_of_an_open_game_stay() {
     w.click("Clear 3 MB");
     w.until("RuneScape is still open");
     assert!(w.has_game_files());
+    // With the keyboard it can be tried again at once.
+    w.harness.get_by_label(CLEAR).focus();
+    w.press(Key::Enter);
+    w.harness.get_by_label("Clear 3 MB").focus();
+    w.press(Key::Enter);
+    w.until("RuneScape is still open");
+    w.settle();
+    assert!(w.harness.get_by_label(CLEAR).is_focused());
     // By Lodestone, which knows it.
     w.tell([Event::GameStarted {
         character_id: "a-Stonecutter".into(),

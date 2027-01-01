@@ -208,6 +208,7 @@ fn a_shortcut_that_fails_brings_the_window() {
         client: Client::RuneLite,
         sub: "a".into(),
         character_id: "1".into(),
+        world: Default::default(),
     });
     assert!(!comes(&mut w, failed()));
     for _ in 0..2 {

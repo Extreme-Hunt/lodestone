@@ -17,25 +17,31 @@ fn may_go(name: &str) -> bool {
 }
 
 /// Those that may go, with their sizes.
-fn downloaded(folder: &Path) -> Vec<(PathBuf, u64)> {
-    let all = fs::read_dir(folder).into_iter().flatten().flatten();
-    all.filter(|entry| entry.file_name().to_str().is_some_and(may_go))
+fn downloaded(folder: &Path) -> Result<Vec<(PathBuf, u64)>> {
+    let all = match fs::read_dir(folder) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
+        all => all?.collect::<Result<Vec<_>>>()?,
+    };
+    let all = all.into_iter();
+    let found = all
+        .filter(|entry| entry.file_name().to_str().is_some_and(may_go))
         .filter_map(|entry| {
             // Of the entry itself: never what a link points to.
             let meta = entry.metadata().ok()?;
             meta.is_file().then(|| (entry.path(), meta.len()))
-        })
-        .collect()
+        });
+    Ok(found.collect())
 }
 
-/// In bytes.
+/// In bytes. Nothing when it can't be read.
 pub fn size(folder: &Path) -> u64 {
-    downloaded(folder).iter().map(|(_, size)| size).sum()
+    let all = downloaded(folder).unwrap_or_default();
+    all.iter().map(|(_, size)| size).sum()
 }
 
 /// Returns `false` when the game has them open. Then nothing is gone.
 pub fn clear(folder: &Path, is_open: impl Fn(&[PathBuf]) -> bool) -> Result<bool> {
-    let all: Vec<_> = downloaded(folder)
+    let all: Vec<_> = downloaded(folder)?
         .into_iter()
         .map(|(file, _)| file)
         .collect();
@@ -44,8 +50,12 @@ pub fn clear(folder: &Path, is_open: impl Fn(&[PathBuf]) -> bool) -> Result<bool
     }
     let mut problem = None;
     for file in all {
-        match fs::remove_file(file) {
-            Err(e) if e.kind() != ErrorKind::NotFound => problem = Some(e),
+        match fs::remove_file(&file) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                let name = file.file_name().unwrap_or_default().display();
+                crate::log::note(&format!("clearing {name}"), &e);
+                problem = Some(e);
+            }
             _ => {}
         }
     }
@@ -124,5 +134,8 @@ mod tests {
         let none = dir.path().join("none");
         assert_eq!(size(&none), 0);
         assert!(clear(&none, |_| false).unwrap());
+        // Something else went wrong there.
+        fs::write(&none, "").unwrap();
+        assert!(clear(&none, |_| false).is_err());
     }
 }

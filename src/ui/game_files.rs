@@ -50,7 +50,10 @@ impl LodestoneApp {
                         self.say(format!("Cleared {size} of RuneScape’s files"));
                     }
                     Ok(false) => self.error("RuneScape is still open. Close it and try again."),
-                    Err(e) => self.error(format!("Couldn’t clear all of RuneScape’s files: {e}")),
+                    // Which one is in the log.
+                    Err(_) => self.error(
+                        "Couldn’t clear all of RuneScape’s files. Close RuneScape and try again.",
+                    ),
                 }
             }
             _ => self.game_files.is_clearing = false,
@@ -81,7 +84,7 @@ impl LodestoneApp {
             widgets::only_when(ui, works, |ui| {
                 let spoken = "Clear the downloaded files of RuneScape";
                 let clear = widgets::quiet_button(ui, "Clear…", spoken);
-                if std::mem::take(&mut self.game_files.gives_keyboard) {
+                if works && std::mem::take(&mut self.game_files.gives_keyboard) {
                     clear.request_focus();
                 }
                 if clear.clicked() && !self.is_second_click(ui.ctx()) {
@@ -116,7 +119,7 @@ impl LodestoneApp {
         }
         self.remember_click(ui.ctx());
         self.game_files.asks = false;
-        self.game_files.gives_keyboard = by_keyboard && keep;
+        self.game_files.gives_keyboard = by_keyboard;
         if clear {
             self.game_files.is_clearing = true;
             self.loader.ask(Want::ClearGameFiles);

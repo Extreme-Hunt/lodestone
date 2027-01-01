@@ -37,9 +37,9 @@ fn with(groups: Vec<Group>, accounts: Vec<AccountEntry>) -> Window {
 
 fn started(w: &Window) -> Vec<String> {
     let all = w.commands.try_iter().filter_map(|command| match command {
-        Command::LaunchRuneLite { character_id, .. } | Command::LaunchHdos { character_id, .. } => {
-            Some(character_id)
-        }
+        Command::LaunchRuneLite { character_id, .. }
+        | Command::LaunchHdos { character_id, .. }
+        | Command::LaunchRs3 { character_id, .. } => Some(character_id),
         _ => None,
     });
     all.collect()
@@ -233,26 +233,36 @@ fn an_account_can_leave_while_a_group_is_open() {
     assert!(names(&w).is_empty());
 }
 
+/// Accounts with many characters, so that there is a button at every height.
 #[test]
 fn a_double_click_on_save_starts_nothing() {
-    for height in [560.0, 656.0, 760.0, 900.0] {
-        for width in [720.0, 1180.0] {
-            let prefs = Preferences {
-                simple_view: true,
-                groups: vec![evening()],
-                ..Default::default()
-            };
-            let web = FakeWeb::default();
-            let mut w = Window::remembering(web.clone(), web, vec2(width, height), &prefs);
-            w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
-            w.click("Change Evening");
-            let save = w.harness.get_by_label("Save, with 3 characters");
-            let at = save.rect().center();
-            click_twice(&mut w, at, 0.2);
-            assert!(!w.sees("Save, with"));
-            assert!(started(&w).is_empty(), "{width} x {height}");
-        }
+    let mut all = accounts();
+    let more = (0..12).map(|n| Character {
+        account_id: format!("a-{n}"),
+        display_name: format!("Copperling {n}"),
+    });
+    all[0].characters.extend(more);
+    let mut above_buttons = 0;
+    for height in [560.0, 656.0, 700.0, 740.0, 780.0] {
+        let prefs = Preferences {
+            simple_view: true,
+            groups: vec![evening()],
+            ..Default::default()
+        };
+        let web = FakeWeb::default();
+        let mut w = Window::remembering(web.clone(), web, vec2(720.0, height), &prefs);
+        w.tell([Event::AccountsChanged(all.clone()), Event::Idle]);
+        let buttons: Vec<_> = w.harness.query_all_by_label_contains("Play ").collect();
+        let buttons: Vec<_> = buttons.iter().map(|button| button.rect()).collect();
+        w.click("Change Evening");
+        let save = w.harness.get_by_label("Save, with 3 characters");
+        let at = save.rect().center();
+        above_buttons += usize::from(buttons.iter().any(|button| button.contains(at)));
+        click_twice(&mut w, at, 0.2);
+        assert!(!w.sees("Save, with"));
+        assert!(started(&w).is_empty(), "{height}");
     }
+    assert!(above_buttons > 0, "nothing was behind the window");
 }
 
 #[test]

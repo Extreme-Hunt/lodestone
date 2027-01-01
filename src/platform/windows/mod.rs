@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::ptr::{null, null_mut};
 
+use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::Globalization::{
     CP_ACP, CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte,
 };
@@ -28,9 +29,14 @@ use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     JobObjectBasicAccountingInformation, QueryInformationJobObject,
 };
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
+use windows_sys::Win32::System::Time::SystemTimeToFileTime;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SystemParametersInfoW,
+};
+use windows_sys::core::BOOL;
 
 use crate::clients::download::HttpWeb;
 use crate::clients::managed::ManagedLauncher;
@@ -144,6 +150,33 @@ pub fn games_home() -> PathBuf {
 /// `exe` is this program.
 pub fn startup(exe: &Path) -> Box<dyn Startup> {
     Box::new(startup::RunList::new(exe))
+}
+
+/// Days since 1 January 1970, in the time zone of the computer.
+pub fn local_day() -> i64 {
+    /// From 1 January 1601, where Windows starts counting.
+    const DAYS_BEFORE: i64 = 134_774;
+    const IN_A_DAY: i64 = 24 * 60 * 60 * 10_000_000;
+    // SAFETY: both are plain numbers, and each call only writes to its last
+    // argument.
+    let time = unsafe {
+        let mut now = std::mem::zeroed();
+        let mut time: FILETIME = std::mem::zeroed();
+        GetLocalTime(&mut now);
+        SystemTimeToFileTime(&now, &mut time);
+        time
+    };
+    let time = (i64::from(time.dwHighDateTime) << 32) | i64::from(time.dwLowDateTime);
+    time / IN_A_DAY - DAYS_BEFORE
+}
+
+/// Whether the system is set to show less movement.
+pub fn wants_less_motion() -> bool {
+    let mut has_animations: BOOL = 1;
+    let to = (&raw mut has_animations).cast();
+    // SAFETY: this question writes one BOOL. Without an answer it stays 1.
+    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, to, 0) };
+    has_animations == 0
 }
 
 /// Opens a web or Steam address in the program the user has for it.

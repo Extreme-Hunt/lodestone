@@ -60,3 +60,16 @@
    - [x] Review: together with round 6
    - [ ] Tried by hand on Linux, with real accounts (smoke test P50 to P55)
    - Later, if wanted: Flathub, which needs an account there, builds from source, and then updates Lodestone too
+10. **God banners, and a Play button that wears**: [design](plans/2027-01-01-god-banners-design.md)
+   - [x] Tried out in two clickable mock-ups
+   - [x] Design approved
+   - [x] [Plan](plans/2027-01-01-play-button-plan.md) for the Play button
+   - [x] Play button: four looks, and wear with its settings
+   - [x] Play button: one reviewer, nothing important, 5 small points. Known and left: a click on Dragonwilds counts also
+     when Steam then doesn't open
+   - [x] Play button: second round, three reviewers, against the list of concerns. A start that fails no longer counts
+   - [ ] Play button: tried by hand (smoke test P56 and P57)
+   - [ ] Plan for the gods
+   - [ ] Gods: pictures, page in Settings, Banner and Temple
+   - [ ] Unrolling
+   - [ ] Review, and tried on macOS, Windows and Linux

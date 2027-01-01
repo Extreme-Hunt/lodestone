@@ -1,7 +1,9 @@
 //! Drives the window without a screen, the way a mouse, a keyboard and a
 //! screen reader would.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -27,6 +29,7 @@ use crate::feeds::news::Post;
 use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
+use crate::play_button::{Look, PlayButton, Renewal, Speed};
 use crate::preferences::{Background, Chosen, Lost, Preferences, Theme};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
@@ -113,8 +116,13 @@ struct Window {
     tray: FakeTray,
     updater: Arc<FakeUpdater>,
     reopen: Reopen,
+    /// What the calendar says.
+    today: Rc<Cell<i64>>,
     dir: TempDir,
 }
+
+/// Friday 1 January 2027, as `PlayButton` counts days.
+const FRIDAY: i64 = 20_819;
 
 /// Every step waits until the test lets it go, with how it ends.
 #[derive(Default)]
@@ -230,7 +238,13 @@ impl Window {
         let tray = FakeTray::default();
         let updater = Arc::new(FakeUpdater::default());
         let reopen = Reopen::default();
+        let today = Rc::new(Cell::new(FRIDAY));
         let parts = Parts {
+            today: {
+                let today = today.clone();
+                Box::new(move || today.get())
+            },
+            less_motion: Default::default(),
             // Most tests are about a Lodestone that can't replace itself.
             updater: None,
             updated_by_system: false,
@@ -268,6 +282,7 @@ impl Window {
             tray,
             updater,
             reopen,
+            today,
             dir,
         };
         window.settle();
@@ -1267,7 +1282,7 @@ fn a_maintenance_notice_is_on_its_own_tab_and_can_be_switched_off() {
     w.click("Old School");
     assert!(w.sees("Old School: Back at noon."));
     w.click("Settings");
-    w.click("Show maintenance notices");
+    w.scroll_and_click("Show maintenance notices");
     assert!(!w.sees("Back at noon."));
     assert!(!w.preferences().show_notices);
 }
@@ -1303,7 +1318,7 @@ fn the_simple_view_shows_the_notices_of_the_chosen_games() {
     assert!(w.sees("Old School notices"));
     w.press(Key::Escape);
     open_settings(&mut w, "General");
-    w.click("Show maintenance notices");
+    w.scroll_and_click("Show maintenance notices");
     w.press(Key::Escape);
     open_settings(&mut w, "Quick launch");
     assert!(!w.sees("Old School notices") && w.sees("Switched off under General"));
@@ -1604,6 +1619,9 @@ fn nothing_in_the_settings_is_cut_off() {
                 "About",
             ] {
                 open_settings(&mut w, page);
+                if page == "General" && theme == Theme::RuneScape {
+                    w.click("Play button: Wears with use");
+                }
                 let mut cut = cut_off(&w);
                 cut.retain(|text| !before.contains(text));
                 assert!(cut.is_empty(), "{theme:?}, {size}, {page}: {cut:?}");
@@ -1974,7 +1992,7 @@ fn a_newer_lodestone_is_told_once_and_only_when_wanted() {
 
     let setting = "Tell me when there is a new version of Lodestone";
     w.click("Settings");
-    w.click(setting);
+    w.scroll_and_click(setting);
     assert!(!w.sees("is available"));
     let prefs = w.preferences();
     assert!(!prefs.check_for_updates);
@@ -2109,7 +2127,7 @@ fn settings_are_saved_and_a_background_only_when_it_loads() {
     w.click("Startup and closing");
     w.click("Minimise Lodestone when a game starts (not in Quick launch)");
     w.click("General");
-    w.click("9 recent updates");
+    w.scroll_and_click("9 recent updates");
     w.click("Background");
     w.click("Torchlit ruin");
     w.settle();
@@ -2174,6 +2192,175 @@ fn the_theme_changes_at_once_and_moves_nothing() {
     let web = FakeWeb::default();
     let _w = Window::remembering(web.clone(), web, SIZE, &prefs);
     assert_eq!(theme::current(), Theme::OldSchool);
+}
+
+/// Opened with a button that wears with use, after so many clicks.
+fn wearing(clicks: u32, prefs: Preferences) -> Window {
+    let prefs = Preferences {
+        play_button: PlayButton {
+            look: Look::WearsWithUse,
+            speed: Speed::Quickly,
+            renewal: Renewal::EveryWeek,
+            clicks,
+            since: FRIDAY,
+        },
+        ..prefs
+    };
+    let web = FakeWeb::default();
+    Window::remembering(web.clone(), web, SIZE, &prefs).with_accounts()
+}
+
+/// How the worker says that a game runs.
+fn game_started(id: u64) -> Event {
+    Event::GameStarted {
+        character_id: "b-Lone Pine".into(),
+        id,
+        character: "Lone Pine".into(),
+        client: "RuneLite",
+        front: None,
+    }
+}
+
+/// How long Lodestone rests before it draws again.
+fn rest(w: &Window) -> Duration {
+    w.harness.output().viewport_output[&ViewportId::ROOT].repaint_delay
+}
+
+#[test]
+fn a_game_that_starts_wears_play_wherever_it_is_started() {
+    let clicks = |w: &Window| w.preferences().play_button.clicks;
+    let shown = |w: &Window| w.harness.state().wearing.shown;
+    let mut w = wearing(0, Preferences::default());
+    w.click("Play");
+    // Not yet: it may still fail, for example without internet.
+    assert_eq!(w.harness.state().prefs.play_button.clicks, 0);
+    w.tell([Event::Error("Jagex can't be reached".into()), Event::Idle]);
+    assert_eq!(w.harness.state().prefs.play_button.clicks, 0);
+    w.click("Play");
+    w.tell([game_started(1), Event::Idle]);
+    w.harness.run_steps(40);
+    assert_eq!(clicks(&w), 1);
+    assert!((shown(&w) - 1.0 / 30.0).abs() < 0.001, "{}", shown(&w));
+    w.click("Dragonwilds");
+    w.click("Play on Steam");
+    assert_eq!(clicks(&w), 2);
+    w.click("Quick launch");
+    w.click("Play RuneLite as Copperling");
+    w.tell([game_started(2), Event::Idle]);
+    assert_eq!(clicks(&w), 3);
+
+    // The first one of a new week counts for that week.
+    w.today.set(FRIDAY + 3);
+    w.tell([game_started(3)]);
+    assert_eq!(clicks(&w), 1);
+
+    // A fixed look and the other theme don't count.
+    let old_school = Preferences {
+        theme: Theme::OldSchool,
+        ..Default::default()
+    };
+    let mut fixed = Window::new().with_accounts();
+    fixed.harness.state_mut().prefs.play_button.look = Look::Worn;
+    for mut w in [wearing(0, old_school), fixed] {
+        w.click("Play");
+        w.tell([game_started(1), Event::Idle]);
+        assert_eq!(w.harness.state().prefs.play_button.clicks, 0);
+    }
+}
+
+#[test]
+fn play_becomes_new_calmly_in_a_new_week() {
+    let mut w = wearing(30, Preferences::default());
+    let shown = |w: &Window| w.harness.state().wearing.shown;
+    assert_eq!(shown(&w), 1.0);
+    w.today.set(FRIDAY + 3);
+    w.harness.step();
+    w.harness.step();
+    assert!(shown(&w) > 0.3, "{}", shown(&w));
+    // It goes on by itself, and then leaves the computer alone.
+    assert_eq!(rest(&w), Duration::ZERO);
+    w.harness.run_steps(40);
+    assert_eq!(shown(&w), 0.0);
+    assert!(rest(&w) > Duration::ZERO);
+    assert_eq!(w.preferences().play_button.clicks, 0);
+
+    // At once when the system is set to show less movement.
+    let mut w = wearing(30, Preferences::default());
+    w.harness.state().less_motion.store(true, Ordering::Relaxed);
+    w.today.set(FRIDAY + 3);
+    w.harness.step();
+    w.harness.step();
+    assert_eq!(shown(&w), 0.0);
+}
+
+#[test]
+fn a_worn_play_is_drawn_with_its_wear() {
+    use eframe::egui::Shape;
+    let corners = |clicks| -> usize {
+        let w = wearing(clicks, Preferences::default());
+        let play = w.harness.get_by_label("Play").rect();
+        let shapes = w.harness.output().shapes.iter();
+        let meshes = shapes.filter_map(|clipped| match &clipped.shape {
+            Shape::Mesh(mesh) if play.expand(1.0).contains(mesh.calc_bounds().center()) => {
+                Some(mesh.vertices.len())
+            }
+            _ => None,
+        });
+        meshes.sum()
+    };
+    let (new, used, old) = (corners(0), corners(10), corners(30));
+    assert!(new < used && used < old, "{new}, {used}, {old}");
+}
+
+#[test]
+fn the_play_button_is_chosen_in_the_settings() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "General");
+    assert!(is_chosen(&w, "Play button: Wears with use"));
+    assert!(is_chosen(&w, "How fast it wears: Normally"));
+    assert!(is_chosen(&w, "New again: Every month"));
+    w.click("Play button: Old");
+    assert_eq!(w.preferences().play_button.look, Look::Old);
+    assert!(!w.sees("How fast it wears"));
+    w.click("Play button: Wears with use");
+    w.click("How fast it wears: Slowly");
+    w.click("New again: Every week");
+    let expected = PlayButton {
+        look: Look::WearsWithUse,
+        speed: Speed::Slowly,
+        renewal: Renewal::EveryWeek,
+        since: FRIDAY,
+        ..Default::default()
+    };
+    assert_eq!(w.preferences().play_button, expected);
+    w.click("Theme: Old School");
+    assert!(w.sees("Only wears in the RuneScape theme"));
+    assert!(!w.sees("How fast it wears"));
+    // It is still chosen for the other theme.
+    assert_eq!(w.preferences().play_button, expected);
+}
+
+#[test]
+fn a_scroll_bar_in_the_settings_moves_nothing() {
+    for size in [SIZE, vec2(720.0, 560.0)] {
+        let mut w = Window::new().with_accounts();
+        w.harness.set_size(size);
+        w.settle();
+        open_settings(&mut w, "General");
+        let places = |w: &Window| {
+            ["New", "Lightly used", "Worn", "Old", "Wears with use"].map(|look| {
+                w.harness
+                    .get_by_label(&format!("Play button: {look}"))
+                    .rect()
+            })
+        };
+        w.click("Play button: Old");
+        w.harness.run_steps(40);
+        let without = places(&w);
+        w.click("Play button: Wears with use");
+        w.harness.run_steps(40);
+        assert_eq!(places(&w), without, "{size}");
+    }
 }
 
 /// Whether this one of several choices is the chosen one.
@@ -2808,6 +2995,41 @@ fn pictures_of_moving_characters() {
     open_settings(&mut w, "Characters");
     w.settle();
     shoot(&mut w, "characters-small");
+}
+
+/// `cargo test pictures_of_the_play_button -- --ignored` with
+/// LODESTONE_PICTURES set to a folder: every look, and its settings.
+#[test]
+#[ignore = "writes pictures to look at"]
+fn pictures_of_the_play_button() {
+    let Ok(folder) = std::env::var("LODESTONE_PICTURES") else {
+        return;
+    };
+    let folder = PathBuf::from(folder);
+    let shoot = |w: &mut Window, name: &str| {
+        w.harness.run_steps(40);
+        let picture = w.harness.render().unwrap();
+        picture.save(folder.join(format!("{name}.png"))).unwrap();
+    };
+    for clicks in [0, 1, 5, 10, 20, 30] {
+        let mut w = wearing(clicks, Preferences::default());
+        shoot(&mut w, &format!("play-{clicks:02}"));
+        w.harness.set_pixels_per_point(2.0);
+        w.harness.set_size(SIZE);
+        shoot(&mut w, &format!("play-{clicks:02}-sharp"));
+    }
+    let mut w = wearing(20, Preferences::default());
+    w.harness.get_by_label("Play").hover();
+    shoot(&mut w, "play-hover");
+    w.click("Play");
+    w.tell([Event::Progress(0.62)]);
+    shoot(&mut w, "play-download");
+    open_settings(&mut w, "General");
+    shoot(&mut w, "play-settings");
+    w.harness.set_size(vec2(720.0, 560.0));
+    shoot(&mut w, "play-settings-small");
+    w.click("Theme: Old School");
+    shoot(&mut w, "play-settings-old-school");
 }
 
 /// Makes the pictures in README.md. Nothing in them was made by Jagex.

@@ -21,7 +21,7 @@ pub use rs3_game::run_helper;
 
 pub use super::unix::{
     Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_locked,
-    summon, tray,
+    local_day, summon, tray,
 };
 use crate::auth::consts::STORE_SERVICE;
 use crate::clients::download::HttpWeb;
@@ -150,6 +150,11 @@ fn launch_agent(exe: &Path) -> Result<String, &'static str> {
 </plist>
 "#
     ))
+}
+
+/// Whether the system is set to show less movement.
+pub fn wants_less_motion() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
 /// Opens a web or Steam address in the program the user has for it.

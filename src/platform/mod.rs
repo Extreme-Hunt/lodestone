@@ -19,9 +19,9 @@ pub use system::{
     CAN_SHOW, CHOOSES_RUNELITE, Family, HAS_TRAY, JAVA_PROGRAM, LOGIN_START_MESSAGE, OLD_SCHOOL,
     QUITS_AT_ONCE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STARTUP_HINT, STORE_MESSAGE, app_id, cache_dir,
     create_file, create_private_dir, create_private_file, data_dir, detach, games_home,
-    is_injection_var, is_locked, is_updated_by_system, java_can_read, login, old_school_installer,
-    open_address, open_store, rs3_installer, run_helper, settings_dir, show, startup, summon,
-    system_launcher, tray, update,
+    is_injection_var, is_locked, is_updated_by_system, java_can_read, local_day, login,
+    old_school_installer, open_address, open_store, rs3_installer, run_helper, settings_dir, show,
+    startup, summon, system_launcher, tray, update, wants_less_motion,
 };
 
 #[cfg(test)]
@@ -47,6 +47,13 @@ pub fn is_reserved_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_local_day_is_at_most_one_from_that_of_greenwich() {
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+        let greenwich = (now / (24 * 60 * 60)) as i64;
+        assert!((local_day() - greenwich).abs() <= 1, "{}", local_day());
+    }
 
     #[test]
     fn windows_device_names_are_recognised() {
@@ -111,6 +118,26 @@ mod unix {
         // disk without locks, says nothing.
         let lock = fcntl_lock(&file, FlockOperation::NonBlockingLockExclusive);
         matches!(lock, Err(Errno::ACCESS | Errno::AGAIN))
+    }
+
+    /// Days since 1 January 1970, in the time zone of the computer.
+    pub fn local_day() -> i64 {
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+        let now = now.as_secs() as libc::time_t;
+        unsafe extern "C" {
+            /// Not in `libc`.
+            fn tzset();
+        }
+        // SAFETY: all zeroes is a valid `tm`, and `localtime_r` only writes there.
+        let ahead = unsafe {
+            // Otherwise Linux keeps the time zone of when Lodestone started.
+            tzset();
+            let mut local: libc::tm = std::mem::zeroed();
+            // Without an answer this stays UTC.
+            libc::localtime_r(&now, &mut local);
+            local.tm_gmtoff
+        };
+        (now as i64 + ahead as i64).div_euclid(24 * 60 * 60)
     }
 
     /// Many Linux desktops have no tray or can't hide a window, and on macOS

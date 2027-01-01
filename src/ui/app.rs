@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -19,6 +20,7 @@ use url::Url;
 
 use super::status::Light;
 use super::updating::Updating;
+use super::wear::Wearing;
 use super::{surface, theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
@@ -64,6 +66,7 @@ pub const SIMPLE_SIZE: Vec2 = vec2(720.0, 656.0);
 /// The least room that everything fits in.
 const SMALLEST: Vec2 = vec2(650.0, 460.0);
 
+pub type Today = Box<dyn Fn() -> i64>;
 pub type OpenAddress = Arc<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;
 
 /// The last look for a newer Lodestone.
@@ -91,6 +94,10 @@ pub struct Parts {
     pub lost_prefs: Option<Lost>,
     pub finish: SharedFinish,
     pub open_address: OpenAddress,
+    /// The day, as `PlayButton` counts them.
+    pub today: Today,
+    /// The system is set to show less movement. Its answer may come later.
+    pub less_motion: Arc<AtomicBool>,
     pub startup: Box<dyn Startup>,
     pub tray: Option<Box<dyn Tray>>,
     /// `None` when this Lodestone can't replace itself.
@@ -203,6 +210,10 @@ pub struct LodestoneApp {
     /// The worker, to let it finish. Shared with who opened the window.
     finish: SharedFinish,
     open_address: OpenAddress,
+    pub(super) today: Today,
+    pub(super) less_motion: Arc<AtomicBool>,
+    /// What Play looks like now.
+    pub(super) wearing: Wearing,
     startup: Box<dyn Startup>,
     tray: Option<Box<dyn Tray>>,
     pub(super) updater: Option<Arc<dyn Updater>>,
@@ -294,6 +305,11 @@ impl LodestoneApp {
             }),
             finish: parts.finish,
             open_address: parts.open_address,
+            today: parts.today,
+            less_motion: parts.less_motion,
+            wearing: Wearing {
+                shown: parts.prefs.play_button.wear(),
+            },
             startup: parts.startup,
             tray: parts.tray,
             updater: parts.updater,
@@ -549,6 +565,7 @@ impl LodestoneApp {
                     client,
                     front,
                 });
+                self.wear_play();
                 // Quick launch is for starting the next one. A window in the
                 // tray would come back to the taskbar.
                 let is_home = !self.prefs.simple_view && !self.in_tray;
@@ -1061,8 +1078,22 @@ impl LodestoneApp {
         }
     }
 
+    /// A game has started.
+    fn wear_play(&mut self) {
+        // The Play of the other theme never wears.
+        if self.prefs.theme != Theme::RuneScape {
+            return;
+        }
+        let before = self.prefs.play_button.clone();
+        self.prefs.play_button.click((self.today)());
+        if self.prefs.play_button != before {
+            self.save_preferences();
+        }
+    }
+
     pub(super) fn open_dragonwilds(&mut self, ctx: &egui::Context) {
         self.say("Opening Dragonwilds in Steam…");
+        self.wear_play();
         self.open(
             ctx,
             DRAGONWILDS_IN_STEAM,
@@ -1351,6 +1382,7 @@ impl LodestoneApp {
         self.take_choice();
         self.take_failures();
         self.load_what_is_due(&ctx);
+        self.follow_wear(&ctx);
 
         let window = ui.max_rect();
         limit_zoom(&ctx, window.size());
@@ -1380,6 +1412,19 @@ impl LodestoneApp {
         self.dialogs(&ctx);
         self.messages(&ctx);
         surface::shadows(&ctx);
+    }
+
+    /// Brings the look of Play to how worn it is.
+    fn follow_wear(&mut self, ctx: &egui::Context) {
+        let wear = self.prefs.play_button.wear();
+        if self.less_motion.load(Ordering::Relaxed) {
+            self.wearing.shown = wear;
+        } else if self
+            .wearing
+            .follow(wear, ctx.input(|i| i.stable_dt).min(0.1))
+        {
+            ctx.request_repaint();
+        }
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -1417,6 +1462,10 @@ impl LodestoneApp {
 impl eframe::App for LodestoneApp {
     /// Also runs while the window is hidden, when nothing is drawn.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Before the events: a game that started counts for the new week.
+        if self.prefs.play_button.renew((self.today)()) {
+            self.save_preferences();
+        }
         // Here, so that games that wait for their turn also start then.
         self.take_events(ctx);
         if self.saver.take_failure() {

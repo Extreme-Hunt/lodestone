@@ -126,14 +126,39 @@ struct Inner {
     dir: PathBuf,
     /// The folder that RuneLite writes its own logs to.
     runelite: PathBuf,
-    /// The logins in the logs of games that run, by file. Also held while the
-    /// list changes.
+    /// The logins that can be in the logs of games that run, by file. Also held
+    /// while the list changes.
     known: Mutex<Known>,
     /// Java's reports that were about a game already. Also held shortly.
     told: Mutex<BTreeSet<PathBuf>>,
 }
 
-type Known = BTreeMap<String, Vec<Secret>>;
+#[derive(Default)]
+struct Known {
+    running: BTreeMap<String, Vec<Secret>>,
+    /// Of games that ended while another one ran: RuneLite's own log, which all
+    /// of them share on macOS, can still have them.
+    past: Vec<Secret>,
+}
+
+impl Known {
+    fn runs(&self, file: &str) -> bool {
+        self.running.contains_key(file)
+    }
+
+    fn logins(&self) -> Vec<Secret> {
+        let running = self.running.values().flatten();
+        running.chain(&self.past).cloned().collect()
+    }
+
+    fn ended(&mut self, file: &str) {
+        self.past
+            .extend(self.running.remove(file).into_iter().flatten());
+        if self.running.is_empty() {
+            self.past.clear();
+        }
+    }
+}
 
 /// The log of a game that is started now.
 pub struct GameLog {
@@ -192,7 +217,7 @@ impl Logs {
         for file in fs::read_dir(dir)?.flatten() {
             let name = file.file_name();
             let is_log = name.to_string_lossy().ends_with(".log");
-            let is_known = known.keys().any(|file| **file == *name);
+            let is_known = known.running.keys().any(|file| **file == *name);
             if is_log && !is_known && !list.iter().any(|start| *start.file == *name) {
                 let _ = files::remove(&file.path());
             }
@@ -225,17 +250,17 @@ impl Logs {
             login: Some(Print::of(who.session_id.expose().as_bytes())),
         };
         let logins = vec![who.session_id.clone(), Secret::new(&who.character_id)];
-        known.insert(file.clone(), logins);
+        known.running.insert(file.clone(), logins);
         let changed = self.change(&known, |list| {
             list.insert(0, start);
             while list.len() > KEPT {
-                let oldest = list.iter().rposition(|s| !known.contains_key(&s.file));
+                let oldest = list.iter().rposition(|s| !known.runs(&s.file));
                 let Some(oldest) = oldest else { break };
                 list.remove(oldest);
             }
         });
         if let Err(e) = changed {
-            known.remove(&file);
+            known.ended(&file);
             let _ = files::remove(&dir.join(&file));
             return Err(e);
         }
@@ -250,7 +275,7 @@ impl Logs {
     pub fn clean_left(&self) {
         let known = self.known();
         for start in self.list() {
-            if start.end.is_none() && !known.contains_key(&start.file) {
+            if start.end.is_none() && !known.runs(&start.file) {
                 let found = |text: &str| start.login.as_ref()?.find(text);
                 let mut logins = vec![Secret::new(&start.character_id)];
                 let text = tail(&self.0.dir.join(&start.file), 0, MAX_BYTES);
@@ -270,7 +295,7 @@ impl Logs {
             return;
         }
         for start in gone {
-            known.remove(&start.file);
+            known.ended(&start.file);
         }
         if let Err(e) = self.change(&known, |list| list.retain(|start| !is_gone(start))) {
             log::note("removing the logs of games", &e);
@@ -282,10 +307,10 @@ impl Logs {
         let known = self.known();
         let start = self.list().into_iter().find(|start| start.file == file)?;
         // RuneLite's own log can have those of others.
-        let mut logins: Vec<_> = known.values().flatten().cloned().collect();
+        let mut logins = known.logins();
         logins.push(Secret::new(&start.character_id));
         let mut text = tail(&self.0.dir.join(file), 0, SHOWN_BYTES).ok()?;
-        if known.contains_key(file) {
+        if known.runs(file) {
             text += &self.runelite_said(&start);
         } else {
             logins.extend(start.login.as_ref().and_then(|login| login.find(&text)));
@@ -319,7 +344,7 @@ impl Logs {
             let until = other.end.map_or(DAY, |end| end.seconds);
             other.file != start.file
                 && other.client == Client::RuneLite
-                && (known.contains_key(&other.file) || other.at + until >= start.at)
+                && (known.runs(&other.file) || other.at + until >= start.at)
         })
     }
 
@@ -396,8 +421,8 @@ impl GameLog {
     pub fn finish(&self, end: impl FnOnce(Option<Cause>) -> End) -> End {
         let mut known = self.logs.known();
         // RuneLite's own log can have those of others.
-        let logins: Vec<_> = known.values().flatten().cloned().collect();
-        known.remove(&self.file);
+        let logins = known.logins();
+        known.ended(&self.file);
         let list = self.logs.list();
         let Some(start) = list.into_iter().find(|s| s.file == self.file) else {
             // The account was removed.
@@ -431,7 +456,7 @@ impl GameLog {
     /// The game didn't start.
     pub fn discard(&self) {
         let mut known = self.logs.known();
-        known.remove(&self.file);
+        known.ended(&self.file);
         let _ = self
             .logs
             .change(&known, |list| list.retain(|start| start.file != self.file));
@@ -850,6 +875,25 @@ pub(crate) mod tests {
         log.finish(normal);
         assert!(setup.on_disk(&log).starts_with("<hidden> <hidden>\n"));
         drop(other);
+    }
+
+    #[test]
+    fn so_is_the_login_of_one_that_closed_before() {
+        let setup = Setup::new();
+        let other = LaunchIdentity {
+            session_id: Secret::new("another-session"),
+            character_id: "another-one".into(),
+            display_name: "Copperling".into(),
+        };
+        let log = setup.begin(Client::RuneLite);
+        let other = setup.logs.begin(Client::RuneLite, &other, "Copperling");
+        other.unwrap().finish(normal);
+        print(&log, "another-session another-one\n");
+        assert_eq!(setup.logs.read(&log.file).unwrap(), "<hidden> <hidden>\n");
+        log.finish(normal);
+        assert!(setup.on_disk(&log).starts_with("<hidden> <hidden>\n"));
+        // Nothing runs, so none has to be remembered.
+        assert!(setup.logs.known().past.is_empty());
     }
 
     #[test]

@@ -232,22 +232,24 @@ impl LodestoneApp {
         }
         let first = inside.with_max_y(inside.top() + 24.0);
         let second = inside.with_min_y(inside.bottom() - 18.0);
-        let (big, small) = (theme::regular(18.0), theme::regular(14.0));
         // The whole text doesn't fit beside the arrow.
         let (name, account) = match name.as_str() {
             ALL_HIDDEN => ("All are hidden", "Choose in Settings"),
             _ => (name.as_str(), account.as_str()),
         };
-        widgets::line_in(ui, first, Align::Min, name, big, theme::now().text);
+        let is_whole = widgets::name_in(ui, first, name, 18.0, theme::now().text);
         // Next to each other they don't always fit.
         let (text, color) = match warn {
             true => ("Sign-in needed", theme::now().warn),
             false => (account, theme::now().weak_text),
         };
-        widgets::line_in(ui, second, Align::Min, text, small, color);
+        let is_whole = widgets::name_in(ui, second, text, 14.0, color) && is_whole;
         widgets::focus_ring(ui, &response);
         if is_menu {
-            let response = response.on_hover_cursor(CursorIcon::PointingHand);
+            let mut response = response.on_hover_cursor(CursorIcon::PointingHand);
+            if !is_whole {
+                response = response.on_hover_text(format!("{name}, {account}"));
+            }
             widgets::opens_menu(&response);
             self.character_menu(&response);
         }

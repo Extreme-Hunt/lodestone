@@ -2,15 +2,17 @@
 
 use serde::{Deserialize, Serialize};
 
-/// How much of the window follows the god.
+/// How much of the window follows the god. Saved under the names that these had
+/// before.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum GodStyle {
     /// The cloth, the wall, the ornament and what is chosen.
     #[default]
-    Banner,
+    #[serde(rename = "banner")]
+    Subtle,
     /// Also bars, frames, titles and Play.
-    Temple,
+    #[serde(rename = "temple")]
+    Full,
 }
 
 /// What the wall behind the window is made of.

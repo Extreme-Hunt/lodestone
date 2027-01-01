@@ -611,7 +611,9 @@ fn ago(start: &game_log::Start) -> String {
     let now = UNIX_EPOCH.elapsed().unwrap_or_default().as_secs();
     match now.saturating_sub(ended) {
         0..60 => "just now".into(),
-        seconds @ 60..DAY => format!("{} ago", duration(seconds)),
+        // Shorter than elsewhere, for the narrow list.
+        seconds @ 60..3600 => format!("{} min ago", seconds / 60),
+        seconds @ 3600..DAY => format!("{} ago", duration(seconds)),
         seconds if seconds < 2 * DAY => "1 day ago".into(),
         seconds => format!("{} days ago", seconds / DAY),
     }

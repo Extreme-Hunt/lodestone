@@ -399,7 +399,7 @@ mod tests {
                 since: 20_819,
             },
             god: Some(God::ZarosOsrs),
-            god_style: GodStyle::Temple,
+            god_style: GodStyle::Full,
             god_wall: GodWall::Rough,
             close_to_tray: true,
             runelite_jar: Some("/a/b.jar".into()),
@@ -501,7 +501,7 @@ mod tests {
                 clicks: 3,
                 ..Default::default()
             },
-            god_style: GodStyle::Temple,
+            god_style: GodStyle::Full,
             launch_commands: [(Client::RuneLite, "a %command%".into())].into(),
             ..Default::default()
         };

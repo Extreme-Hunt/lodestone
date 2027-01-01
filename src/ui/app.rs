@@ -20,7 +20,7 @@ use url::Url;
 
 use super::banner::Unrolling;
 use super::makeover::Part;
-use super::running::AskedToStop;
+use super::running::{AskedToStop, Turned};
 use super::settings::{self, Page};
 use super::status::Light;
 use super::updating::Updating;
@@ -303,6 +303,7 @@ pub struct LodestoneApp {
     pub(super) running: Vec<RunningGame>,
     /// Which games the user may want to stop.
     pub(super) asked_to_stop: Option<AskedToStop>,
+    pub(super) turned: Option<Turned>,
     /// Those that stopped by themselves, until the user closes the message.
     pub(super) crashes: Vec<Crash>,
     /// The space that their message takes.
@@ -408,6 +409,7 @@ impl LodestoneApp {
             old_school_version: None,
             running: vec![],
             asked_to_stop: None,
+            turned: None,
             crashes: vec![],
             crash_height: 0.0,
             history: History::default(),
@@ -1709,6 +1711,8 @@ pub(super) fn utc_clock() -> (String, Duration) {
 pub struct AlreadyOpen;
 
 impl AlreadyOpen {
+    pub const SIZE: [f32; 2] = [340.0, 160.0];
+
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx, &Preferences::default());
         Self

@@ -7,12 +7,13 @@ use std::sync::Arc;
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::RectShape;
 use eframe::egui::{
-    Align, Color32, Context, Galley, Id, Layout, Rect, ScrollArea, Sense, Shape, Stroke,
-    StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
+    Align, Align2, Color32, Context, Galley, Id, Layout, Pos2, Rect, ScrollArea, Sense, Shape,
+    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use super::app::{LodestoneApp, RunningGame};
 use super::{theme, widgets};
+use crate::clients::Client;
 use crate::clients::launch::Front;
 
 const ROW: f32 = 36.0;
@@ -28,6 +29,11 @@ const QUESTION: f32 = 92.0;
 const ASKS_WITHIN: f64 = 1.5;
 /// The frames until the panel has the height of a new question.
 const SETTLED: u8 = 3;
+/// A click this many seconds after another at the same place belongs to it.
+/// Longer than the double click of most systems, which is half a second.
+const SECOND_CLICK: f64 = 0.6;
+/// How far a hand moves between those two.
+const SAME_PLACE: f32 = 12.0;
 /// Around the texts and buttons of a question.
 const INSET: f32 = 8.0;
 
@@ -38,6 +44,13 @@ pub(super) struct AskedToStop {
     back: Option<Id>,
     /// In how many frames it was shown, up to `SETTLED`.
     frames: u8,
+}
+
+/// The click that made a question appear or go away. Something else to click
+/// can be in its place then.
+pub(super) struct Turned {
+    at: f64,
+    place: Pos2,
 }
 
 pub(super) enum Answer {
@@ -160,6 +173,10 @@ impl LodestoneApp {
 
     /// `salt` is that of the button for it, in the same `ui`.
     pub(super) fn ask_to_stop(&mut self, ui: &Ui, games: Vec<u64>, salt: impl Hash + Debug) {
+        if self.is_second_click(ui) {
+            return;
+        }
+        self.remember_click(ui);
         let button = ui.make_persistent_id(("stop", salt));
         let by_keyboard = ui.memory(|memory| memory.has_focus(button));
         self.asked_to_stop = Some(AskedToStop {
@@ -167,6 +184,30 @@ impl LodestoneApp {
             back: by_keyboard.then_some(button),
             frames: 0,
         });
+    }
+
+    fn remember_click(&mut self, ui: &Ui) {
+        self.turned = ui.input(|i| {
+            let place = i.pointer.interact_pos().filter(|_| i.pointer.any_click())?;
+            Some(Turned { at: i.time, place })
+        });
+    }
+
+    /// Whether this click was meant for what was here before.
+    pub(super) fn is_second_click(&mut self, ui: &Ui) -> bool {
+        let Some(turned) = &self.turned else {
+            return false;
+        };
+        let is_second = ui.input(|i| {
+            let here = i.pointer.interact_pos().filter(|_| i.pointer.any_click());
+            i.time - turned.at < SECOND_CLICK
+                && here.is_some_and(|here| here.distance(turned.place) < SAME_PLACE)
+        });
+        if is_second {
+            // There can be a third.
+            self.remember_click(ui);
+        }
+        is_second
     }
 
     pub(super) fn forget_to_stop(&mut self, closed: u64) {
@@ -188,19 +229,30 @@ impl LodestoneApp {
             return Default::default();
         };
         let is_one = games.iter().all(|g| g.character_id == first.character_id);
-        if !is_one {
-            let question = format!("Stop all {} games?", games.len());
-            return (question, "All of them stop playing at once.".into());
-        }
-        let clients: Vec<_> = games.iter().map(|game| game.client).collect();
-        let question = format!("Stop {}?", clients.join(" and "));
-        let explanation = format!("{} stops playing at once.", first.character);
+        let question = match games[..] {
+            [one] => format!("Stop {}?", one.client),
+            [one, two] if is_one && one.client != two.client => {
+                format!("Stop {} and {}?", one.client, two.client)
+            }
+            _ => stop_all(games.len()),
+        };
+        let explanation = match games.len() {
+            _ if is_one => format!("{} stops playing at once.", first.character),
+            2 => "Both of them stop playing at once.".into(),
+            _ => "All of them stop playing at once.".into(),
+        };
         (question, explanation)
     }
 
     /// The two answers, from the right.
     pub(super) fn stop_answers(&mut self, ui: &mut Ui) -> Option<Answer> {
-        let (stop, keep) = widgets::two_buttons(ui, "Stop game", "Keep playing");
+        let asked = self.asked_to_stop.as_ref();
+        let stop = match asked.map_or(0, |asked| asked.games.len()) {
+            0 | 1 => "Stop game",
+            2 => "Stop both",
+            _ => "Stop all",
+        };
+        let (stop, keep) = widgets::two_buttons(ui, stop, "Keep playing");
         if let Some(asked) = &mut self.asked_to_stop
             && asked.frames < SETTLED
         {
@@ -210,13 +262,13 @@ impl LodestoneApp {
             asked.frames += 1;
             ui.request_repaint();
         }
+        let answer = match (keep.clicked(), stop.clicked()) {
+            (true, _) => Answer::Keep,
+            (_, true) => Answer::Stop,
+            _ => return None,
+        };
         // The second click of two on the cross lands here.
-        let is_meant = stop.clicked() && !stop.double_clicked() && !stop.triple_clicked();
-        match (keep.clicked(), is_meant) {
-            (true, _) => Some(Answer::Keep),
-            (_, true) => Some(Answer::Stop),
-            _ => None,
-        }
+        (!self.is_second_click(ui)).then_some(answer)
     }
 
     pub(super) fn answer_stop(&mut self, ui: &Ui, answer: Option<Answer>) {
@@ -224,6 +276,7 @@ impl LodestoneApp {
         let Some(asked) = self.asked_to_stop.take() else {
             return;
         };
+        self.remember_click(ui);
         // After Stop, that is where it says "Stopping".
         if let Some(back) = asked.back {
             ui.memory_mut(|memory| memory.request_focus(back));
@@ -233,17 +286,18 @@ impl LodestoneApp {
             let games = self.running.iter_mut();
             for game in games.filter(|game| asked.games.contains(&game.id)) {
                 game.stopping = true;
-                game.show_at = game.front.is_some().then_some(now + ASKS_WITHIN);
+                let asks = game.client == Client::RuneLite.name() && game.front.is_some();
+                game.show_at = asks.then_some(now + ASKS_WITHIN);
                 game.stop.stop();
             }
         }
     }
 
-    /// A game that is still there can be asking whether it really must close,
-    /// behind Lodestone. RuneLite does while the character is logged in.
+    /// While the character is logged in, RuneLite first asks whether it really
+    /// must close. That can be behind Lodestone.
     pub(super) fn show_stopping(&mut self, ctx: &Context) {
         let now = ctx.input(|i| i.time);
-        let mut asking = None;
+        let mut is_shown = false;
         for game in &mut self.running {
             let Some(at) = game.show_at else { continue };
             if now < at {
@@ -251,14 +305,13 @@ impl LodestoneApp {
                 continue;
             }
             game.show_at = None;
-            if game.front.as_ref().is_some_and(Front::show) {
-                asking = Some(game.client);
-            }
+            is_shown |= game.front.as_ref().is_some_and(Front::show);
         }
-        if let Some(client) = asking {
-            self.say(format!(
-                "If {client} asks whether to close, choose OK. Then it also saves your settings."
-            ));
+        if is_shown {
+            self.say(
+                "If RuneLite asks whether to close, choose OK. Then it also saves your settings."
+                    .to_owned(),
+            );
         }
     }
 
@@ -294,6 +347,12 @@ impl LodestoneApp {
         let inside = card.shrink2(vec2(INSET, 8.0));
         let first = inside.with_max_y(inside.top() + 22.0);
         let (font, color) = (theme::semibold(16.0), theme::now().text);
+        let whole = widgets::lines(ui, &question, font.clone(), color, f32::INFINITY, 1);
+        let asked = self.asked_to_stop.as_ref().map_or(0, |a| a.games.len());
+        let question = match whole.size().x > first.width() {
+            true => stop_all(asked),
+            false => question,
+        };
         widgets::line_in(ui, first, Align::Min, &question, font, color);
         let at = first.left_bottom() + vec2(0.0, 2.0);
         ui.painter().galley(at, below, theme::now().weak_text);
@@ -304,6 +363,14 @@ impl LodestoneApp {
         inside.spacing_mut().item_spacing.x = 8.0;
         let answer = self.stop_answers(&mut inside);
         self.answer_stop(ui, answer);
+    }
+}
+
+/// The question about several games, without their names.
+fn stop_all(count: usize) -> String {
+    match count {
+        2 => "Stop both games?".into(),
+        _ => format!("Stop all {count} games?"),
     }
 }
 
@@ -331,16 +398,16 @@ fn running_row(ui: &mut Ui, game: &RunningGame) -> (bool, bool) {
     }
     let line = Stroke::new(1.0, theme::HAIRLINE);
     ui.painter().hline(rect.x_range(), rect.top(), line);
-    let (left, right) = row.split_left_right_at_fraction(0.62);
-    let (big, small) = (theme::regular(16.0), theme::regular(14.0));
     let (text, color) = if game.stopping {
         ("Stopping…", theme::now().weak_text)
     } else {
         (game.client, theme::now().good)
     };
-    let name = &game.character;
-    widgets::line_in(ui, left, Align::Min, name, big, theme::now().text);
-    widgets::line_in(ui, right, Align::Max, text, small, color);
+    let what = widgets::lines(ui, text, theme::regular(14.0), color, row.width(), 1);
+    let at = Align2::RIGHT_CENTER.align_size_within_rect(what.size(), row);
+    ui.painter().galley(at.min, what, color);
+    let left = row.with_max_x(at.left() - 8.0);
+    widgets::name_in(ui, left, &game.character, 16.0, theme::now().text);
     if game.stopping {
         let name = format!("Stopping {} as {}", game.client, game.character);
         stopping(ui, rect, game.id, &name);

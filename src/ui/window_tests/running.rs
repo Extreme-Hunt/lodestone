@@ -91,7 +91,7 @@ fn a_game_only_stops_after_a_question() {
     w.click("Stop game");
     assert_eq!(games.each_ref().map(Game::stops), [1, 0, 0]);
     w.click("Stop all games");
-    assert!(w.sees("Stop all 2 games?"));
+    assert!(w.sees("Stop both games?"));
     w.click("Keep playing");
     // It takes a moment, and can't be stopped twice.
     assert!(!w.sees("Stop RuneLite") && w.sees("Stonecutter, RuneLite"));
@@ -110,34 +110,87 @@ fn all_games_can_be_stopped_at_once() {
     assert!(w.sees("Stop all 3 games?"));
     // One that closes meanwhile is no longer asked about.
     w.tell([closed(2)]);
-    assert!(w.sees("Stop all 2 games?"));
-    w.click("Stop game");
+    assert!(w.sees("Stop both games?"));
+    w.click("Stop both");
     assert_eq!(games.each_ref().map(Game::stops), [1, 0, 1]);
 }
 
-/// "Stop game" appears where the cross was.
+/// Clicks twice at the same place, with this many seconds between them.
+fn click_twice(w: &mut Window, at: egui::Pos2, gap: f64) {
+    for _ in 0..2 {
+        for (pressed, after) in [(true, 0.05), (false, gap - 0.05)] {
+            w.harness.hover_at(at);
+            w.harness.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            pass(w, after);
+        }
+    }
+}
+
+/// Windows and macOS count clicks as two up to half a second.
+const GAPS: [f64; 3] = [0.1, 0.3, 0.5];
+
+/// An answer appears where the cross was.
 #[test]
 fn two_quick_clicks_only_ask() {
     for name in ["Stop RuneScape as Copperling", "Stop all games"] {
-        let mut w = Window::new().with_accounts();
-        let games = three();
-        w.tell(games.iter().map(Game::started));
-        let at = w.harness.get_by_label(name).rect().center();
-        for _ in 0..2 {
-            for pressed in [true, false] {
-                w.harness.hover_at(at);
-                w.harness.event(egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                });
-                pass(&mut w, 0.05);
-            }
+        for gap in GAPS {
+            let mut w = Window::new().with_accounts();
+            let games = three();
+            w.tell(games.iter().map(Game::started));
+            let at = w.harness.get_by_label(name).rect().center();
+            click_twice(&mut w, at, gap);
+            assert!(games.iter().all(|game| game.stops() == 0), "{name}, {gap}");
+            assert!(w.sees("Keep playing"), "{name}, {gap}");
         }
-        assert!(games.iter().all(|game| game.stops() == 0), "{name}");
-        assert!(w.sees("Keep playing"), "{name}");
     }
+}
+
+/// The buttons that start a game come back where the answers were.
+#[test]
+fn an_answer_that_is_clicked_twice_starts_no_game() {
+    for (name, stops) in [("Stop game", 1), ("Keep playing", 0)] {
+        for gap in GAPS {
+            let mut w = simple(FakeWeb::default());
+            let [game, ..] = three();
+            w.tell([game.started()]);
+            w.click("Stop Stonecutter");
+            let at = w.harness.get_by_label(name).rect().center();
+            click_twice(&mut w, at, gap);
+            assert!(w.commands.try_recv().is_err(), "{name}, {gap}");
+            assert!(!w.sees("Keep playing"), "{name}, {gap}");
+            assert_eq!(game.stops(), stops, "{name}, {gap}");
+            // A click of its own does.
+            pass(&mut w, 1.0);
+            click_twice(&mut w, at, 0.1);
+            assert!(w.commands.try_recv().is_ok(), "{name}, {gap}");
+        }
+    }
+}
+
+/// Only RuneLite asks whether it must close.
+#[test]
+fn only_runelite_comes_to_the_front_when_it_stops() {
+    let mut w = Window::new().with_accounts();
+    let shown = Arc::new(Mutex::new(vec![]));
+    w.tell(three().iter().map(Game::started));
+    for game in &mut w.harness.state_mut().running {
+        let (shown, client) = (shown.clone(), game.client);
+        game.front = Some(Front::new(move || {
+            shown.lock().unwrap().push(client);
+            true
+        }));
+    }
+    w.harness.run_steps(2);
+    w.click("Stop all games");
+    w.click("Stop all");
+    pass(&mut w, 2.0);
+    assert_eq!(*shown.lock().unwrap(), ["RuneLite"]);
+    assert!(w.sees("If RuneLite asks whether to close"));
 }
 
 #[test]
@@ -306,7 +359,7 @@ fn quick_launch_stops_the_games_of_a_character() {
     assert!(w.sees(question));
     w.click("Keep playing");
     w.click("Stop Stonecutter");
-    w.click("Stop game");
+    w.click("Stop both");
     assert_eq!(games.each_ref().map(Game::stops), [1, 1, 0]);
     assert!(w.sees("Stopping RuneLite, RuneScape…") && !w.sees("Stop Stonecutter"));
 }
@@ -354,10 +407,132 @@ fn nothing_about_running_games_is_cut_off() {
                 w.scroll_and_click("Stop all games");
                 w.settle();
                 check(&w, "all");
+                let left = |name: &str| w.harness.get_by_label(name).rect().left();
+                let edge = left("Keep playing") - left("Running now: 3");
+                assert!(edge >= 6.0, "{theme:?}, {size}: {edge}");
                 w.click("Keep playing");
             }
             w.tell([2, 3].map(|id| ended(id, Ending::ByItself, Some(Cause::NoGraphicsCard))));
             check(&w, "two stopped by themselves");
+        }
+    }
+}
+
+/// A character that plays all over, with names as wide as they come.
+#[test]
+fn many_games_of_one_character_are_not_cut_off() {
+    use Client::{Hdos, OldSchool, RuneLite, RuneScape};
+    let sets: [&[Client]; 5] = [
+        &[RuneLite, RuneScape],
+        &[RuneLite, RuneLite],
+        &[RuneScape, OldSchool],
+        &[RuneLite, Hdos, RuneScape],
+        &[RuneLite, Hdos, OldSchool, RuneScape],
+    ];
+    let name = "Mommy Hammer";
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for (size, simple_view) in [
+            (SIZE, false),
+            (vec2(720.0, 560.0), false),
+            (vec2(650.0, 656.0), true),
+            (vec2(720.0, 656.0), true),
+        ] {
+            for set in sets {
+                let prefs = Preferences {
+                    theme,
+                    simple_view,
+                    buttons: Some(Client::ALL.into()),
+                    ..Default::default()
+                };
+                let web = FakeWeb::default();
+                let mut w = Window::remembering(web.clone(), web, size, &prefs);
+                let mut account = accounts().remove(0);
+                account.nickname = "Lord Maximus#12345".into();
+                account.characters[0].display_name = name.into();
+                account.characters[0].account_id = format!("a-{name}");
+                w.tell([Event::AccountsChanged(vec![account]), Event::Idle]);
+                let games = (1..).zip(set);
+                let games: Vec<_> = games.map(|(n, c)| Game::new(n, "a", name, *c)).collect();
+                w.tell(games.iter().map(Game::started));
+                let check = |w: &Window, when: &str| {
+                    let cut = cut_off(w);
+                    assert!(
+                        cut.is_empty(),
+                        "{theme:?}, {size}, {set:?}, {when}: {cut:?}"
+                    );
+                };
+                check(&w, "running");
+                let stop = match simple_view {
+                    true => "Stop Mommy Hammer",
+                    false => "Stop all games",
+                };
+                w.scroll_and_click(stop);
+                check(&w, "asked");
+                w.click(match set.len() {
+                    2 => "Stop both",
+                    _ => "Stop all",
+                });
+                check(&w, "stopping");
+            }
+        }
+    }
+}
+
+/// The letters of Old School have one size.
+#[test]
+fn a_name_that_does_not_fit_shows_when_you_point_at_it() {
+    let prefs = Preferences {
+        theme: Theme::OldSchool,
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let size = vec2(720.0, 560.0);
+    let mut w = Window::remembering(web.clone(), web, size, &prefs);
+    let long = "Woodcutmommy#12345";
+    let mut account = accounts().remove(0);
+    account.nickname = long.into();
+    w.tell([Event::AccountsChanged(vec![account]), Event::Idle]);
+    assert!(cut_off(&w).iter().any(|text| text == long));
+    let field = w.harness.get_by_label_contains("Character: Stonecutter");
+    let at = field.rect().center();
+    w.harness.hover_at(at);
+    pass(&mut w, 2.0);
+    assert!(
+        w.harness
+            .query_by_label(&format!("Stonecutter, {long}"))
+            .is_some()
+    );
+}
+
+#[test]
+fn the_list_of_what_happened_is_not_cut_off() {
+    const HOUR: u64 = 60 * 60;
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for ago in [59 * 60, 23 * HOUR, 40 * 24 * HOUR] {
+            let prefs = Preferences {
+                theme,
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let size = vec2(720.0, 560.0);
+            let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+            for ending in [Ending::ByItself, Ending::Stopped, Ending::Normal] {
+                let [mut game, ..] = three();
+                logged(&w, &mut game, "on\n", Some((ending, None)));
+            }
+            let list = w.dir.path().join("logs/starts.json");
+            let text = std::fs::read(&list).unwrap();
+            let mut starts: Vec<serde_json::Value> = serde_json::from_slice(&text).unwrap();
+            for start in &mut starts {
+                start["at"] = (start["at"].as_u64().unwrap() - ago - 750).into();
+            }
+            std::fs::write(&list, serde_json::to_vec(&starts).unwrap()).unwrap();
+            open_settings(&mut w, "Old School");
+            w.scroll_and_click("Show logs");
+            w.settle();
+            assert!(w.sees("Stopped by itself, "));
+            let cut = cut_off(&w);
+            assert!(cut.is_empty(), "{theme:?}, {ago}: {cut:?}");
         }
     }
 }

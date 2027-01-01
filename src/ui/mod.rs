@@ -192,7 +192,7 @@ fn sources(logs: Logs) -> Sources {
 
 fn show_already_open() {
     let viewport = egui::ViewportBuilder::default()
-        .with_inner_size([340.0, 130.0])
+        .with_inner_size(app::AlreadyOpen::SIZE)
         .with_resizable(false)
         .with_maximize_button(false);
     open_window(viewport, |cc| Box::new(app::AlreadyOpen::new(cc)));

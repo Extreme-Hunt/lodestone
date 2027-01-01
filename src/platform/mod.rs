@@ -48,6 +48,14 @@ pub fn is_reserved_name(name: &str) -> bool {
 /// from the game doesn't.
 #[cfg(not(target_os = "macos"))]
 fn is_of_a_game(program: &std::path::Path) -> bool {
+    // RuneLite goes on with the Java that started it, which can be the user's.
+    let name = program.file_stem().unwrap_or_default();
+    if ["java", "javaw"]
+        .iter()
+        .any(|java| name.eq_ignore_ascii_case(java))
+    {
+        return true;
+    }
     let home = games_home();
     let own = [".runelite", "hdos", "Jagex"].map(|name| home.join(name));
     let folders = own.into_iter().chain([data_dir()]);
@@ -80,6 +88,10 @@ mod tests {
         let of_a_game = |path: std::path::PathBuf| is_of_a_game(&path);
         assert!(of_a_game(data_dir().join("runelite/java/bin/java")));
         assert!(of_a_game(games_home().join("hdos/jre/bin/java")));
+        // RuneLite may run on a Java of the user.
+        for java in ["java", "javaw.exe", "Java.exe"] {
+            assert!(of_a_game(std::env::temp_dir().join(java)), "{java}");
+        }
         assert!(!of_a_game(games_home().join("firefox/firefox")));
         assert!(!of_a_game("/usr/lib/firefox/firefox".into()));
         assert!(!of_a_game(std::env::current_exe().unwrap()));

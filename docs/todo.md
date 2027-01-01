@@ -70,7 +70,7 @@
    - [x] Play button: second round, three reviewers, against the list of concerns. A start that fails no longer counts
    - [ ] Play button: tried by hand (smoke test P56 and P57)
    - [x] [Plan](plans/2027-01-01-gods-plan.md) for the gods
-   - [x] Gods: pictures, page in Settings, Banner and Temple, three walls
+   - [x] Gods: pictures, page in Settings, colours Subtle and Full, three walls
    - [ ] Gods: tried by hand (smoke test P58 and P59)
    - [x] [Plan](plans/2027-01-01-unrolling-plan.md) for the unrolling
    - [x] Unrolling: with a download and when another god is chosen
@@ -93,4 +93,5 @@
    - [x] Repeated window tests on Windows: exit code 2173 in 1 of 15 runs with the debug layer, 0 of 19 without
    - [x] Review: one reviewer, 4 important and 11 small points; all fixed but one (see the design)
    - [x] Second round, three reviewers, against the list of concerns: 5 important and 13 small points, all fixed
+   - [x] Third round, two reviewers: 3 important and 7 small points, all fixed
    - [ ] Tried by hand

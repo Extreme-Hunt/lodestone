@@ -226,6 +226,16 @@ pub fn line_in(ui: &Ui, rect: Rect, align: egui::Align, text: &str, font: FontId
     ui.painter().galley(pos2(x, y), galley, color);
 }
 
+/// A name that gets smaller before it is cut off. Few are so wide. Returns
+/// whether all of it is there.
+pub fn name_in(ui: &Ui, rect: Rect, name: &str, size: f32, color: Color32) -> bool {
+    let whole = lines(ui, name, theme::regular(size), color, f32::INFINITY, 1);
+    let fits = (rect.width() / whole.size().x.ceil().max(1.0)).clamp(0.7, 1.0);
+    let font = theme::regular((size * fits).floor());
+    line_in(ui, rect, egui::Align::Min, name, font.clone(), color);
+    !lines(ui, name, font, color, rect.width(), 1).elided
+}
+
 pub fn chevron(painter: &egui::Painter, center: Pos2, color: Color32) {
     let points = vec![
         center + vec2(-4.0, -3.0),

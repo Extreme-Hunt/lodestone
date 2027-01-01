@@ -124,6 +124,8 @@ fn clean_command_with(
 }
 
 const FAMILY_CHECK: Duration = Duration::from_secs(1);
+/// A launch command may prepare something before the game itself starts.
+const STARTS_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 60 });
 /// How long a game may take to close after it was asked to. RuneLite takes up
 /// to 10 seconds to save, and may first ask the user.
 const CLOSES_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 20 });
@@ -312,7 +314,8 @@ fn spawn_detached_then(
         then();
         let is_stopped = || state.stopped.load(Ordering::Relaxed);
         // RuneLite's launcher ends once it has started the game itself.
-        while family.is_playing() {
+        let may_still_start = || started.elapsed() < STARTS_WITHIN && !is_stopped();
+        while family.is_playing() || may_still_start() && family.is_running() {
             std::thread::sleep(FAMILY_CHECK);
         }
         state.ended.store(true, Ordering::Relaxed);
@@ -484,6 +487,17 @@ pub(crate) mod tests {
         spawn_detached(cmd).unwrap().wait(|| {});
         let took = started.elapsed();
         assert!(took > Duration::from_secs(2), "{took:?}");
+    }
+
+    /// As with a launch command that first prepares something.
+    #[cfg(unix)]
+    #[test]
+    fn a_game_that_starts_a_little_later_counts_too() {
+        let started = Instant::now();
+        let cmd = shell(&format!("(sleep 1; {}) &", game_for(4)));
+        spawn_detached(cmd).unwrap().wait(|| {});
+        let took = started.elapsed();
+        assert!(took > Duration::from_millis(4500), "{took:?}");
     }
 
     /// On macOS the system opens a browser, outside the group.

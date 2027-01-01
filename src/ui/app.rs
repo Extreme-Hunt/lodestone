@@ -272,6 +272,8 @@ impl Download {
     }
 }
 
+pub(super) const STOPPED: &str = "Something stopped working — restart Lodestone";
+
 pub struct LodestoneApp {
     pub(super) commands: Sender<Command>,
     events: Receiver<Event>,
@@ -312,7 +314,7 @@ pub struct LodestoneApp {
     may_save: bool,
 
     pub(super) accounts: Vec<AccountEntry>,
-    has_accounts_list: bool,
+    pub(super) has_accounts_list: bool,
     pub(super) runelite_app: Option<PathBuf>,
     pub(super) runelite_found: Option<PathBuf>,
     pub(super) runelite_version: Option<String>,
@@ -546,9 +548,10 @@ impl LodestoneApp {
     pub(super) fn stop_without_worker(&mut self) {
         self.task = None;
         self.starts.clear();
+        self.outside.started.clear();
         if !self.worker_gone {
             self.worker_gone = true;
-            self.error("Something stopped working — restart Lodestone");
+            self.error(STOPPED);
         }
     }
 
@@ -681,7 +684,10 @@ impl LodestoneApp {
                     Self::message_seconds(ctx, message);
                 }
             }
-            Event::Error(text) => self.add_error(&text),
+            Event::Error(text) => {
+                self.add_error(&text);
+                self.show_if_from_outside();
+            }
             Event::GameStarted {
                 character_id,
                 id,
@@ -726,6 +732,7 @@ impl LodestoneApp {
                 self.forget_to_stop(id);
                 if let Some(game) = closed.filter(|_| end.ending == Ending::ByItself) {
                     self.crashes.push(Crash { game, end });
+                    self.outside.must_show |= self.in_tray;
                 }
                 self.history.is_old = true;
             }
@@ -737,7 +744,10 @@ impl LodestoneApp {
     fn finish_task(&mut self) {
         self.outside.may_wait = false;
         if let Some(Task::Launch(_)) = self.task.take() {
-            self.starts.pop_front();
+            let done = self.starts.pop_front();
+            self.outside
+                .started
+                .retain(|start| Some(start) != done.as_ref());
         }
         self.download = None;
         self.busy_text.clear();
@@ -1303,7 +1313,13 @@ impl LodestoneApp {
         if !self.can_start() {
             return;
         }
+        // Who clicks has seen it.
         self.message = None;
+        self.queue(starts);
+    }
+
+    /// As `start_all`, for who may not have seen the window.
+    pub(super) fn queue(&mut self, starts: impl IntoIterator<Item = Start>) {
         for start in starts {
             if !self.starts.contains(&start) {
                 self.starts.push_back(start);
@@ -1325,8 +1341,14 @@ impl LodestoneApp {
         let wrapper = match Wrapper::parse_for(client, self.launch_command(client)) {
             Ok(wrapper) => wrapper.on(self.prefs.graphics(client)),
             Err(e) => {
-                self.starts.pop_front();
-                self.error(format!("The launch command in Settings can’t be used: {e}"));
+                self.show_if_from_outside();
+                let gone = self.starts.pop_front();
+                self.outside
+                    .started
+                    .retain(|start| Some(start) != gone.as_ref());
+                self.add_error(&format!(
+                    "The launch command in Settings can’t be used: {e}"
+                ));
                 return self.start_next();
             }
         };
@@ -1717,7 +1739,8 @@ impl eframe::App for LodestoneApp {
         self.fulfil_wishes(ctx);
         self.take_made();
         // Nobody would see it there.
-        if self.in_tray && self.message.as_ref().is_some_and(|m| m.is_error) {
+        let is_unseen = self.in_tray && self.message.as_ref().is_some_and(|m| m.is_error);
+        if std::mem::take(&mut self.outside.must_show) || is_unseen {
             self.open_again(ctx);
         }
         self.continue_update(ctx);

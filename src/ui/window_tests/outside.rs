@@ -30,6 +30,45 @@ fn ask(w: &mut Window, wishes: &[Wish]) {
     w.harness.run_steps(3);
 }
 
+/// Whether the window comes to the front after this.
+fn comes(w: &mut Window, events: impl IntoIterator<Item = Event>) -> bool {
+    for event in events {
+        w.events.send(event).unwrap();
+    }
+    (0..3).fold(false, |came, _| {
+        w.harness.step();
+        let output = &w.harness.output().viewport_output[&ViewportId::ROOT];
+        came | output.commands.contains(&ViewportCommand::Focus)
+    })
+}
+
+fn asked(w: &Window, wishes: &[Wish]) {
+    w.tray.1.lock().unwrap().push(Asked::Start(wishes.to_vec()));
+}
+
+/// With its window in the tray.
+fn in_tray() -> Window {
+    let prefs = Preferences {
+        close_to_tray: true,
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs);
+    w.tell([Event::AccountsChanged(numbered()), Event::Idle]);
+    w.after(ViewportEvent::Close);
+    w.harness.run_steps(2);
+    assert!(w.harness.state().in_tray);
+    w
+}
+
+fn running(character: &str) -> Event {
+    let mut game = Running::new(1, "a", "Stonecutter", Client::RuneLite).started();
+    if let Event::GameStarted { character_id, .. } = &mut game {
+        *character_id = character.into();
+    }
+    game
+}
+
 fn started(w: &Window) -> Vec<String> {
     let all = w.commands.try_iter().filter_map(|command| match command {
         Command::LaunchRuneLite { character_id, .. } => Some(format!("runelite {character_id}")),
@@ -134,6 +173,94 @@ fn what_goes_wrong_opens_the_window() {
     assert!(w.harness.state().in_tray);
     w.tell([Event::Error("No luck".into()), Event::Idle]);
     assert!(!w.harness.state().in_tray && w.sees("No luck"));
+}
+
+#[test]
+fn an_error_that_nobody_read_stays_when_a_shortcut_starts() {
+    let mut w = Window::new();
+    ask(&mut w, &[wish(Client::RuneLite, "1")]);
+    w.tell([
+        Event::Error("Signing in failed".into()),
+        Event::AccountsChanged(numbered()),
+        Event::Idle,
+    ]);
+    assert_eq!(started(&w), ["runelite 1"]);
+    assert!(w.sees("Signing in failed"));
+}
+
+#[test]
+fn what_a_waiting_game_said_goes_when_it_starts() {
+    let mut w = window();
+    w.harness.state_mut().task = Some(Task::Other);
+    asked(&w, &[wish(Client::RuneLite, "1")]);
+    assert!(comes(&mut w, []));
+    assert!(!comes(&mut w, []), "once is enough");
+    w.tell([Event::Idle]);
+    assert!(!w.sees("Your game starts when"));
+}
+
+#[test]
+fn a_shortcut_that_fails_brings_the_window() {
+    let mut w = window();
+    let failed = || [Event::Error("No luck".into()), Event::Idle];
+    // Who clicked in the window has it open.
+    w.harness.state_mut().start(Start {
+        client: Client::RuneLite,
+        sub: "a".into(),
+        character_id: "1".into(),
+    });
+    assert!(!comes(&mut w, failed()));
+    for _ in 0..2 {
+        ask(&mut w, &[wish(Client::RuneLite, "1")]);
+        assert!(comes(&mut w, failed()));
+    }
+    ask(&mut w, &[wish(Client::RuneLite, "1")]);
+    assert!(!comes(&mut w, [Event::Idle]));
+    assert!(!comes(&mut w, failed()), "that is about something else");
+    // It doesn't even get to the start.
+    let commands = [(Client::RuneLite, "no command".into())];
+    w.harness.state_mut().prefs.launch_commands = commands.into();
+    asked(&w, &[wish(Client::RuneLite, "1")]);
+    assert!(comes(&mut w, []) && w.sees("The launch command in Settings"));
+}
+
+#[test]
+fn what_cannot_start_brings_the_window() {
+    let mut w = window();
+    asked(&w, &[wish(Client::RuneLite, "99")]);
+    assert!(comes(&mut w, []));
+    w.tell([running("1")]);
+    asked(&w, &vec![wish(Client::RuneLite, "1"); 2]);
+    assert!(comes(&mut w, []));
+}
+
+#[test]
+fn a_game_that_crashes_opens_the_window_from_the_tray() {
+    let mut w = in_tray();
+    w.tell([running("1")]);
+    assert!(w.harness.state().in_tray);
+    assert!(comes(&mut w, [ended(1, Ending::ByItself, None)]));
+    assert!(!w.harness.state().in_tray && w.sees("RuneLite stopped by itself"));
+}
+
+#[test]
+fn without_a_worker_a_shortcut_says_so() {
+    let mut w = in_tray();
+    w.harness.state_mut().worker_gone = true;
+    asked(&w, &[wish(Client::RuneLite, "1")]);
+    assert!(comes(&mut w, []) && w.sees("Something stopped working"));
+    assert!(!comes(&mut w, []), "it isn’t tried again and again");
+}
+
+#[test]
+fn without_a_list_of_accounts_no_shortcut_is_blamed() {
+    let mut w = Window::new();
+    w.tell([Event::Idle]);
+    asked(&w, &[wish(Client::RuneLite, "1")]);
+    assert!(comes(&mut w, []));
+    assert!(w.sees("couldn’t read its accounts") && !w.sees("Remove it"));
+    w.tell([Event::AccountsChanged(numbered()), Event::Idle]);
+    assert!(started(&w).is_empty());
 }
 
 #[test]

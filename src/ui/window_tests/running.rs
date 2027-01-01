@@ -172,6 +172,58 @@ fn an_answer_that_is_clicked_twice_starts_no_game() {
     }
 }
 
+/// On Home, a row comes back there.
+#[test]
+fn an_answer_that_is_clicked_twice_shows_no_game() {
+    for name in ["Stop game", "Keep playing"] {
+        let mut w = Window::new().with_accounts();
+        let shown = Arc::new(AtomicUsize::new(0));
+        w.tell(three().iter().map(Game::started));
+        for game in &mut w.harness.state_mut().running {
+            let shown = shown.clone();
+            game.front = Some(Front::new(move || {
+                shown.fetch_add(1, Ordering::Relaxed);
+                true
+            }));
+        }
+        w.harness.run_steps(2);
+        w.click("Stop RuneLite as Stonecutter");
+        let at = w.harness.get_by_label(name).rect().center();
+        click_twice(&mut w, at, 0.2);
+        assert_eq!(shown.load(Ordering::Relaxed), 0, "{name}");
+    }
+}
+
+#[test]
+fn a_click_on_an_answer_that_just_went_away_starts_nothing() {
+    let mut w = simple(FakeWeb::default());
+    w.tell([three()[0].started()]);
+    w.click("Stop Stonecutter");
+    let at = w.harness.get_by_label("Keep playing").rect().center();
+    w.harness.hover_at(at);
+    pass(&mut w, 0.1);
+    w.events.send(closed(1)).unwrap();
+    pass(&mut w, 0.1);
+    assert!(!w.sees("Keep playing"));
+    click_twice(&mut w, at, 0.1);
+    assert!(w.commands.try_recv().is_err());
+}
+
+#[test]
+fn quick_launch_names_what_stop_would_stop() {
+    let mut w = simple(FakeWeb::default());
+    let mut games = three();
+    games[1].of = ("a", "Stonecutter");
+    w.tell([games[0].started()]);
+    w.click("Stop Stonecutter");
+    w.click("Stop game");
+    w.tell([games[1].started()]);
+    assert!(w.sees("Stonecutter, RuneScape running"));
+    let again = Game::new(4, "a", "Stonecutter", Client::RuneScape);
+    w.tell([again.started()]);
+    assert!(w.sees("Stonecutter, 2 games running"));
+}
+
 /// Only RuneLite asks whether it must close.
 #[test]
 fn only_runelite_comes_to_the_front_when_it_stops() {

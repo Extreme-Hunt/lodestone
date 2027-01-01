@@ -7,7 +7,7 @@ use eframe::egui::{
     WidgetInfo, vec2,
 };
 
-use super::app::{Dialog, LodestoneApp, RunningGame, Start, StartState, Task};
+use super::app::{Dialog, LodestoneApp, Start, StartState, Task};
 use super::play_panel::ALL_HIDDEN;
 use super::running::{self, show_name, stop_text};
 use super::settings::Page;
@@ -122,42 +122,45 @@ impl LodestoneApp {
                 self.stop_row(ui);
                 continue;
             }
+            let mut games: Vec<_> = self.running.iter().collect();
+            games.retain(|game| game.character_id == character.account_id);
+            let can_stop = games.iter().any(|game| !game.stopping);
+            // While others run, one that stops isn't worth a word.
+            games.retain(|game| game.stopping != can_stop);
             // The last started one when a client runs twice.
-            let running: Vec<_> = Client::ALL
-                .iter()
-                .filter_map(|client| {
-                    let mut games = self.running.iter().rev();
-                    games.find(|g| {
-                        g.character_id == character.account_id && g.client == client.name()
-                    })
-                })
-                .map(|game| (game.client, game.front.clone()))
-                .collect();
-            let games = self.running.iter();
-            let games = games.filter(|g| g.character_id == character.account_id);
-            let (ending, stoppable): (Vec<_>, Vec<_>) = games.partition(|g| g.stopping);
-            let stoppable: Vec<_> = stoppable.into_iter().map(|g| g.id).collect();
-            let count = running_games(&self.running, character);
+            let clients = Client::ALL.iter().map(|client| client.name());
+            let running = clients.filter_map(|client| {
+                let mut games = games.iter().rev();
+                let game = games.find(|game| game.client == client)?;
+                Some((client, game.front.clone()))
+            });
+            let running: Vec<_> = running.collect();
+            let count = games.len();
+            let stoppable: Vec<_> = match can_stop {
+                true => games.iter().map(|game| game.id).collect(),
+                false => vec![],
+            };
             let names: Vec<_> = running.iter().map(|(client, _)| *client).collect();
             let names = names.join(", ");
-            // The first that fits.
-            let details = match stoppable.is_empty() {
+            // The first that fits. The last has no names.
+            let mut details = match can_stop {
                 true => vec![
+                    format!("{names} running"),
+                    names,
+                    format!("{count} games running"),
+                ],
+                false => vec![
                     format!("Stopping {names}…"),
                     format!("Stopping {count} games…"),
                 ],
-                false => vec![
-                    format!("{names} running"),
-                    names.clone(),
-                    format!("{count} games running"),
-                ],
             };
-            let is_stopping = !ending.is_empty() && stoppable.is_empty();
-            let room = if stoppable.is_empty() { 0.0 } else { STOP };
-            let color = if stoppable.is_empty() {
-                theme::now().weak_text
-            } else {
-                theme::now().good
+            if running.len() < count {
+                details.drain(..details.len() - 1);
+            }
+            let is_stopping = count > 0 && !can_stop;
+            let (room, color) = match can_stop {
+                true => (STOP, theme::now().good),
+                false => (0.0, theme::now().weak_text),
             };
             let detail = (!running.is_empty()).then_some((&details[..], color, room));
             let (below, shown) = row_with_detail(ui, name, theme::now().text, detail, |ui| {
@@ -171,7 +174,7 @@ impl LodestoneApp {
                     self.start_button(ui, start, button, name);
                 }
             });
-            if !stoppable.is_empty() {
+            if can_stop {
                 let salt = &character.account_id;
                 let place = below.with_min_x(below.right() - STOP + 8.0);
                 let spoken = format!("Stop {name}");
@@ -184,13 +187,13 @@ impl LodestoneApp {
                 running::stopping(ui, below, &character.account_id, &spoken);
                 continue;
             }
-            if shown == 2 {
+            if shown + 1 == details.len() {
                 // Too many to name them one by one.
                 let fronts = running
                     .iter()
                     .filter_map(|(c, front)| Some((*c, front.clone()?)));
                 let fronts: Vec<_> = fronts.collect();
-                let all = (details[2].as_str(), format!("Show the games of {name}"));
+                let all = (details[shown].as_str(), format!("Show the games of {name}"));
                 let works = !fronts.is_empty();
                 if running_link(ui, below.with_max_x(below.right() - room), all, works).1 {
                     for (client, front) in fronts {
@@ -372,11 +375,6 @@ fn row_with_detail(
     let room = below.with_max_x(below.right() - after);
     widgets::line_in(ui, room, Align::Min, detail, small, small_color);
     (below, shown)
-}
-
-fn running_games(all: &[RunningGame], character: &Character) -> usize {
-    let of_them = |game: &&RunningGame| game.character_id == character.account_id;
-    all.iter().filter(of_them).count()
 }
 
 /// Makes a text at the left of `place` clickable, such as the name of a client.

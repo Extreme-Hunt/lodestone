@@ -179,9 +179,16 @@ pub fn programs(family: &Family) -> Vec<i32> {
     });
     let is_own = |(pid, exe): &(i32, PathBuf)| {
         // The one that was started may be the user's own, from a launch command.
-        *pid == group || std::fs::read_link(exe).is_ok_and(|exe| super::is_of_a_game(&exe))
+        *pid == group || std::fs::read_link(exe).is_ok_and(|exe| super::is_of_a_game(&before(exe)))
     };
     in_group.filter(is_own).map(|(pid, _)| pid).collect()
+}
+
+/// The file of a program that was replaced while it runs, such as by an update.
+fn before(program: PathBuf) -> PathBuf {
+    let path = program.to_str();
+    let path = path.and_then(|path| path.strip_suffix(" (deleted)"));
+    path.map(PathBuf::from).unwrap_or(program)
 }
 
 /// The process group in a line of `/proc/<pid>/stat`, unless it has ended.
@@ -251,6 +258,13 @@ mod tests {
         assert_eq!(running_in("7 (odd) name) 9) R 1 42 42 0"), Some(42));
         assert_eq!(running_in("7 (java) Z 1 42 42 0"), None);
         assert_eq!(running_in(""), None);
+    }
+
+    #[test]
+    fn a_java_that_was_updated_meanwhile_is_still_one() {
+        for path in ["/usr/bin/java (deleted)", "/usr/bin/java"] {
+            assert_eq!(before(path.into()), Path::new("/usr/bin/java"));
+        }
     }
 
     #[test]

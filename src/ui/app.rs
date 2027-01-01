@@ -304,6 +304,8 @@ pub struct LodestoneApp {
     /// Which games the user may want to stop.
     pub(super) asked_to_stop: Option<AskedToStop>,
     pub(super) turned: Option<Turned>,
+    /// The question did, because its game closed.
+    pub(super) went_away: bool,
     /// Those that stopped by themselves, until the user closes the message.
     pub(super) crashes: Vec<Crash>,
     /// The space that their message takes.
@@ -410,6 +412,7 @@ impl LodestoneApp {
             running: vec![],
             asked_to_stop: None,
             turned: None,
+            went_away: false,
             crashes: vec![],
             crash_height: 0.0,
             history: History::default(),

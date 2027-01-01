@@ -1534,7 +1534,7 @@ fn after_a_restart_the_light_is_green_and_the_notice_gone() {
 
 /// A page, or a part of the page Makeover Mage.
 fn open_settings(w: &mut Window, page: &str) {
-    let parts = ["Theme", "God banner", "Background", "Play button"];
+    let parts = ["Theme", "Banner", "Background", "Play button"];
     if parts.contains(&page) {
         open_settings(w, "Makeover Mage");
         w.click(&format!("Change: {page}"));
@@ -1690,7 +1690,7 @@ fn nothing_in_the_settings_is_cut_off() {
             let before = cut_off(&w);
             for page in [
                 "Theme",
-                "God banner",
+                "Banner",
                 "Background",
                 "Play button",
                 "General",
@@ -2468,20 +2468,20 @@ fn a_scroll_bar_in_the_settings_moves_nothing() {
 fn the_banner_of_a_god_is_chosen_in_the_settings() {
     let mut w = Window::new().with_accounts();
     let bronze = theme::now().main.top;
-    open_settings(&mut w, "God banner");
-    assert!(is_chosen(&w, "God: None"));
+    open_settings(&mut w, "Banner");
+    assert!(is_chosen(&w, "Banner: None"));
     // There is nothing to choose a style for.
     w.click("Colours: Full");
     assert_eq!(w.preferences().god_style, GodStyle::Subtle);
-    w.scroll_and_click("God: Breach");
+    w.scroll_and_click("Banner: Breach");
     assert_eq!(w.preferences().god, Some(God::Breach));
-    assert!(is_chosen(&w, "God: Breach") && !is_chosen(&w, "God: None"));
+    assert!(is_chosen(&w, "Banner: Breach") && !is_chosen(&w, "Banner: None"));
     assert_ne!(theme::now().main.top, bronze);
     let frame = theme::now().frame;
     w.click("Colours: Full");
     assert_eq!(w.preferences().god_style, GodStyle::Full);
     assert_ne!(theme::now().frame, frame);
-    w.scroll_and_click("God: Zaros (RS3)");
+    w.scroll_and_click("Banner: Zaros (RS3)");
     assert_eq!(w.preferences().god, Some(God::ZarosRs3));
 
     // A background of your own goes before the wall of the god.
@@ -2497,8 +2497,8 @@ fn the_banner_of_a_god_is_chosen_in_the_settings() {
     assert_eq!(w.harness.state().wall_shown(), None);
     assert_eq!(w.preferences().background, Background::Plain);
     assert_eq!(w.preferences().god_wall, GodWall::Rough);
-    w.click("Change: God banner");
-    w.scroll_and_click("God: None");
+    w.click("Change: Banner");
+    w.scroll_and_click("Banner: None");
     assert_eq!(w.preferences().god, None);
     assert_eq!(theme::now().main.top, bronze);
     w.click("Change: Background");
@@ -2658,17 +2658,17 @@ fn only_the_pictures_that_are_shown_are_kept() {
     let mut w = Window::new().with_accounts();
     w.settle();
     assert_eq!(pieces(&w), 0);
-    open_settings(&mut w, "God banner");
+    open_settings(&mut w, "Banner");
     w.settle();
-    w.scroll_and_click("God: Armadyl");
-    w.scroll_and_click("God: Breach");
+    w.scroll_and_click("Banner: Armadyl");
+    w.scroll_and_click("Banner: Breach");
     w.settle();
     assert!(pieces(&w) > 10);
     // The other parts need none of them.
     w.click("Change: Theme");
     w.settle();
     assert_eq!(pieces(&w), 4);
-    w.click("Change: God banner");
+    w.click("Change: Banner");
     w.settle();
     assert!(pieces(&w) > 10);
     w.press(Key::Escape);
@@ -2682,9 +2682,12 @@ fn only_the_pictures_that_are_shown_are_kept() {
     let mut w = with_god(God::Xeric, GodStyle::Full, Preferences::default());
     assert!(rest(&w) > Duration::ZERO);
     // The page opens at the banner that hangs.
-    open_settings(&mut w, "God banner");
+    open_settings(&mut w, "Banner");
     w.harness.run_steps(60);
-    let (xeric, style) = (w.harness.get_by_label("God: Xeric").rect(), "Colours: Full");
+    let (xeric, style) = (
+        w.harness.get_by_label("Banner: Xeric").rect(),
+        "Colours: Full",
+    );
     assert!(xeric.top() > w.harness.get_by_label(style).rect().bottom());
     assert!(xeric.bottom() < 770.0, "{xeric}");
     assert!(rest(&w) > Duration::ZERO);
@@ -2923,9 +2926,9 @@ fn the_banner_only_follows_a_game_that_starts() {
 #[test]
 fn another_banner_drops_when_it_is_chosen() {
     let mut w = with_god(God::Saradomin, GodStyle::Subtle, Preferences::default());
-    open_settings(&mut w, "God banner");
+    open_settings(&mut w, "Banner");
     w.harness.run_steps(60);
-    w.harness.get_by_label("God: Seren").click();
+    w.harness.get_by_label("Banner: Seren").click();
     w.harness.step();
     w.harness.step();
     let first = cloth_down(&w);
@@ -3052,7 +3055,7 @@ fn the_names_of_the_banners_are_never_broken() {
                 };
                 let web = FakeWeb::default();
                 let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
-                open_settings(&mut w, "God banner");
+                open_settings(&mut w, "Banner");
                 w.harness.run_steps(60);
                 let texts = painted(&w);
                 assert!(texts.iter().any(|text| text.text == god.name()), "{god:?}");
@@ -3139,7 +3142,7 @@ fn a_click_on_the_small_lodestone_opens_its_choices() {
         for (place, part, choice) in [
             (at(1085.0, 238.0), "Play button", ""),
             (at(916.0, 200.0), "Background", "Castle wall"),
-            (at(1085.0, 160.0), "God banner", "God: None"),
+            (at(1085.0, 160.0), "Banner", "Banner: None"),
             (at(500.0, 30.0), "Theme", "Theme: RuneScape"),
         ] {
             w.harness.hover_at(place);
@@ -3168,12 +3171,12 @@ fn nothing_moves_from_one_part_of_the_makeover_to_the_other() {
             w.harness.set_size(size);
             w.settle();
             let mut places = Vec::new();
-            for part in ["Theme", "God banner", "Background", "Play button"] {
+            for part in ["Theme", "Banner", "Background", "Play button"] {
                 open_settings(&mut w, part);
                 w.settle();
                 let names = ["General", "Change: Theme", "Change: Play button"];
                 places.push(names.map(|name| w.harness.get_by_label(name).rect()));
-                if part == "God banner" {
+                if part == "Banner" {
                     let style = w.harness.get_by_label("Colours").rect().center().y;
                     let choice = w.harness.get_by_label("Colours: Full").rect().center().y;
                     assert!((style - choice).abs() < 2.0, "{theme:?}: {style}, {choice}");
@@ -3209,7 +3212,7 @@ fn a_whole_choice_fits_in_every_window() {
             w.harness.set_size(size);
             w.harness.run_steps(4);
             for (part, above, choice) in [
-                ("God banner", "Colours: Full", "God: Menaphite Pantheon"),
+                ("Banner", "Colours: Full", "Banner: Menaphite Pantheon"),
                 (
                     "Background",
                     "Change: Theme",
@@ -3227,7 +3230,7 @@ fn a_whole_choice_fits_in_every_window() {
                 let space = egui::Rangef::new(top, bottom);
                 // With the line around it for the keyboard.
                 let whole = match part {
-                    "God banner" => choice.expand(1.5),
+                    "Banner" => choice.expand(1.5),
                     _ => choice,
                 };
                 assert!(space.contains(whole.top()), "{about}: {whole}, {space:?}");
@@ -3249,7 +3252,7 @@ fn the_makeover_itself_never_scrolls() {
         let mut w = with_god(God::Seren, GodStyle::Subtle, Preferences::default());
         w.harness.set_size(vec2(1240.0, height));
         w.settle();
-        open_settings(&mut w, "God banner");
+        open_settings(&mut w, "Banner");
         let tab = |w: &Window| w.harness.get_by_label("Change: Theme").rect();
         let before = tab(&w);
         w.harness.hover_at(before.center());
@@ -4118,7 +4121,7 @@ fn pictures_of_the_gods() {
                 shoot(&mut w, &format!("{theme:?}-{god:?}-{style:?}"));
                 if god == God::Saradomin {
                     w.click("Settings");
-                    w.click("Change: God banner");
+                    w.click("Change: Banner");
                     shoot(&mut w, &format!("{theme:?}-page-{style:?}"));
                     w.press(Key::Escape);
                     w.harness.set_size(vec2(720.0, 560.0));
@@ -4127,7 +4130,7 @@ fn pictures_of_the_gods() {
                     shoot(&mut w, &format!("{theme:?}-backgrounds-{style:?}"));
                     w.click("Castle wall");
                     w.settle();
-                    w.click("Change: God banner");
+                    w.click("Change: Banner");
                     shoot(&mut w, &format!("{theme:?}-covered-page-{style:?}"));
                     w.press(Key::Escape);
                     w.harness.set_size(SIZE);
@@ -4205,7 +4208,7 @@ fn pictures_of_the_makeover() {
         };
         let mut w =
             Window::remembering(FakeWeb::default(), ExampleWeb, size, &prefs).with_accounts();
-        for part in ["Theme", "God banner", "Background", "Play button"] {
+        for part in ["Theme", "Banner", "Background", "Play button"] {
             open_settings(&mut w, part);
             w.harness.run_steps(40);
             let picture = w.harness.render().unwrap();
@@ -4247,10 +4250,10 @@ fn readme_images() {
     picture.save(docs.join("simple-view.png")).unwrap();
 
     let mut w = with_god(God::Zamorak, GodStyle::Subtle, Preferences::default());
-    open_settings(&mut w, "God banner");
+    open_settings(&mut w, "Banner");
     w.harness.run_steps(40);
     w.harness
-        .hover_at(w.harness.get_by_label("God: Zamorak").rect().center());
+        .hover_at(w.harness.get_by_label("Banner: Zamorak").rect().center());
     w.settle();
     let picture = w.harness.render().unwrap();
     picture.save(docs.join("makeover-mage.png")).unwrap();

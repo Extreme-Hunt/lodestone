@@ -46,7 +46,7 @@ pub(super) struct AskedToStop {
     frames: u8,
 }
 
-/// The click that made a question appear or go away. Something else to click
+/// The mouse when a question appeared or went away. Something else to click
 /// can be in its place then.
 pub(super) struct Turned {
     at: f64,
@@ -157,7 +157,9 @@ impl LodestoneApp {
                 stop = Some(id);
             }
         }
-        if let Some((client, front)) = shown {
+        if let Some((client, front)) = shown
+            && !self.is_second_click(ui)
+        {
             self.show_game(client, &front);
         }
         if let Some(id) = stop {
@@ -215,6 +217,7 @@ impl LodestoneApp {
             asked.games.retain(|id| *id != closed);
             if asked.games.is_empty() {
                 self.asked_to_stop = None;
+                self.went_away = true;
             }
         }
     }
@@ -297,6 +300,11 @@ impl LodestoneApp {
     /// must close. That can be behind Lodestone.
     pub(super) fn show_stopping(&mut self, ctx: &Context) {
         let now = ctx.input(|i| i.time);
+        if std::mem::take(&mut self.went_away) {
+            // A click that comes now was still meant for the question.
+            let place = ctx.input(|i| i.pointer.latest_pos());
+            self.turned = place.map(|place| Turned { at: now, place });
+        }
         let mut is_shown = false;
         for game in &mut self.running {
             let Some(at) = game.show_at else { continue };

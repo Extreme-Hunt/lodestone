@@ -29,7 +29,7 @@ pub enum Part {
 
 const PARTS: [(Part, &str); 4] = [
     (Part::Theme, "Theme"),
-    (Part::God, "God banner"),
+    (Part::God, "Banner"),
     (Part::Background, "Background"),
     (Part::Play, "Play button"),
 ];

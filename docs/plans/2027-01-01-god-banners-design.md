@@ -12,7 +12,7 @@ The settings below are now together on one page, and Wall is gone as a setting o
 
 ## 1. God banners
 
-**Settings gets a page "God banner"**, below General. A row of hanging banners: "None" first, then the 38 designs of the
+**Settings gets a page "Banner"**, below General. A row of hanging banners: "None" first, then the 38 designs of the
 [runescape-banners](https://github.com/Extreme-Hunt/runescape-banners) project. None is the default. Below it, **Colours**:
 
 - **Subtle** (default): the Play panel becomes the god's cloth, with the symbol on it. The wall behind everything, the

@@ -12,7 +12,7 @@ the same picture, and two of them depend on each other, so you went back and for
 - **One page, Makeover Mage**, the first in Settings. General keeps what isn't about looks.
 - **A small Lodestone at the top**, in the theme, god, background and wear of now. The words in
   it are examples. Click a part of it to change that part: the top bar for the
-  **Theme**, the Play panel for the **God banner**, the wall for the **Background**, and Play for the **Play button**.
+  **Theme**, the Play panel for the **Banner**, the wall for the **Background**, and Play for the **Play button**.
 - **Four buttons below it** do the same, for the keyboard and screen readers, and to see what there is.
 - Below those are the choices of that one part. Only they scroll; the small Lodestone stays in view.
   A whole banner with its name always fits below it. So in a lower window the small Lodestone ends just below Play, then

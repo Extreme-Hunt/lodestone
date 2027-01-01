@@ -311,7 +311,7 @@ impl LodestoneApp {
         let name = god.map_or("None", God::name);
         let size = vec2(width, width * 1.45 + 42.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let tile = widgets::area(ui, rect, ("god", name), &format!("God: {name}"));
+        let tile = widgets::area(ui, rect, ("god", name), &format!("Banner: {name}"));
         widgets::chosen(&tile, Role::RadioButton, is_chosen);
         // Only what can be seen is painted, but all of it is there for the
         // keyboard and screen readers.

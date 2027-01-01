@@ -136,8 +136,8 @@ struct Inner {
 #[derive(Default)]
 struct Known {
     running: BTreeMap<String, Vec<Secret>>,
-    /// Of games that ended while another one ran: RuneLite's own log, which all
-    /// of them share on macOS, can still have them.
+    /// Of all that ran before: RuneLite's own log, which all of them share on
+    /// macOS, can still have them.
     past: Vec<Secret>,
 }
 
@@ -146,17 +146,9 @@ impl Known {
         self.running.contains_key(file)
     }
 
-    fn logins(&self) -> Vec<Secret> {
-        let running = self.running.values().flatten();
-        running.chain(&self.past).cloned().collect()
-    }
-
     fn ended(&mut self, file: &str) {
         self.past
             .extend(self.running.remove(file).into_iter().flatten());
-        if self.running.is_empty() {
-            self.past.clear();
-        }
     }
 }
 
@@ -276,11 +268,7 @@ impl Logs {
         let known = self.known();
         for start in self.list() {
             if start.end.is_none() && !known.runs(&start.file) {
-                let found = |text: &str| start.login.as_ref()?.find(text);
-                let mut logins = vec![Secret::new(&start.character_id)];
-                let text = tail(&self.0.dir.join(&start.file), 0, MAX_BYTES);
-                logins.extend(text.ok().and_then(|text| found(&text)));
-                self.clean_file(&start, &logins, "");
+                self.clean_file(&start, &known, "");
             }
         }
     }
@@ -302,20 +290,27 @@ impl Logs {
         }
     }
 
+    /// All logins that can be in `text`. On macOS that has those of every
+    /// RuneLite that ran, also from before Lodestone was last closed.
+    fn logins(&self, known: &Known, text: &str) -> Vec<Secret> {
+        let running = known.running.values().flatten();
+        let mut all: Vec<_> = running.chain(&known.past).cloned().collect();
+        for start in self.list() {
+            all.extend(start.login.and_then(|login| login.find(text)));
+            all.push(Secret::new(&start.character_id));
+        }
+        all
+    }
+
     /// The end of a log, without logins or the user's name.
     pub fn read(&self, file: &str) -> Option<String> {
         let known = self.known();
         let start = self.list().into_iter().find(|start| start.file == file)?;
-        // RuneLite's own log can have those of others.
-        let mut logins = known.logins();
-        logins.push(Secret::new(&start.character_id));
         let mut text = tail(&self.0.dir.join(file), 0, SHOWN_BYTES).ok()?;
         if known.runs(file) {
             text += &self.runelite_said(&start);
-        } else {
-            logins.extend(start.login.as_ref().and_then(|login| login.find(&text)));
         }
-        Some(clean(&text, &logins))
+        Some(clean(&text, &self.logins(&known, &text)))
     }
 
     fn client_log(&self) -> PathBuf {
@@ -376,11 +371,12 @@ impl Logs {
 
     /// Written in the same file: the game may still have it open.
     /// Adds `more` to it.
-    fn clean_file(&self, start: &Start, logins: &[Secret], more: &str) {
+    fn clean_file(&self, start: &Start, known: &Known, more: &str) {
         let path = self.0.dir.join(&start.file);
         let cleaned = (|| {
             let text = tail(&path, 0, MAX_BYTES)?;
-            let text = clean(&(text + more), logins);
+            let text = text + more;
+            let text = clean(&text, &self.logins(known, &text));
             let mut file = OpenOptions::new().write(true).truncate(true).open(&path)?;
             file.write_all(text.as_bytes())
         })();
@@ -420,8 +416,6 @@ impl GameLog {
     /// The game has ended. `end` gets the cause when the log is clear about it.
     pub fn finish(&self, end: impl FnOnce(Option<Cause>) -> End) -> End {
         let mut known = self.logs.known();
-        // RuneLite's own log can have those of others.
-        let logins = known.logins();
         known.ended(&self.file);
         let list = self.logs.list();
         let Some(start) = list.into_iter().find(|s| s.file == self.file) else {
@@ -440,7 +434,7 @@ impl GameLog {
             more += "\nFrom Java's report of the crash:\n";
             more += &report;
         }
-        self.logs.clean_file(&start, &logins, &more);
+        self.logs.clean_file(&start, &known, &more);
         let changed = self.logs.change(&known, |list| {
             for start in list.iter_mut().filter(|s| s.file == self.file) {
                 start.end = Some(end);
@@ -877,23 +871,37 @@ pub(crate) mod tests {
         drop(other);
     }
 
+    /// Whatever became of it, it can still write to that log.
     #[test]
-    fn so_is_the_login_of_one_that_closed_before() {
-        let setup = Setup::new();
-        let other = LaunchIdentity {
-            session_id: Secret::new("another-session"),
-            character_id: "another-one".into(),
-            display_name: "Copperling".into(),
-        };
-        let log = setup.begin(Client::RuneLite);
-        let other = setup.logs.begin(Client::RuneLite, &other, "Copperling");
-        other.unwrap().finish(normal);
-        print(&log, "another-session another-one\n");
-        assert_eq!(setup.logs.read(&log.file).unwrap(), "<hidden> <hidden>\n");
-        log.finish(normal);
-        assert!(setup.on_disk(&log).starts_with("<hidden> <hidden>\n"));
-        // Nothing runs, so none has to be remembered.
-        assert!(setup.logs.known().past.is_empty());
+    fn so_is_the_login_of_one_from_before() {
+        type Then = fn(&Setup, &GameLog) -> Logs;
+        let cases: [(&str, Then); 3] = [
+            ("closed", |setup, other| {
+                other.finish(normal);
+                setup.logs.clone()
+            }),
+            ("its account was removed", |setup, _| {
+                setup.logs.keep_only(&["char-9".into()]);
+                setup.logs.clone()
+            }),
+            ("Lodestone closed", |setup, _| setup.again()),
+        ];
+        for (when, then) in cases {
+            let setup = Setup::new();
+            let who = LaunchIdentity {
+                session_id: Secret::new("another-session"),
+                character_id: "another-one".into(),
+                display_name: "Copperling".into(),
+            };
+            let other = setup.logs.begin(Client::RuneLite, &who, "Copperling");
+            let logs = then(&setup, &other.unwrap());
+            let log = logs.begin(Client::RuneLite, &id(), "Stonecutter").unwrap();
+            print(&log, "another-session another-one\n");
+            let hidden = "<hidden> <hidden>\n";
+            assert_eq!(logs.read(&log.file).unwrap(), hidden, "{when}");
+            log.finish(normal);
+            assert!(setup.on_disk(&log).starts_with(hidden), "{when}");
+        }
     }
 
     #[test]

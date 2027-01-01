@@ -125,7 +125,7 @@ mod unix {
     use std::path::Path;
     use std::process::{Child, Command, ExitStatus, Stdio};
 
-    use rustix::process::{Pid, Signal, kill_process, test_kill_process_group};
+    use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process_group};
 
     use crate::tray::Tray;
 
@@ -254,6 +254,14 @@ mod unix {
         /// Without a question to the user.
         pub fn end(&self) {
             self.signal(Signal::TERM);
+        }
+
+        /// Also what doesn't belong to the game itself.
+        pub fn end_all(&self) {
+            if let Some(group) = self.0 {
+                // It may have just ended.
+                let _ = kill_process_group(group, Signal::TERM);
+            }
         }
 
         /// For a game that doesn't listen.

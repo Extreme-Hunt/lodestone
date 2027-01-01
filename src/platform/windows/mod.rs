@@ -30,7 +30,7 @@ use windows_sys::Win32::Globalization::{
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
-    QueryInformationJobObject,
+    QueryInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::Threading::{
@@ -299,6 +299,14 @@ impl Family {
                 // SAFETY: a valid handle. It may have just ended.
                 unsafe { TerminateProcess(program.as_raw_handle(), 1) };
             }
+        }
+    }
+
+    /// Also what doesn't belong to the game itself.
+    pub fn end_all(&self) {
+        if let Some(job) = &self.job {
+            // SAFETY: a valid handle. All of it may have just ended.
+            unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
         }
     }
 

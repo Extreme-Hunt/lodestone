@@ -311,11 +311,23 @@ fn spawn_detached_then(
     std::thread::spawn(move || {
         // Reap it when it exits so it does not linger as a zombie.
         let status = child.wait();
+        let failed = status.as_ref().is_ok_and(|status| !status.success());
+        let mut ended = Instant::now();
         then();
         let is_stopped = || state.stopped.load(Ordering::Relaxed);
         // RuneLite's launcher ends once it has started the game itself.
-        let may_still_start = || started.elapsed() < STARTS_WITHIN && !is_stopped();
-        while family.is_playing() || may_still_start() && family.is_running() {
+        let mut may_still_start = !failed;
+        loop {
+            if family.is_playing() {
+                may_still_start = false;
+                ended = Instant::now();
+            } else if !may_still_start
+                || is_stopped()
+                || started.elapsed() > STARTS_WITHIN
+                || !family.is_running()
+            {
+                break;
+            }
             std::thread::sleep(FAMILY_CHECK);
         }
         state.ended.store(true, Ordering::Relaxed);
@@ -324,7 +336,7 @@ fn spawn_detached_then(
             is_crash: platform::is_crash(&status),
         });
         let _ = end.send(Ended {
-            after: started.elapsed(),
+            after: ended - started,
             stopped: is_stopped(),
             failure,
         });
@@ -362,7 +374,12 @@ fn stop(family: &Arc<platform::Family>, state: &Arc<State>) {
         if has_ended(Duration::ZERO) {
             return;
         }
-        family.close();
+        if family.is_playing() {
+            family.close();
+        } else {
+            // It still prepares the game.
+            family.end_all();
+        }
         if !has_ended(CLOSES_WITHIN) {
             family.end();
         }
@@ -489,15 +506,52 @@ pub(crate) mod tests {
         assert!(took > Duration::from_secs(2), "{took:?}");
     }
 
-    /// As with a launch command that first prepares something.
-    #[cfg(unix)]
+    /// As with a launch command that first prepares something: it ends at once,
+    /// and the program starts after about this many seconds.
+    fn later(dir: &std::path::Path, seconds: u32, program: &str) -> Command {
+        #[cfg(windows)]
+        {
+            let script = dir.join("prepare.cmd");
+            let wait = format!("@ping -n {} 127.0.0.1 > nul", seconds + 1);
+            std::fs::write(&script, format!("{wait}\r\n@{program}\r\n")).unwrap();
+            launcher_of(&[&format!("cmd /c {}", script.display())])
+        }
+        #[cfg(unix)]
+        {
+            let _ = dir;
+            shell(&format!("(sleep {seconds}; {program}) &"))
+        }
+    }
+
     #[test]
     fn a_game_that_starts_a_little_later_counts_too() {
-        let started = Instant::now();
-        let cmd = shell(&format!("(sleep 1; {}) &", game_for(4)));
-        spawn_detached(cmd).unwrap().wait(|| {});
-        let took = started.elapsed();
-        assert!(took > Duration::from_millis(4500), "{took:?}");
+        let dir = tempfile::tempdir().unwrap();
+        let cmd = later(dir.path(), 1, &game_for(4));
+        let ended = spawn_detached(cmd).unwrap().wait(|| {});
+        assert!(ended.after > Duration::from_secs(3), "{ended:?}");
+    }
+
+    #[test]
+    fn stop_also_ends_what_still_prepares_a_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("started");
+        let cmd = later(dir.path(), 2, &format!("echo on > {}", file.display()));
+        assert!(stopped(cmd).0.stopped);
+        std::thread::sleep(Duration::from_millis(3000));
+        assert!(!file.exists());
+    }
+
+    /// What it says after this decides whether the user hears about it.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_start_that_fails_does_not_wait_for_what_stays() {
+        #[cfg(windows)]
+        let text = "start /b ping -n 20 127.0.0.1 & exit 3";
+        #[cfg(unix)]
+        let text = "sleep 20 & exit 3";
+        let ended = spawn_detached(shell(text)).unwrap().wait(|| {});
+        assert!(ended.failure.is_some());
+        assert!(ended.after < Duration::from_secs(2), "{:?}", ended.after);
     }
 
     /// On macOS the system opens a browser, outside the group.

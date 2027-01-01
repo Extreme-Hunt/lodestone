@@ -1,6 +1,6 @@
 # God banners
 
-Made from [god-banners](https://github.com/Extreme-Hunt/god-banners): one grey cloth and its three walls in grey
+Made from [runescape-banners](https://github.com/Extreme-Hunt/runescape-banners): one grey cloth and its three walls in grey
 (`smooth`, `stone_blocks` and `painted_rough`), cut from its blank templates, and the symbol of every design, at most
 320 pixels wide or high. Lodestone gives the cloth and the walls the colours in `src/gods.rs`.
 

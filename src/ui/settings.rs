@@ -1,7 +1,7 @@
 //! The settings, in Jagex's own layout: sections on the left, one page on the
 //! right.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::accesskit::{Live, Node, Role};
@@ -196,6 +196,12 @@ pub(super) fn entry(ui: &mut Ui, title: &str, detail: &str, action: impl FnOnce(
     ui.add_space(8.0);
 }
 
+/// RuneLite's own. Other clients don't say where they keep theirs.
+pub(super) fn folders() -> Vec<PathBuf> {
+    let home = platform::games_home().join(".runelite");
+    vec![home.join("screenshots"), home.join("logs")]
+}
+
 impl LodestoneApp {
     pub(super) fn settings_dialog(&mut self, ctx: &egui::Context, mut page: Page) {
         let before = page;
@@ -242,7 +248,8 @@ impl LodestoneApp {
             self.save_launch_commands();
         }
         self.settings_page = page;
-        if !close {
+        // A button on the page may have opened another one.
+        if !close && self.dialog.is_none() {
             self.dialog = Some(Dialog::Settings(page));
             return;
         }
@@ -463,6 +470,8 @@ impl LodestoneApp {
             short_path(&folder)
         );
         entry(ui, "HDOS", &about, |_| {});
+        self.runelite_folders(ui);
+        self.logs_entry(ui);
         advanced(ui, |ui| {
             if !platform::CHOOSES_RUNELITE {
                 self.runelite_jar(ui);
@@ -582,6 +591,38 @@ impl LodestoneApp {
         });
     }
 
+    /// Only those that are there.
+    fn runelite_folders(&mut self, ui: &mut Ui) {
+        let titles = [
+            ("Screenshots", "Where RuneLite saves them"),
+            (
+                "RuneLite’s own logs",
+                "Of all characters, for the last month",
+            ),
+        ];
+        for (folder, (title, about)) in folders().into_iter().zip(titles) {
+            if !self.folders.contains(&folder) {
+                continue;
+            }
+            entry(ui, title, about, |ui| {
+                let name = format!("Open folder: {title}");
+                if widgets::quiet_button(ui, "Open folder", &name).clicked() {
+                    self.open_folder(ui.ctx(), &folder);
+                }
+            });
+        }
+    }
+
+    fn logs_entry(&mut self, ui: &mut Ui) {
+        let about = "What your last games said, and why one stopped";
+        entry(ui, "Logs", about, |ui| {
+            let show = widgets::quiet_button(ui, "Show", "Show logs");
+            if show.clicked() {
+                self.open_history(None, &show);
+            }
+        });
+    }
+
     /// macOS: which RuneLite.app is used.
     fn runelite_choice(&mut self, ui: &mut Ui) {
         let detail = match (&self.runelite_app, &self.runelite_found) {
@@ -622,6 +663,7 @@ impl LodestoneApp {
         let version = self.rs3_version.clone();
         let update = (Task::UpdateRs3, Command::UpdateRs3);
         self.official_client(ui, "RuneScape client", "RuneScape", version, update);
+        self.logs_entry(ui);
         advanced(ui, |ui| {
             self.launch_command_field(ui, Client::RuneScape, "RuneScape");
         });

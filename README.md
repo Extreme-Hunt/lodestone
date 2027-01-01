@@ -13,8 +13,8 @@ next month. You can also choose how fast that goes, or one look that stays, from
 
 ![Makeover Mage in the settings: a small Lodestone with the red banner of Zamorak, and below it the banners to choose from](docs/makeover-mage.png)
 
-You can also hang the banner of your god next to Play, out of 38. With the style **Temple** the whole window takes its
-colours. The wall behind it is smooth, of stone or rough, or a background of your choice.
+You can also hang the banner of your god next to Play, out of 38. With **Colours** on **Full** the whole window
+takes its colours. The wall behind it is smooth, of stone or rough, or a background of your choice.
 
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
 a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.
@@ -265,6 +265,12 @@ also switch off "Start Lodestone when you sign in to your computer" before you m
   you close them or start something else.
 - `log.txt` in the settings folder has the cause of what went wrong, without your logins or account names. It stays
   on your computer and is at most 200 KB. Look through it before you add it to a report.
+- When a game stops by itself, Lodestone says so. **See what happened** shows what is known about it and the log of that
+  game. You find the logs of your last 10 games in **Settings**, **Old School** or **RuneScape**, under **Logs**; they are in
+  `logs` in the settings folder. Once a game has ended, your login isn't in its log, but names can be: look through it before you share it.
+  Removing an account also removes the logs of its characters.
+- When a game hangs, stop it with the cross under **Running now** on Home, which has every running game, or with
+  **Stop** below the character in Quick launch.
 - Ctrl (on a Mac Cmd) and + make everything in the window larger, with - smaller.
 - RuneLite's own logs are in `.runelite/logs` in your home folder.
 - Settings file damaged: Lodestone names the file. Delete it and add the accounts again.
@@ -295,7 +301,7 @@ need to include that of the loader.
 - Castle wall, Torchlit ruin and its other colours: made from `japanese_stone_wall` and `broken_wall` by
   [Poly Haven](https://polyhaven.com), free for any use (CC0).
 - The god banners, in `assets/gods`: the cloth and the walls come from
-  [god-banners](https://github.com/Extreme-Hunt/god-banners). The symbols are Jagex's artwork, or drawn after it, and that
+  [runescape-banners](https://github.com/Extreme-Hunt/runescape-banners). The symbols are Jagex's artwork, or drawn after it, and that
   of Mah follows [a fan design](https://www.reddit.com/r/runescape/comments/lj5hsd/). The licence of Lodestone doesn't
   cover the symbols.
 

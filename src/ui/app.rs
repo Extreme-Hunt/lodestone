@@ -20,14 +20,17 @@ use url::Url;
 
 use super::banner::Unrolling;
 use super::makeover::Part;
-use super::settings::Page;
+use super::running::{AskedToStop, Turned};
+use super::settings::{self, Page};
 use super::status::Light;
 use super::updating::Updating;
 use super::wear::Wearing;
+use super::what_happened::History;
 use super::{surface, theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
-use crate::clients::launch::Front;
+use crate::clients::game_log::{End, Ending};
+use crate::clients::launch::{Front, Stop};
 use crate::clients::wrapper::{Wrapper, WrapperError};
 use crate::controller::{Command, Event, Finish};
 use crate::feeds::loader::{Got, Loader, Piece, Want};
@@ -91,6 +94,8 @@ pub struct Parts {
     pub commands: Sender<Command>,
     pub events: Receiver<Event>,
     pub loader: Loader,
+    /// The folder with what games said.
+    pub logs: PathBuf,
     /// Where `prefs` is saved.
     pub preferences: PathBuf,
     pub prefs: Preferences,
@@ -152,7 +157,12 @@ pub(super) enum Picture {
 
 pub(super) enum Dialog {
     Settings(Page),
-    Account { sub: String, removing: bool },
+    Account {
+        sub: String,
+        removing: bool,
+    },
+    /// The last starts of games, and their logs.
+    WhatHappened,
 }
 
 /// A launch command that isn't saved.
@@ -204,6 +214,19 @@ pub(super) struct RunningGame {
     pub character: String,
     pub client: &'static str,
     pub front: Option<Front>,
+    pub stop: Stop,
+    /// The user stopped it, and it is still there.
+    pub stopping: bool,
+    /// When to bring it to the front, in case it asks the user something.
+    pub show_at: Option<f64>,
+    /// The name of its log.
+    pub log: Option<String>,
+}
+
+/// A game that stopped by itself.
+pub(super) struct Crash {
+    pub game: RunningGame,
+    pub end: End,
 }
 
 /// A download that goes on. The times are those of egui, in seconds.
@@ -236,6 +259,7 @@ pub struct LodestoneApp {
     commands: Sender<Command>,
     events: Receiver<Event>,
     pub(super) loader: Loader,
+    pub(super) logs: PathBuf,
     pub(super) saver: Saver,
     /// The worker, to let it finish. Shared with who opened the window.
     finish: SharedFinish,
@@ -277,6 +301,18 @@ pub struct LodestoneApp {
     pub(super) rs3_version: Option<String>,
     pub(super) old_school_version: Option<String>,
     pub(super) running: Vec<RunningGame>,
+    /// Which games the user may want to stop.
+    pub(super) asked_to_stop: Option<AskedToStop>,
+    pub(super) turned: Option<Turned>,
+    /// The question did, because its game closed.
+    pub(super) went_away: bool,
+    /// Those that stopped by themselves, until the user closes the message.
+    pub(super) crashes: Vec<Crash>,
+    /// The space that their message takes.
+    pub(super) crash_height: f32,
+    pub(super) history: History,
+    /// Those of `settings::folders` that are there.
+    pub(super) folders: Vec<PathBuf>,
 
     /// What the worker is busy with, until it reports `Idle`.
     pub(super) task: Option<Task>,
@@ -322,7 +358,7 @@ pub struct LodestoneApp {
     /// Launch commands that are being written, or can't be used as they are.
     pub(super) drafts: BTreeMap<Client, Draft>,
     /// What gets the keyboard back when the dialog closes, if it came from there.
-    opened_from: Option<Id>,
+    pub(super) opened_from: Option<Id>,
     /// The keyboard goes to a dialog that just opened.
     pub(super) focus_dialog: bool,
     /// What to choose once this frame is drawn.
@@ -339,6 +375,7 @@ impl LodestoneApp {
             commands: parts.commands,
             events: parts.events,
             loader: parts.loader,
+            logs: parts.logs,
             saver: Saver::new(parts.preferences, {
                 let ctx = ctx.clone();
                 move || ctx.request_repaint()
@@ -373,6 +410,13 @@ impl LodestoneApp {
             rs3_version: None,
             old_school_version: None,
             running: vec![],
+            asked_to_stop: None,
+            turned: None,
+            went_away: false,
+            crashes: vec![],
+            crash_height: 0.0,
+            history: History::default(),
+            folders: vec![],
             // The worker reports the accounts, then `Idle`.
             task: Some(Task::Other),
             starts: VecDeque::new(),
@@ -606,13 +650,29 @@ impl LodestoneApp {
                 character,
                 client,
                 front,
+                stop,
+                log,
             } => {
+                // It plays again.
+                self.crashes.retain(|Crash { game, .. }| {
+                    game.client != client || game.character_id != character_id
+                });
+                self.history.is_old = true;
+                if std::mem::take(&mut self.history.follow)
+                    && let Some(log) = &log
+                {
+                    self.history.choose(log);
+                }
                 self.running.push(RunningGame {
                     character_id,
                     id,
                     character,
                     client,
                     front,
+                    stop,
+                    stopping: false,
+                    show_at: None,
+                    log,
                 });
                 self.wear_play();
                 // Quick launch is for starting the next one. A window in the
@@ -622,31 +682,17 @@ impl LodestoneApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
             }
-            Event::GameClosed { id, failed } => {
+            Event::GameClosed { id, end } => {
                 let closed = self.running.iter().position(|game| game.id == id);
                 let closed = closed.map(|at| self.running.remove(at));
-                if let Some(game) = closed.filter(|_| failed) {
-                    self.add_error(&self.stopped_at_once(&game));
+                self.forget_to_stop(id);
+                if let Some(game) = closed.filter(|_| end.ending == Ending::ByItself) {
+                    self.crashes.push(Crash { game, end });
                 }
+                self.history.is_old = true;
             }
             Event::Idle => self.finish_task(),
         }
-    }
-
-    fn stopped_at_once(&self, game: &RunningGame) -> String {
-        let RunningGame {
-            client, character, ..
-        } = game;
-        let has_command = |c: &Client| c.name() == *client;
-        let has_own_jar = !platform::CHOOSES_RUNELITE && self.prefs.runelite_jar.is_some();
-        let advice = if self.prefs.launch_commands.keys().any(has_command) {
-            "check its launch command in Settings, and try again"
-        } else if has_own_jar && *client == Client::RuneLite.name() {
-            "check your own RuneLite jar in Settings, or use the official one"
-        } else {
-            "try again"
-        };
-        format!("{client} stopped right after it started as {character} — {advice}")
     }
 
     fn finish_task(&mut self) {
@@ -727,6 +773,13 @@ impl LodestoneApp {
                         got => picture(got, "banner"),
                     };
                     self.god_pictures.insert(piece, ready);
+                }
+                Want::Starts => self.history.take_starts(got),
+                Want::GameLog(file) => self.history.take_log(&file, got),
+                Want::Folders(_) => {
+                    if let Some(Got::Folders(there)) = got {
+                        self.folders = there;
+                    }
                 }
                 Want::Wall(wall) => self.take_wall(wall, picture(got, "wall")),
                 Want::NewWall(path) => {
@@ -1313,7 +1366,7 @@ impl LodestoneApp {
     }
 
     /// Can take a moment, so not on the window's own thread.
-    fn open(&mut self, ctx: &egui::Context, address: &str, failure: &'static str) {
+    pub(super) fn open(&mut self, ctx: &egui::Context, address: &str, failure: &'static str) {
         let (sender, receiver) = channel();
         self.opening.push(receiver);
         let (open, address, ctx) = (self.open_address.clone(), address.to_owned(), ctx.clone());
@@ -1432,6 +1485,8 @@ impl LodestoneApp {
     pub(super) fn switch_view(&mut self, ctx: &egui::Context) {
         egui::Popup::close_all(ctx);
         self.prefs.simple_view ^= true;
+        // The other view has other places for it.
+        self.asked_to_stop = None;
         self.save_preferences();
         let (size, is_large) = ctx.input(|i| {
             let window = i.viewport();
@@ -1529,8 +1584,10 @@ impl LodestoneApp {
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
+        self.show_stopping(ctx);
         match self.dialog.take() {
             Some(Dialog::Settings(page)) => self.settings_dialog(ctx, page),
+            Some(Dialog::WhatHappened) => self.what_happened(ctx),
             Some(Dialog::Account { sub, removing }) => self.account_dialog(ctx, sub, removing),
             None => {
                 if ctx.memory(|m| m.top_modal_layer()).is_none()
@@ -1551,6 +1608,11 @@ impl LodestoneApp {
     pub(super) fn open_dialog(&mut self, dialog: Dialog, clicked: &egui::Response, back: Id) {
         self.focus_dialog = clicked.has_focus();
         self.opened_from = self.focus_dialog.then_some(back);
+        match dialog {
+            Dialog::Settings(_) => self.loader.ask(Want::Folders(settings::folders())),
+            Dialog::WhatHappened => self.history.is_old = true,
+            Dialog::Account { .. } => {}
+        }
         self.dialog = Some(dialog);
     }
 
@@ -1652,6 +1714,8 @@ pub(super) fn utc_clock() -> (String, Duration) {
 pub struct AlreadyOpen;
 
 impl AlreadyOpen {
+    pub const SIZE: [f32; 2] = [340.0, 160.0];
+
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx, &Preferences::default());
         Self

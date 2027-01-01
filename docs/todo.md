@@ -70,7 +70,7 @@
    - [x] Play button: second round, three reviewers, against the list of concerns. A start that fails no longer counts
    - [ ] Play button: tried by hand (smoke test P56 and P57)
    - [x] [Plan](plans/2027-01-01-gods-plan.md) for the gods
-   - [x] Gods: pictures, page in Settings, Banner and Temple, three walls
+   - [x] Gods: pictures, page in Settings, colours Subtle and Full, three walls
    - [ ] Gods: tried by hand (smoke test P58 and P59)
    - [x] [Plan](plans/2027-01-01-unrolling-plan.md) for the unrolling
    - [x] Unrolling: with a download and when another god is chosen
@@ -84,3 +84,16 @@
    - [x] Second round, three reviewers, against the list of concerns: 9 small points, all fixed
    - [x] Third round: one reviewer, 2 small points, both fixed
    - [ ] Tried by hand (smoke test P56 and P58)
+12. **Running games**: [design](plans/2027-01-01-running-games-design.md)
+   - [x] Pictures looked at
+   - [x] Design approved
+   - [x] [Plan](plans/2027-01-01-running-games-plan.md)
+   - [x] The log, Stop, the message, What happened and the folders
+   - [x] README, CHANGELOG and smoke test
+   - [x] Repeated window tests on Windows: exit code 2173 in 1 of 15 runs with the debug layer, 0 of 19 without
+   - [x] Review: one reviewer, 4 important and 11 small points; all fixed but one (see the design)
+   - [x] Second round, three reviewers, against the list of concerns: 5 important and 13 small points, all fixed
+   - [x] Third round, two reviewers: 3 important and 7 small points, all fixed
+   - [x] Fourth round, two reviewers: nothing important, 7 small points, all fixed
+   - [x] Fifth round, one reviewer: nothing important, 4 small points, all fixed; the tests take 22 seconds instead of 106
+   - [ ] Tried by hand

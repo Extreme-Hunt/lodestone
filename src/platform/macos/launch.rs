@@ -15,12 +15,11 @@ use super::{hdos_app, rs3_game};
 use crate::clients::download::{HttpWeb, Web};
 use crate::clients::hdos::{Hdos, HdosError};
 use crate::clients::launch::{
-    LaunchError, LaunchIdentity, Running, base_command, clean_command, spawn_detached,
+    LaunchError, LaunchIdentity, Running, Way, base_command, clean_command,
 };
 use crate::clients::managed::now;
 use crate::clients::runelite::archive::hash_folder;
 use crate::clients::runelite::{RuneLiteError, install, options, release};
-use crate::clients::wrapper::Wrapper;
 use crate::clients::{Launcher, RuneLite, Step};
 use crate::verify::VerifyError;
 
@@ -134,7 +133,7 @@ impl Launcher for SystemLauncher {
     ) -> Result<Running, LaunchError> {
         let folder = self.character(&id.character_id);
         let app = self.runelite_app(which.app, &folder, tell)?;
-        launch_runelite_with(&RealSteps(which.wrapper), &app, which.home, id)
+        launch_runelite_with(&RealSteps(which.way), &app, which.home, id)
     }
 
     fn configure_runelite(
@@ -145,14 +144,14 @@ impl Launcher for SystemLauncher {
     ) -> Result<(), LaunchError> {
         let folder = self.runelite_dir().join("options");
         let app = self.runelite_app(app_override, &folder, tell)?;
-        configure_runelite_with(&RealSteps(&Wrapper::default()), &app, home)
+        configure_runelite_with(&RealSteps(Way::PLAIN), &app, home)
     }
 
     fn hdos(
         &self,
         home: &Path,
         id: &LaunchIdentity,
-        wrapper: &Wrapper,
+        way: Way,
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
         let web = self.web.as_ref();
@@ -162,28 +161,23 @@ impl Launcher for SystemLauncher {
             .map_err(HdosError::from)?;
         let copy = hdos_copy(&dir, &java, home, &self.character(&id.character_id))?;
         let java = copy.join(hdos_app::PROGRAM);
-        self.hdos.start(&java, &jar, home, id, wrapper, tell)
+        self.hdos.start(&java, &jar, home, id, way, tell)
     }
 
     fn clear_leftovers(&self, home: &Path) {
         self.hdos.clear_leftovers(home);
     }
 
-    fn rs3(
-        &self,
-        app: &Path,
-        id: &LaunchIdentity,
-        wrapper: &Wrapper,
-    ) -> Result<Running, LaunchError> {
+    fn rs3(&self, app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, LaunchError> {
         let folder = self.character(&id.character_id);
-        launch_rs3_with(&RealSteps(wrapper), app, &folder, id)
+        launch_rs3_with(&RealSteps(way), app, &folder, id)
     }
 
     fn old_school(
         &self,
         app: &Path,
         id: &LaunchIdentity,
-        wrapper: &Wrapper,
+        way: Way,
     ) -> Result<Running, LaunchError> {
         if !app.join(OLD_SCHOOL_EXE).is_file() {
             return Err(LaunchError::OldSchoolNotInstalled);
@@ -194,7 +188,7 @@ impl Launcher for SystemLauncher {
             return Err(LaunchError::NeedsRosetta);
         }
         let copy = copies::ready(&OLD_SCHOOL, app, &self.character(&id.character_id))?;
-        spawn_detached(wrapper.around(old_school_command(&copy, id)))
+        way.start(old_school_command(&copy, id))
     }
 
     fn find_runelite(&self, app_override: Option<&Path>) -> Option<PathBuf> {
@@ -323,7 +317,7 @@ trait LaunchSteps {
     fn spawn(&self, cmd: Command) -> Result<Running, LaunchError>;
 }
 
-struct RealSteps<'a>(&'a Wrapper);
+struct RealSteps<'a>(Way<'a>);
 
 impl LaunchSteps for RealSteps<'_> {
     fn verify_runelite(&self, app: &Path) -> Result<(), VerifyError> {
@@ -342,7 +336,7 @@ impl LaunchSteps for RealSteps<'_> {
         verify_rs3(app)
     }
     fn spawn(&self, cmd: Command) -> Result<Running, LaunchError> {
-        spawn_detached(self.0.around(cmd))
+        self.0.start(cmd)
     }
 }
 
@@ -420,10 +414,9 @@ mod tests {
         assert_eq!(cmd.get_args().count(), 0);
         assert_eq!(env_of(&cmd, "JX_SESSION_ID"), Some(Some("sess-123".into())));
         assert_eq!(env_of(&cmd, HOME_OVERRIDE), Some(None));
-        let missing =
-            Setup::new(vec![])
-                .launcher
-                .old_school(Path::new("/none"), &id(), &Wrapper::default());
+        let missing = Setup::new(vec![])
+            .launcher
+            .old_school(Path::new("/none"), &id(), Way::PLAIN);
         assert!(matches!(missing, Err(LaunchError::OldSchoolNotInstalled)));
     }
 
@@ -680,7 +673,7 @@ mod tests {
     fn launch_rs3_not_installed() {
         let app = Path::new("/nonexistent/RuneScape.app");
         let s = Setup::new(vec![]);
-        let refused = s.launcher.rs3(app, &id(), &Wrapper::default());
+        let refused = s.launcher.rs3(app, &id(), Way::PLAIN);
         assert!(matches!(refused, Err(LaunchError::Rs3NotInstalled)));
     }
 }

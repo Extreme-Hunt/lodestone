@@ -32,6 +32,12 @@ pub enum WrapperError {
 }
 
 impl Wrapper {
+    pub const NONE: Self = Self {
+        vars: vec![],
+        before: vec![],
+        after: vec![],
+    };
+
     /// `NAME=value` in front sets a variable. Double quotes keep words together.
     pub fn parse(text: &str) -> Result<Self, WrapperError> {
         let mut words = words(text)?;
@@ -63,6 +69,11 @@ impl Wrapper {
 
     /// The same for the launch command of this client. Lodestone sets Java's
     /// options itself for HDOS, and on macOS for RuneLite.
+    /// Whether another program than the game starts first.
+    pub fn has_program(&self) -> bool {
+        !self.before.is_empty()
+    }
+
     pub fn parse_for(client: Client, text: &str) -> Result<Self, WrapperError> {
         let parsed = Self::parse(text)?;
         let is_set = match client {

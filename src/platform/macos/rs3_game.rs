@@ -132,15 +132,14 @@ fn run(app: &Path, folder: &Path, user_home: &Path, args: &[OsString]) -> Result
     ended.and_then(well)
 }
 
-/// The launcher or the game, with only its home folder changed.
+/// The launcher or the game, with only its home folder changed. What they
+/// print goes where that of the helper goes.
 fn start(exe: &Path, args: &[OsString], home: &Path) -> Result<Child> {
     Command::new(exe)
         .args(args)
         .env("HOME", home)
         .current_dir("/")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
         .spawn()
 }
 
@@ -668,6 +667,25 @@ mod tests {
         until("everything ends", || {
             !s.has_game() && s.launcher().ends_with("ended\n")
         });
+    }
+
+    #[test]
+    fn a_stopped_game_takes_its_held_launcher_along() {
+        let s = Setup::new("");
+        let mut helper = this_program(s.dir.path());
+        helper.env("LODESTONE_TEST_RS3_HELPER", "1");
+        let game = crate::clients::launch::spawn_detached(helper).unwrap();
+        said(&s.home);
+        game.stop.stop();
+        let ended = game.wait(|| {});
+        assert!(ended.stopped);
+        let how = ended.failure.map_or(String::new(), |f| f.status);
+        assert!(!how.contains("signal"), "the helper was ended: {how}");
+        until("everything ends", || {
+            programs_in(s.dir.path()).unwrap().is_empty()
+        });
+        // It has cleared up too.
+        assert!(!s.has_game());
     }
 
     fn kill_all(folder: &Path) {

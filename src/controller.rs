@@ -22,8 +22,9 @@ use crate::auth::api::{AuthApi, Character};
 use crate::auth::idtoken::JwksSource;
 use crate::auth::login::LoginAttempt;
 use crate::clients::download::DownloadError;
+use crate::clients::game_log::{Cause, End, Ending, GameLog, Logs};
 use crate::clients::hdos::HdosError;
-use crate::clients::launch::{Front, LaunchError, LaunchIdentity, Running};
+use crate::clients::launch::{Ended, Front, LaunchError, LaunchIdentity, Running, Stop, Way};
 use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
 use crate::clients::runelite::RuneLiteError;
@@ -103,12 +104,14 @@ pub enum Event {
         client: &'static str,
         /// Where the system lets one program show another.
         front: Option<Front>,
+        stop: Stop,
+        /// The name of its log.
+        log: Option<String>,
     },
     /// The program behind `GameStarted` ended.
     GameClosed {
         id: u64,
-        /// It stopped with an error right after it started.
-        failed: bool,
+        end: End,
     },
     Idle,
 }
@@ -129,6 +132,8 @@ pub struct Deps {
     pub rs3_dir: PathBuf,
     /// The user's home folder, for RuneLite and HDOS.
     pub home: PathBuf,
+    /// What games print.
+    pub logs: Logs,
     pub now: Box<dyn Fn() -> i64 + Send>,
 }
 
@@ -421,6 +426,31 @@ fn install_reason(e: &Rs3Error) -> &'static str {
     }
 }
 
+/// Nobody played it yet.
+const AT_ONCE: Duration = Duration::from_secs(10);
+
+/// Whether a game stopped by itself. When in doubt it didn't.
+fn how_it_ended(client: Client, ended: &Ended, cause: Option<Cause>) -> End {
+    // Jagex's own clients may end with a fault after a normal game.
+    let is_java = matches!(client, Client::RuneLite | Client::Hdos);
+    let has_failed = ended
+        .failure
+        .as_ref()
+        .is_some_and(|f| ended.after < AT_ONCE || f.is_crash && is_java);
+    let ending = if ended.stopped {
+        Ending::Stopped
+    } else if has_failed || cause.is_some() {
+        Ending::ByItself
+    } else {
+        Ending::Normal
+    };
+    End {
+        seconds: ended.after.as_secs(),
+        ending,
+        cause,
+    }
+}
+
 enum Game {
     RuneLite { jar: Option<PathBuf> },
     Hdos,
@@ -463,24 +493,32 @@ impl Worker {
     }
 
     /// Tells the window about a started game, and later that it ended.
-    fn watch(&self, game: Running, character: &Character, client: &'static str) {
+    fn watch(&self, game: Running, log: Option<GameLog>, character: &Character, client: Client) {
         let id = self.games.get();
         self.games.set(id + 1);
         self.emit(Event::GameStarted {
             character_id: character.account_id.clone(),
             id,
             character: character.name().to_owned(),
-            client,
+            client: client.name(),
             front: game.front.clone(),
+            stop: game.stop.clone(),
+            log: log.as_ref().map(|log| log.file().to_owned()),
         });
         let events = self.events.clone();
         std::thread::spawn(move || {
-            let failure = game.wait();
-            if let Some(why) = &failure {
-                log::note(&format!("{client} stopped right after it started"), why);
+            let ended = game.wait(|| {
+                if let Some(log) = &log {
+                    log.limit();
+                }
+            });
+            if let Some(failure) = ended.failure.as_ref().filter(|_| !ended.stopped) {
+                let what = format!("{} ended after {:?}", client.name(), ended.after);
+                log::note(&what, &failure.status);
             }
-            let failed = failure.is_some();
-            events.send(Event::GameClosed { id, failed });
+            let end = |cause| how_it_ended(client, &ended, cause);
+            let end = log.map_or_else(|| end(None), |log| log.finish(end));
+            events.send(Event::GameClosed { id, end });
         });
     }
 
@@ -517,6 +555,8 @@ impl Worker {
 
     fn startup(&self) {
         self.deps.launcher.clear_leftovers(&self.deps.home);
+        let logs = self.deps.logs.clone();
+        std::thread::spawn(move || logs.clean_left());
         match self.load() {
             Ok(s) => {
                 self.publish(&s);
@@ -661,6 +701,7 @@ impl Worker {
         let characters = settings.accounts.iter().flat_map(|a| &a.characters);
         let ids: Vec<_> = characters.map(|c| c.account_id.clone()).collect();
         self.deps.launcher.keep_copies_of(&ids);
+        self.deps.logs.keep_only(&ids);
     }
 
     /// Shows how it goes while RuneLite is made ready. `busy` is what to say
@@ -750,6 +791,26 @@ impl Worker {
         };
         let name = character.name();
         let note = RefCell::new(unsaved);
+        let client = match game {
+            Game::RuneLite { .. } => Client::RuneLite,
+            Game::Hdos => Client::Hdos,
+            Game::Official(Official::Rs3) => Client::RuneScape,
+            Game::Official(Official::OldSchool) => Client::OldSchool,
+        };
+        if let Game::Official(which) = game
+            && let Some(text) = self.update(which, true)?
+        {
+            note.replace(Some(text));
+        }
+        let log = self.deps.logs.begin(client, &id, name);
+        // A game starts without a log too.
+        let log = log
+            .map_err(|e| log::note("making a log for a game", &e))
+            .ok();
+        let way = Way {
+            wrapper,
+            log: log.as_ref(),
+        };
         let launched = match &game {
             Game::RuneLite { jar } => {
                 let starting = format!("Starting RuneLite as {name}…");
@@ -759,7 +820,7 @@ impl Worker {
                     app: settings.runelite_app.as_deref(),
                     jar: jar.as_deref(),
                     home: &self.deps.home,
-                    wrapper,
+                    way,
                 };
                 let result = self.deps.launcher.runelite(which, &id, &|step| {
                     if let Step::Note(text) = &step {
@@ -776,7 +837,7 @@ impl Worker {
                 let starting = format!("Starting HDOS as {name}…");
                 self.emit(Event::Busy(starting.clone()));
                 let home = &self.deps.home;
-                self.deps.launcher.hdos(home, &id, wrapper, &|step| {
+                self.deps.launcher.hdos(home, &id, way, &|step| {
                     if let Step::Note(text) = &step {
                         note.replace(Some(text.clone()));
                     }
@@ -784,18 +845,18 @@ impl Worker {
                 })
             }
             Game::Official(which) => {
-                if let Some(text) = self.update(*which, true)? {
-                    note.replace(Some(text));
-                }
                 self.emit(Event::Busy(format!("Starting {} as {name}…", which.name())));
                 let app = self.install_dir(*which).join(which.program().entry);
                 match which {
-                    Official::Rs3 => self.deps.launcher.rs3(&app, &id, wrapper),
-                    Official::OldSchool => self.deps.launcher.old_school(&app, &id, wrapper),
+                    Official::Rs3 => self.deps.launcher.rs3(&app, &id, way),
+                    Official::OldSchool => self.deps.launcher.old_school(&app, &id, way),
                 }
             }
         };
         let running = launched.map_err(|e| {
+            if let Some(log) = &log {
+                log.discard();
+            }
             log_launch(&e);
             match (&e, wrapper.program()) {
                 (LaunchError::Spawn(_), Some(program)) => Shown(format!(
@@ -804,13 +865,7 @@ impl Worker {
                 _ => Shown(launch_message(&e)),
             }
         })?;
-        let client = match game {
-            Game::RuneLite { .. } => Client::RuneLite,
-            Game::Hdos => Client::Hdos,
-            Game::Official(Official::Rs3) => Client::RuneScape,
-            Game::Official(Official::OldSchool) => Client::OldSchool,
-        };
-        self.watch(running, &character, client.name());
+        self.watch(running, log, &character, client);
         // Repeated here, or it would be gone before anyone could read it.
         let note = note
             .into_inner()
@@ -949,6 +1004,7 @@ mod tests {
     use crate::auth::api::{Character, TokenSet};
     use crate::auth::consts::{CONSENT_CLIENT_ID, LAUNCHER_CLIENT_ID, LAUNCHER_REDIRECT};
     use crate::auth::test_support::{FakeApi, StaticJwks, sign};
+    use crate::clients::launch::Failure;
     use crate::clients::rs3::install::{Fetch, FetchInstaller, Layout, Part};
     use crate::secret::Secret;
     use crate::store::{AccountSecrets, MemoryStore};
@@ -1022,7 +1078,7 @@ mod tests {
         extras: Arc<Mutex<Vec<Extra>>>,
         cannot_start: bool,
         /// Dropping one ends that game.
-        running: Arc<Mutex<Vec<Sender<String>>>>,
+        running: Arc<Mutex<Vec<Sender<Ended>>>>,
         kept: Arc<Mutex<Vec<String>>>,
         steps: Vec<Step>,
         refuse: bool,
@@ -1059,7 +1115,7 @@ mod tests {
         ) -> Result<Running, LaunchError> {
             assert!(which.home.ends_with("home"));
             self.extras.lock().unwrap().push((
-                which.wrapper.program().map(str::to_owned),
+                which.way.wrapper.program().map(str::to_owned),
                 which.jar.map(Path::to_owned),
             ));
             for step in &self.steps {
@@ -1080,13 +1136,8 @@ mod tests {
                 .push(("configure".into(), home));
             Ok(())
         }
-        fn rs3(
-            &self,
-            _app: &Path,
-            id: &LaunchIdentity,
-            wrapper: &Wrapper,
-        ) -> Result<Running, LaunchError> {
-            let program = wrapper.program().map(str::to_owned);
+        fn rs3(&self, _app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, LaunchError> {
+            let program = way.wrapper.program().map(str::to_owned);
             self.extras.lock().unwrap().push((program, None));
             self.record("rs3", id)
         }
@@ -1094,7 +1145,7 @@ mod tests {
             &self,
             home: &Path,
             id: &LaunchIdentity,
-            _wrapper: &Wrapper,
+            _way: Way,
             tell: &dyn Fn(Step),
         ) -> Result<Running, LaunchError> {
             for step in &self.steps {
@@ -1107,10 +1158,10 @@ mod tests {
             &self,
             app: &Path,
             id: &LaunchIdentity,
-            wrapper: &Wrapper,
+            way: Way,
         ) -> Result<Running, LaunchError> {
             assert!(app.parent().unwrap().ends_with("rs3/oldschool"));
-            let program = wrapper.program().map(str::to_owned);
+            let program = way.wrapper.program().map(str::to_owned);
             self.extras.lock().unwrap().push((program, None));
             self.record("old school", id)
         }
@@ -1186,6 +1237,7 @@ mod tests {
         helper: HelperFn,
         jwks: Box<dyn JwksSource + Send>,
         accounts: Vec<AccountEntry>,
+        logs: Option<Logs>,
     }
 
     /// Neither the keys nor anything else can be read.
@@ -1219,6 +1271,7 @@ mod tests {
                 helper: Box::new(|req| captured(req, "u1")),
                 jwks: Box::new(StaticJwks::fixture()),
                 accounts: vec![],
+                logs: None,
             }
         }
 
@@ -1268,6 +1321,9 @@ mod tests {
                     helper: self.helper,
                     settings_path: settings_path.clone(),
                     rs3_dir: dir.path().join("rs3"),
+                    logs: self
+                        .logs
+                        .unwrap_or_else(|| Logs::new(dir.path().join("logs"), &home)),
                     home,
                     now: Box::new(|| NOW),
                 },
@@ -1334,6 +1390,7 @@ mod tests {
                 helper: s.helper,
                 settings_path: path,
                 rs3_dir: dir.path().into(),
+                logs: Logs::new(dir.path().join("logs"), dir.path()),
                 home: dir.path().join("home"),
                 now: Box::new(|| NOW),
             },
@@ -1643,26 +1700,135 @@ mod tests {
         let s = Setup::new().with_account("session-1");
         let launcher = s.launcher.clone();
         let h = s.start();
+        let logs = Logs::new(h._dir.path().join("logs"), h._dir.path());
+        // The newest log is that of the last start.
         let started = |id| Event::GameStarted {
             id,
             character_id: "a1".into(),
             character: "Zezima".into(),
             client: "RuneLite",
             front: None,
+            stop: Stop::new(|| {}),
+            log: logs.starts().first().map(|start| start.file.clone()),
         };
-        assert!(h.run(launch_rl()).contains(&started(0)));
-        assert!(h.run(launch_rl()).contains(&started(1)));
+        for id in 0..2 {
+            let events = h.run(launch_rl());
+            assert!(events.contains(&started(id)), "{events:?}");
+        }
         // The first one ends; the worker isn't doing anything.
         launcher.running.lock().unwrap().remove(0);
         let next = h.rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        let failed = false;
-        assert_eq!(next, Event::GameClosed { id: 0, failed });
+        let end = |ending| End {
+            seconds: 0,
+            ending,
+            cause: None,
+        };
+        let closed = |id, ending| Event::GameClosed {
+            id,
+            end: end(ending),
+        };
+        assert_eq!(next, closed(0, Ending::Normal));
         // The second one fails.
         let second = launcher.running.lock().unwrap().remove(0);
-        second.send("exit status: 1".into()).unwrap();
+        let failure = Some(Failure {
+            status: "exit status: 1".into(),
+            is_crash: false,
+        });
+        let ended = Ended {
+            failure,
+            ..Ended::default()
+        };
+        second.send(ended).unwrap();
         let next = h.rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        let failed = true;
-        assert_eq!(next, Event::GameClosed { id: 1, failed });
+        assert_eq!(next, closed(1, Ending::ByItself));
+        let endings = logs.starts().into_iter().map(|s| s.end.unwrap().ending);
+        assert_eq!(
+            endings.collect::<Vec<_>>(),
+            [Ending::ByItself, Ending::Normal]
+        );
+    }
+
+    #[test]
+    fn the_logs_of_games_are_looked_after() {
+        let s = Setup::new().with_account("session-1");
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let dir = h._dir.path().join("logs");
+        let logs = Logs::new(dir.clone(), h._dir.path());
+        h.run(launch_rl());
+        // One that gets too large is emptied while the game runs.
+        let log = dir.join(&logs.starts()[0].file);
+        std::fs::write(&log, vec![b'x'; 11 * 1024 * 1024]).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while std::fs::metadata(&log).unwrap().len() > 0 {
+            assert!(Instant::now() < end, "it stays too large");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // And all of an account go with it.
+        launcher.running.lock().unwrap().clear();
+        h.run(Command::Remove { sub: "u1".into() });
+        assert!(logs.starts().is_empty() && !log.exists());
+    }
+
+    #[test]
+    fn a_start_that_fails_has_no_log() {
+        let mut s = Setup::new().with_account("session-1");
+        s.launcher.cannot_start = true;
+        let h = s.start();
+        h.run(launch_rl());
+        let logs = Logs::new(h._dir.path().join("logs"), h._dir.path());
+        assert!(logs.starts().is_empty());
+    }
+
+    #[test]
+    fn what_was_left_is_cleaned_at_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = Logs::new(dir.path().join("logs"), dir.path());
+        let id = LaunchIdentity {
+            session_id: Secret::new("sess-123"),
+            character_id: "a1".into(),
+            display_name: "Zezima".into(),
+        };
+        let log = logs.begin(Client::Hdos, &id, "Zezima").unwrap();
+        let file = logs.dir().join(log.file());
+        std::fs::write(&file, "sess-123\n").unwrap();
+        let mut s = Setup::new().with_account("session-1");
+        s.logs = Some(Logs::new(dir.path().join("logs"), dir.path()));
+        let _h = s.start();
+        let end = Instant::now() + Duration::from_secs(10);
+        while std::fs::read_to_string(&file).unwrap() != "<hidden>\n" {
+            assert!(Instant::now() < end, "the login stays");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_game_stopped_by_itself_only_when_that_is_sure() {
+        use Ending::{ByItself, Normal, Stopped};
+        let ending = |client, seconds, is_crash: Option<bool>, stopped, cause| {
+            let ended = Ended {
+                after: Duration::from_secs(seconds),
+                stopped,
+                failure: is_crash.map(|is_crash| Failure {
+                    status: "1".into(),
+                    is_crash,
+                }),
+            };
+            let end = how_it_ended(client, &ended, cause);
+            assert_eq!((end.seconds, end.cause), (seconds, cause));
+            end.ending
+        };
+        let rl = Client::RuneLite;
+        assert_eq!(ending(rl, 5, None, false, None), Normal);
+        assert_eq!(ending(rl, 5, Some(false), false, None), ByItself);
+        assert_eq!(ending(rl, 500, Some(false), false, None), Normal);
+        assert_eq!(ending(rl, 500, Some(true), false, None), ByItself);
+        // Jagex's own may do that after a normal game.
+        let rs3 = Client::RuneScape;
+        assert_eq!(ending(rs3, 500, Some(true), false, None), Normal);
+        let cause = Some(Cause::NoGraphicsCard);
+        assert_eq!(ending(rs3, 500, None, false, cause), ByItself);
+        assert_eq!(ending(rl, 5, Some(true), true, cause), Stopped);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventSendOptions};
 
 use super::Family;
+use super::copies::program_of;
 
 /// Whether the game has an app with a window by now. Only macOS's main thread
 /// may ask this.
@@ -18,15 +19,8 @@ pub fn show(family: &Family) -> bool {
     let Some(main) = MainThreadMarker::new() else {
         return false;
     };
-    let apps = family.group().map(members).unwrap_or_default();
     // A launcher that stays, such as RuneScape's, was started before its game.
-    let app = apps.into_iter().find_map(|pid| {
-        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
-        // Those with an icon in the Dock.
-        let is_regular = app.activationPolicy() == NSApplicationActivationPolicy::Regular;
-        is_regular.then_some((pid, app))
-    });
-    let Some((pid, app)) = app else {
+    let Some((pid, app)) = apps(family).into_iter().next() else {
         return false;
     };
     // The active app hands over, else macOS may ignore it.
@@ -35,6 +29,38 @@ pub fn show(family: &Family) -> bool {
     app.activateFromApplication_options(&ours, NSApplicationActivationOptions::ActivateAllWindows);
     reopen(pid);
     true
+}
+
+/// Closes the apps of a game, like Quit in the Dock. Returns whether there
+/// were any.
+pub fn close_windows(family: &Family) -> bool {
+    let asked = apps(family).into_iter().map(|(_, app)| app.terminate());
+    // All of them, not only until the first one.
+    asked.fold(false, |any, asked| any | asked)
+}
+
+/// Those with an icon in the Dock, the last started one first.
+fn apps(family: &Family) -> Vec<(i32, Retained<NSRunningApplication>)> {
+    let with_app = programs(family).into_iter().filter_map(|pid| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        let is_regular = app.activationPolicy() == NSApplicationActivationPolicy::Regular;
+        is_regular.then_some((pid, app))
+    });
+    with_app.collect()
+}
+
+/// The programs of a game, the last started one first. Without RuneScape's
+/// helper, which ends by itself and first clears up (see `rs3_game`).
+pub fn programs(family: &Family) -> Vec<i32> {
+    let Some(group) = family.group() else {
+        return vec![];
+    };
+    let ours = std::env::current_exe().and_then(std::fs::canonicalize).ok();
+    let real = |pid| program_of(pid)?.canonicalize().ok();
+    let is_helper = |pid: i32| pid == group && ours.is_some() && real(pid) == ours;
+    let mut all = members(group);
+    all.retain(|pid| !is_helper(*pid));
+    all
 }
 
 /// What the Dock sends too: it brings back a minimised window.

@@ -68,10 +68,17 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P55 | Flatpak: install a newer file over it | the accounts and settings are still there | n/a | |
 | P56 | Settings, Makeover Mage, Play button: choose each look, then Wears with use and Quickly; start a few games from Home and from Quick launch; restart Lodestone | every change is smooth and the small Lodestone shows it too; Play is as worn after the restart | | |
 | P57 | Set the system to show less movement, restart Lodestone and choose another look | it changes at once | | |
-| P58 | Settings, Makeover Mage: click the Play panel, the wall, the top bar and Play in the small Lodestone; choose a few gods, with both styles, all three walls and in both themes; look at Home and Quick launch; restart Lodestone | each click opens those choices; the banner, the wall and the stone below the top bar change at once and everything stays easy to read; the same banner hangs after the restart | | |
+| P58 | Settings, Makeover Mage: click the Play panel, the wall, the top bar and Play in the small Lodestone; choose a few banners, with both colours, all three walls and in both themes; look at Home and Quick launch; restart Lodestone | each click opens those choices; the banner, the wall and the stone below the top bar change at once and everything stays easy to read; the same banner hangs after the restart | | |
 | P59 | With a banner: make the window as small and as large as it goes, start a game, then choose a background, and after that a wall of the god | the symbol is whole or left out, no button moves; your background is there instead of the god's wall until you choose that again | | |
 | P60 | With a banner: remove RuneLite from Lodestone's data folder and click Play, on a slow connection if possible; then choose another god | the banner rolls up, comes down with the download and hangs when it is done, and its roll turns the right way; the new one drops in about a second; nothing else moves | | |
 | P61 | During such a download, switch the internet off | after five seconds Play says "Waiting for data…", after half a minute there is a message and the banner hangs | | |
+| P62 | Start RuneLite, log in, change a setting in it and stop it in Lodestone at once; do the same with HDOS, RuneScape and the official client | Lodestone asks first; the game closes within about twenty seconds and nothing of it is left in the task manager; no message that it stopped by itself. Windows: RuneLite comes to the front and asks too; after OK it still has the setting. A browser opened from the game stays open | | |
+| P63 | Stop RuneLite while its launcher still downloads | it stops, and starts normally after that | | |
+| P64 | Close each client the normal way after more than ten seconds | no message that it stopped by itself; What happened says that it was closed | | |
+| P65 | End a game with a fault (Linux: `kill -SEGV` its process) | RuneLite and HDOS: the message that it stopped by itself. RuneScape and the official client: record what happens | | |
+| P66 | Set RuneLite's memory to 128 MB in its options and play | it stops; the message says that it ran out of memory | | |
+| P67 | Play each client, close it, and search the files in `logs` in the settings folder for the session and the character id | not there, also not when Lodestone was closed first and opened again after the game | | |
+| P68 | Flatpak: P62, P64, and Open folder for screenshots and logs | the same, and the file manager opens | n/a | |
 
 ## macOS: setup checks
 
@@ -119,4 +126,5 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | D9 | Close Lodestone while RuneScape is open | the game goes on, and closes as in D8 | |
 | D10 | Update Lodestone while RuneScape is open | the game goes on | |
 | D11 | Close RuneScape and start the same character again at once | it starts within some seconds, with its own icon after `killall Dock` | |
+| D12 | P62 to P67 on a Mac | the same. After Stop, RuneScape is gone as in D8, and other RuneLites go on | |
 | 18 | First RS3 install: with no installed RS3, launch RS3 | status "Downloading RuneScape (first time, ~15 MB)…" with a progress bar; later launches say "Checking for RuneScape updates…" | |

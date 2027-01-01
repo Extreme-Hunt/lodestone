@@ -6,15 +6,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::download::{HttpWeb, Web};
 use super::hdos::{Hdos, HdosError};
-use super::launch::{LaunchError, LaunchIdentity, Running, spawn_detached};
+use super::launch::{LaunchError, LaunchIdentity, Running, Way, spawn_detached};
 use super::runelite::install::Installed;
 use super::runelite::{self, RuneLiteError, install, options, release};
-use super::wrapper::Wrapper;
 use super::{Launcher, RuneLite, Step};
 use crate::platform;
 
 /// Starts one of Jagex's own clients.
-pub type Start = fn(&Path, &LaunchIdentity, &Wrapper) -> Result<Running, LaunchError>;
+pub type Start = fn(&Path, &LaunchIdentity, Way) -> Result<Running, LaunchError>;
 
 pub struct ManagedLauncher {
     dir: PathBuf,
@@ -91,7 +90,7 @@ impl Launcher for ManagedLauncher {
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
         let cmd = self.prepare(which.jar, which.home, Some(id), tell)?;
-        spawn_detached(which.wrapper.around(cmd))
+        which.way.start(cmd)
     }
 
     fn configure_runelite(
@@ -109,36 +108,31 @@ impl Launcher for ManagedLauncher {
         &self,
         home: &Path,
         id: &LaunchIdentity,
-        wrapper: &Wrapper,
+        way: Way,
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
         let web = self.web.as_ref();
         let jar = self.hdos.launcher(web, tell)?;
         let java = install::ensure_java(web, &self.dir, &release::java_url(), now(), tell)
             .map_err(HdosError::from)?;
-        self.hdos.start(&java, &jar, home, id, wrapper, tell)
+        self.hdos.start(&java, &jar, home, id, way, tell)
     }
 
     fn clear_leftovers(&self, home: &Path) {
         self.hdos.clear_leftovers(home);
     }
 
-    fn rs3(
-        &self,
-        app: &Path,
-        id: &LaunchIdentity,
-        wrapper: &Wrapper,
-    ) -> Result<Running, LaunchError> {
-        (self.start_rs3)(app, id, wrapper)
+    fn rs3(&self, app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, LaunchError> {
+        (self.start_rs3)(app, id, way)
     }
 
     fn old_school(
         &self,
         app: &Path,
         id: &LaunchIdentity,
-        wrapper: &Wrapper,
+        way: Way,
     ) -> Result<Running, LaunchError> {
-        (self.start_old_school)(app, id, wrapper)
+        (self.start_old_school)(app, id, way)
     }
 
     fn find_runelite(&self, _app_override: Option<&Path>) -> Option<PathBuf> {

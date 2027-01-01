@@ -256,16 +256,16 @@ impl LodestoneApp {
     }
 
     pub(super) fn god_style(&mut self, ui: &mut Ui) {
-        let styles = [GodStyle::Banner, GodStyle::Temple];
+        let styles = [GodStyle::Subtle, GodStyle::Full];
         let now = styles.iter().position(|s| *s == self.prefs.god_style);
-        let names = [("Banner", "Banner"), ("Temple", "Temple")];
+        let names = [("Subtle", "Subtle"), ("Full", "Full")];
         let chosen = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
             // As high as the buttons, so that the word is next to their middle.
             ui.set_min_height(48.0);
-            ui.label("Style");
+            ui.label("Colours");
             widgets::only_when(ui, self.prefs.god.is_some(), |ui| {
-                choices(ui, "Style", &names, now.unwrap_or(0))
+                choices(ui, "Colours", &names, now.unwrap_or(0))
             })
         });
         if let Some(chosen) = chosen.inner {
@@ -311,7 +311,7 @@ impl LodestoneApp {
         let name = god.map_or("None", God::name);
         let size = vec2(width, width * 1.45 + 42.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let tile = widgets::area(ui, rect, ("god", name), &format!("God: {name}"));
+        let tile = widgets::area(ui, rect, ("god", name), &format!("Banner: {name}"));
         widgets::chosen(&tile, Role::RadioButton, is_chosen);
         // Only what can be seen is painted, but all of it is there for the
         // keyboard and screen readers.

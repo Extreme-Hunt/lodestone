@@ -2,6 +2,7 @@
 //! tests never start a real game or touch the network.
 
 pub mod download;
+pub mod game_log;
 pub mod hdos;
 pub mod launch;
 pub mod managed;
@@ -13,10 +14,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use launch::{LaunchError, LaunchIdentity, Running};
+use launch::{LaunchError, LaunchIdentity, Running, Way};
 use rs3::Rs3Error;
 use rs3::install::InstallOutcome;
-use wrapper::Wrapper;
 
 use crate::feeds::Game;
 use crate::platform;
@@ -84,7 +84,7 @@ pub struct Program {
 }
 
 /// Which RuneLite to start, and how.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct RuneLite<'a> {
     /// The user's own choice of RuneLite.app, on macOS.
     pub app: Option<&'a Path>,
@@ -92,7 +92,7 @@ pub struct RuneLite<'a> {
     /// check it.
     pub jar: Option<&'a Path>,
     pub home: &'a Path,
-    pub wrapper: &'a Wrapper,
+    pub way: Way<'a>,
 }
 
 /// Starts game clients.
@@ -118,25 +118,16 @@ pub trait Launcher: Send {
         &self,
         home: &Path,
         id: &LaunchIdentity,
-        wrapper: &Wrapper,
+        way: Way,
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError>;
     /// Removes logins for HDOS that an earlier Lodestone left, in the
     /// background.
     fn clear_leftovers(&self, _home: &Path) {}
-    fn rs3(
-        &self,
-        app: &Path,
-        id: &LaunchIdentity,
-        wrapper: &Wrapper,
-    ) -> Result<Running, LaunchError>;
+    fn rs3(&self, app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, LaunchError>;
     /// Jagex's own client for Old School.
-    fn old_school(
-        &self,
-        app: &Path,
-        id: &LaunchIdentity,
-        wrapper: &Wrapper,
-    ) -> Result<Running, LaunchError>;
+    fn old_school(&self, app: &Path, id: &LaunchIdentity, way: Way)
+    -> Result<Running, LaunchError>;
     /// Where `runelite` would launch from, for display in Settings.
     fn find_runelite(&self, app_override: Option<&Path>) -> Option<PathBuf>;
     /// Removes what was made for characters that aren't there any more.

@@ -18,7 +18,7 @@ use windows as system;
 pub use system::{
     CAN_SHOW, CHOOSES_RUNELITE, Family, HAS_TRAY, JAVA_PROGRAM, LOGIN_START_MESSAGE, OLD_SCHOOL,
     QUITS_AT_ONCE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STARTUP_HINT, STORE_MESSAGE, app_id, cache_dir,
-    create_file, create_private_dir, create_private_file, data_dir, detach, games_home,
+    create_file, create_private_dir, create_private_file, data_dir, games_home, is_crash,
     is_injection_var, is_locked, is_updated_by_system, java_can_read, local_day, login,
     old_school_installer, open_address, open_store, rs3_installer, run_helper, settings_dir, show,
     startup, summon, system_launcher, tray, update, wants_less_motion,
@@ -44,9 +44,58 @@ pub fn is_reserved_name(name: &str) -> bool {
         || numbered("lpt")
 }
 
+/// Whether this program belongs to a game itself. A browser that was opened
+/// from the game doesn't.
+#[cfg(not(target_os = "macos"))]
+fn is_of_a_game(program: &std::path::Path) -> bool {
+    // RuneLite goes on with the Java that started it, which can be the user's.
+    let name = program.file_stem().unwrap_or_default();
+    if ["java", "javaw"]
+        .iter()
+        .any(|java| name.eq_ignore_ascii_case(java))
+    {
+        return true;
+    }
+    let home = games_home();
+    let own = [".runelite", "hdos", "Jagex"].map(|name| home.join(name));
+    let folders = own.into_iter().chain([data_dir()]);
+    #[cfg(test)]
+    let folders = folders.chain([test_games()]);
+    is_in(program, folders.chain(system::game_folders()))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_in(program: &std::path::Path, folders: impl Iterator<Item = std::path::PathBuf>) -> bool {
+    // The system gives the real path of a program.
+    let real = |path: std::path::PathBuf| path.canonicalize().unwrap_or(path);
+    let program = real(program.to_path_buf());
+    folders.map(real).any(|folder| program.starts_with(folder))
+}
+
+/// What tests start from here counts as a game.
+#[cfg(all(test, not(target_os = "macos")))]
+pub fn test_games() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("lodestone-test-games-{}", std::process::id()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_browser_is_not_part_of_a_game() {
+        let of_a_game = |path: std::path::PathBuf| is_of_a_game(&path);
+        assert!(of_a_game(data_dir().join("runelite/java/bin/java")));
+        assert!(of_a_game(games_home().join("hdos/jre/bin/java")));
+        // RuneLite may run on a Java of the user.
+        for java in ["java", "javaw.exe", "Java.exe"] {
+            assert!(of_a_game(std::env::temp_dir().join(java)), "{java}");
+        }
+        assert!(!of_a_game(games_home().join("firefox/firefox")));
+        assert!(!of_a_game("/usr/lib/firefox/firefox".into()));
+        assert!(!of_a_game(std::env::current_exe().unwrap()));
+    }
 
     #[test]
     fn the_local_day_is_at_most_one_from_that_of_greenwich() {
@@ -72,10 +121,11 @@ mod unix {
     use std::io;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::os::unix::process::CommandExt;
+    use std::os::unix::process::ExitStatusExt;
     use std::path::Path;
-    use std::process::{Child, Command, Stdio};
+    use std::process::{Child, Command, ExitStatus, Stdio};
 
-    use rustix::process::{Pid, test_kill_process_group};
+    use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process_group};
 
     use crate::tray::Tray;
 
@@ -170,15 +220,22 @@ mod unix {
         }
     }
 
-    /// A program and everything it starts, when `detach` was used on it.
+    /// A program and everything it starts.
     pub struct Family(Option<Pid>);
 
     impl Family {
+        /// Starts it on its own, so that it goes on when Lodestone closes.
+        pub fn start(cmd: &mut Command) -> io::Result<(Child, Self)> {
+            super::system::detach(cmd);
+            let child = cmd.spawn()?;
+            let family = Self::of(&child);
+            Ok((child, family))
+        }
+
         pub fn of(child: &Child) -> Self {
             Self(Some(Pid::from_child(child)))
         }
 
-        #[cfg(target_os = "macos")]
         pub fn group(&self) -> Option<i32> {
             self.0.map(Pid::as_raw_nonzero).map(i32::from)
         }
@@ -187,6 +244,60 @@ mod unix {
             self.0
                 .is_some_and(|group| test_kill_process_group(group).is_ok())
         }
+
+        /// The same, without what was only opened from the game.
+        pub fn is_playing(&self) -> bool {
+            // On macOS the system opens those, outside the group.
+            self.is_running()
+                && (cfg!(target_os = "macos") || !super::system::programs(self).is_empty())
+        }
+
+        /// Asks the game to close.
+        pub fn close(&self) {
+            if !super::system::close_windows(self) {
+                self.end();
+            }
+        }
+
+        /// Without a question to the user.
+        pub fn end(&self) {
+            self.signal(Signal::TERM);
+        }
+
+        /// Also what doesn't belong to the game itself.
+        pub fn end_all(&self) {
+            if let Some(group) = self.0 {
+                // It may have just ended.
+                let _ = kill_process_group(group, Signal::TERM);
+            }
+        }
+
+        /// For a game that doesn't listen.
+        pub fn kill(&self) {
+            self.signal(Signal::KILL);
+        }
+
+        fn signal(&self, signal: Signal) {
+            for pid in super::system::programs(self) {
+                if let Some(pid) = Pid::from_raw(pid) {
+                    // It may have just ended.
+                    let _ = kill_process(pid, signal);
+                }
+            }
+        }
+    }
+
+    /// Whether the system ended the program for a fault.
+    pub fn is_crash(status: &ExitStatus) -> bool {
+        let faults = [
+            libc::SIGABRT,
+            libc::SIGBUS,
+            libc::SIGFPE,
+            libc::SIGILL,
+            libc::SIGSEGV,
+            libc::SIGTRAP,
+        ];
+        status.signal().is_some_and(|s| faults.contains(&s))
     }
 
     /// Runs the system's own command for opening an address.

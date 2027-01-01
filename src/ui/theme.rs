@@ -280,7 +280,7 @@ fn palette(skin: Skin) -> Palette {
         main_hot: button(0.25, 0.45, lifted(symbol, 0.8)),
         ..theme
     };
-    if style == GodStyle::Banner {
+    if style == GodStyle::Subtle {
         return banner;
     }
 
@@ -575,7 +575,7 @@ mod tests {
         for theme in [Theme::RuneScape, Theme::OldSchool] {
             all.push(Skin::from(theme));
             for god in God::ALL {
-                for style in [GodStyle::Banner, GodStyle::Temple] {
+                for style in [GodStyle::Subtle, GodStyle::Full] {
                     let god = Some((*god, style));
                     all.push(Skin { theme, god });
                 }

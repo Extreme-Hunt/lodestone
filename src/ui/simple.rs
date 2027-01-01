@@ -8,10 +8,12 @@ use eframe::egui::{
 };
 
 use super::app::{Dialog, LodestoneApp, Start, StartState, Task};
-use super::play_panel::{ALL_HIDDEN, show_name};
+use super::play_panel::ALL_HIDDEN;
+use super::running::{self, show_name, stop_text};
 use super::settings::Page;
 use super::surface::{self, Kind};
 use super::{theme, widgets};
+use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::controller::Command;
 use crate::feeds::Game;
@@ -26,8 +28,10 @@ const SMALLEST_BUTTON: f32 = 88.0;
 const GAP: f32 = 10.0;
 /// Between a name and the first button.
 const BEFORE_BUTTONS: f32 = 12.0;
-/// With this much, "RuneScape running" fits below a name.
-const SMALLEST_NAME: f32 = 124.0;
+/// With this much, "RuneScape running" and Stop fit below a name.
+const SMALLEST_NAME: f32 = 124.0 + STOP;
+/// For Stop, with the space before it.
+const STOP: f32 = 40.0;
 const NAME_SIZE: f32 = 18.0;
 
 impl LodestoneApp {
@@ -114,20 +118,56 @@ impl LodestoneApp {
         let button = self.button_size(ui);
         for character in &account.characters {
             let name = character.name();
+            if self.asks_to_stop(character) {
+                self.stop_row(ui);
+                continue;
+            }
+            let mut games: Vec<_> = self.running.iter().collect();
+            games.retain(|game| game.character_id == character.account_id);
+            let can_stop = games.iter().any(|game| !game.stopping);
+            // While others run, one that stops isn't worth a word.
+            games.retain(|game| game.stopping != can_stop);
             // The last started one when a client runs twice.
-            let running: Vec<_> = Client::ALL
+            let clients = Client::ALL.iter().map(|client| client.name());
+            let running = clients.filter_map(|client| {
+                let mut games = games.iter().rev();
+                let game = games.find(|game| game.client == client)?;
+                Some((client, game.front.clone()))
+            });
+            let running: Vec<_> = running.collect();
+            let count = games.len();
+            let stoppable: Vec<_> = match can_stop {
+                true => games.iter().map(|game| game.id).collect(),
+                false => vec![],
+            };
+            let fronts = games
                 .iter()
-                .filter_map(|client| {
-                    let mut games = self.running.iter().rev();
-                    games.find(|g| {
-                        g.character_id == character.account_id && g.client == client.name()
-                    })
-                })
-                .map(|game| (game.client, game.front.clone()))
-                .collect();
+                .filter_map(|g| Some((g.client, g.front.clone()?)));
+            let fronts: Vec<_> = fronts.collect();
             let names: Vec<_> = running.iter().map(|(client, _)| *client).collect();
-            let detail = (!names.is_empty()).then(|| format!("{} running", names.join(", ")));
-            let below = row_with_detail(ui, name, theme::now().text, detail.as_deref(), |ui| {
+            let names = names.join(", ");
+            // The first that fits. The last has no names.
+            let mut details = match can_stop {
+                true => vec![
+                    format!("{names} running"),
+                    names,
+                    format!("{count} games running"),
+                ],
+                false => vec![
+                    format!("Stopping {names}…"),
+                    format!("Stopping {count} games…"),
+                ],
+            };
+            if running.len() < count {
+                details.drain(..details.len() - 1);
+            }
+            let is_stopping = count > 0 && !can_stop;
+            let (room, color) = match can_stop {
+                true => (STOP, theme::now().good),
+                false => (0.0, theme::now().weak_text),
+            };
+            let detail = (!running.is_empty()).then_some((&details[..], color, room));
+            let (below, shown) = row_with_detail(ui, name, theme::now().text, detail, |ui| {
                 // From the right.
                 for client in self.prefs.simple_clients().into_iter().rev() {
                     let start = Start {
@@ -138,16 +178,61 @@ impl LodestoneApp {
                     self.start_button(ui, start, button, name);
                 }
             });
+            if can_stop {
+                let salt = &character.account_id;
+                let place = below.with_min_x(below.right() - STOP + 8.0);
+                let spoken = format!("Stop {name}");
+                if stop_text(ui, place, Align::Min, "Stop", &spoken, salt) {
+                    self.ask_to_stop(ui, stoppable, salt);
+                }
+            }
+            if is_stopping {
+                let spoken = format!("Stopping {name}");
+                running::stopping(ui, below, &character.account_id, &spoken);
+                continue;
+            }
+            if shown + 1 == details.len() {
+                // Too many to name them one by one.
+                let all = (details[shown].as_str(), format!("Show the games of {name}"));
+                let works = !fronts.is_empty();
+                if running_link(ui, below.with_max_x(below.right() - room), all, works).1 {
+                    for (client, front) in fronts {
+                        self.show_game(client, &front);
+                    }
+                }
+                continue;
+            }
             let mut left = below.left();
             for (client, front) in running {
                 let place = below.with_min_x(left);
-                let (width, clicked) = running_link(ui, place, client, name, front.is_some());
+                let (width, clicked) = {
+                    let link = (client, show_name(client, name));
+                    running_link(ui, place, link, front.is_some())
+                };
                 left += width;
                 if let Some(front) = front.filter(|_| clicked) {
                     self.show_game(client, &front);
                 }
             }
         }
+    }
+
+    fn asks_to_stop(&self, character: &Character) -> bool {
+        let asked = self.asked_to_stop.as_ref();
+        let is_asked = |id: &u64| asked.is_some_and(|asked| asked.games.contains(id));
+        let mut games = self.running.iter();
+        games.any(|g| g.character_id == character.account_id && is_asked(&g.id))
+    }
+
+    /// The question, in the place of the character.
+    fn stop_row(&mut self, ui: &mut Ui) {
+        let (question, explanation) = self.stop_question();
+        let detail = Some((&[explanation][..], theme::now().weak_text, 0.0));
+        let mut answer = None;
+        row_with_detail(ui, &question, theme::now().text, detail, |ui| {
+            answer = self.stop_answers(ui);
+        });
+        self.answer_stop(ui, answer);
     }
 
     /// The buttons of all characters are as wide, and make room for the longest
@@ -195,7 +280,9 @@ impl LodestoneApp {
                 StartState::Waiting => "Starts after the one before it",
                 StartState::Ready => "Lodestone is busy with something else",
             });
-        } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+            && !self.is_second_click(ui)
+        {
             self.start(start);
         }
     }
@@ -237,14 +324,16 @@ fn row(ui: &mut Ui, name: &str, color: Color32, buttons: impl FnOnce(&mut Ui)) {
     row_with_detail(ui, name, color, None, buttons);
 }
 
-/// Also something small below the name. Returns where that is.
+/// Also something small below the name: its texts, its colour, and the space to
+/// leave behind it. Of the texts it takes the first that fits. Returns where
+/// that is, with that space, and which one it is.
 fn row_with_detail(
     ui: &mut Ui,
     name: &str,
     color: Color32,
-    detail: Option<&str>,
+    detail: Option<(&[String], Color32, f32)>,
     buttons: impl FnOnce(&mut Ui),
-) -> Rect {
+) -> (Rect, usize) {
     let size = vec2(ui.available_width(), ROW);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     if ui.min_rect().height() > ROW {
@@ -253,8 +342,10 @@ fn row_with_detail(
     }
     // For the keyboard and screen readers the name comes first.
     let label = ui.interact(rect, ui.next_auto_id().with(name), Sense::hover());
-    let spoken = [Some(name), detail].into_iter().flatten();
-    let spoken = spoken.collect::<Vec<_>>().join(", ");
+    let spoken = match detail {
+        Some((texts, ..)) => format!("{name}, {}", texts[0]),
+        None => name.to_owned(),
+    };
     label.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
     let layout = egui::Layout::right_to_left(Align::Center);
     let used = ui.scope_builder(UiBuilder::new().max_rect(rect).layout(layout), |ui| {
@@ -263,29 +354,36 @@ fn row_with_detail(
         ui.min_rect().left()
     });
     let text = rect.with_max_x(used.inner - BEFORE_BUTTONS);
-    // Only the widest letters need this, and only next to many buttons.
-    let fits = (text.width() / name_width(ui, name)).clamp(0.7, 1.0);
-    let font = theme::regular((NAME_SIZE * fits).floor());
-    let Some(detail) = detail else {
-        widgets::line_in(ui, text, Align::Min, name, font, color);
-        return text;
+    let Some((texts, small_color, after)) = detail else {
+        widgets::name_in(ui, text, name, NAME_SIZE, color);
+        return (text, 0);
     };
     let (above, below) = text
         .shrink2(vec2(0.0, 6.0))
         .split_top_bottom_at_fraction(0.56);
-    widgets::line_in(ui, above, Align::Min, name, font, color);
+    widgets::name_in(ui, above, name, NAME_SIZE, color);
     let small = theme::regular(14.0);
-    widgets::line_in(ui, below, Align::Min, detail, small, theme::now().good);
-    below
+    let width = |text: &String| {
+        let painter = ui.painter();
+        let galley = painter.layout_no_wrap(text.clone(), small.clone(), small_color);
+        galley.size().x.ceil() + after
+    };
+    let fits = texts.iter().position(|text| width(text) <= below.width());
+    let shown = fits.unwrap_or(texts.len() - 1);
+    let detail = &texts[shown];
+    let below = below.with_max_x(below.right().min(below.left() + width(detail)));
+    let room = below.with_max_x(below.right() - after);
+    widgets::line_in(ui, room, Align::Min, detail, small, small_color);
+    (below, shown)
 }
 
-/// Makes the name of a client at the left of `place` clickable. Returns how
-/// wide it is with the comma behind it, and whether it was clicked.
+/// Makes a text at the left of `place` clickable, such as the name of a client.
+/// It comes with its name for screen readers. Returns how wide it is with the
+/// comma behind it, and whether it was clicked.
 fn running_link(
     ui: &mut Ui,
     place: Rect,
-    client: &str,
-    character: &str,
+    (text, spoken): (&str, String),
     works: bool,
 ) -> (f32, bool) {
     let width = |text: String| {
@@ -295,13 +393,12 @@ fn running_link(
             .layout_no_wrap(text, theme::regular(14.0), color);
         galley.size().x
     };
-    let (name, step) = (width(client.into()), width(format!("{client}, ")));
+    let (name, step) = (width(text.into()), width(format!("{text}, ")));
     let rect = place.with_max_x((place.left() + name).min(place.right()));
     if !works || !rect.is_positive() {
         return (step, false);
     }
-    let spoken = show_name(client, character);
-    let link = widgets::area(ui, rect, ("running", client, character), &spoken);
+    let link = widgets::area(ui, rect, ("running", &spoken), &spoken);
     if link.hovered() {
         let line = Stroke::new(1.0, theme::now().gold);
         let y = rect.center().y + 9.0;

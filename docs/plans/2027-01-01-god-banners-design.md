@@ -12,17 +12,17 @@ The settings below are now together on one page, and Wall is gone as a setting o
 
 ## 1. God banners
 
-**Settings gets a page "God banner"**, below General. A row of hanging banners: "None" first, then the 38 designs of the
-[god-banners](https://github.com/Extreme-Hunt/god-banners) project. None is the default. Below it, **Style**:
+**Settings gets a page "Banner"**, below General. A row of hanging banners: "None" first, then the 38 designs of the
+[runescape-banners](https://github.com/Extreme-Hunt/runescape-banners) project. None is the default. Below it, **Colours**:
 
-- **Banner** (default): the Play panel becomes the god's cloth, with the symbol on it. The wall behind everything, the
+- **Subtle** (default): the Play panel becomes the god's cloth, with the symbol on it. The wall behind everything, the
   chosen client and the ornament under the top bar get the god's colours too. The rest stays as the theme has it.
-- **Temple**: bars, frames, titles and Play follow the god as well.
+- **Full**: bars, frames, titles and Play follow the god as well.
 
 Next to it, **Wall**: what the wall behind everything is made of. **Smooth**, **Stone** (default) or **Rough**, the three
-walls of god-banners.
+walls of runescape-banners.
 
-Style and Wall can't be clicked while the god is None.
+Colours and Wall can't be clicked while the god is None.
 
 Every banner has the name of its design, except two: Entity is **Kreath Takla** in Lodestone and Void is **Breach**. The
 row is sorted by the names that it shows.
@@ -120,12 +120,12 @@ button is above the choices, because the settings cover the real one.
 
 The README gets a line under "Made by others": the god symbols are Jagex's artwork, or drawn after it, and the licence of
 Lodestone doesn't cover them. The sentence about artwork that is never shipped then only covers the news pictures and
-the official backgrounds, as it says now. The cloth and the wall come from the god-banners project.
+the official backgrounds, as it says now. The cloth and the wall come from the runescape-banners project.
 
 ## Order of building
 
 1. Play button: the four looks, then the wear and its settings.
-2. Gods: pictures, the page in Settings, style Banner, then Temple.
+2. Gods: pictures, the page in Settings, colours Subtle, then Full.
 3. Unrolling.
 
 Each part works on its own and can be tried before the next.

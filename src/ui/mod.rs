@@ -10,6 +10,7 @@ mod messages;
 mod news;
 mod order;
 mod play_panel;
+mod running;
 mod settings;
 mod simple;
 mod status;
@@ -18,6 +19,7 @@ mod theme;
 mod top_bar;
 mod updating;
 mod wear;
+mod what_happened;
 mod widgets;
 #[cfg(test)]
 mod window_tests;
@@ -31,6 +33,7 @@ use eframe::egui;
 use crate::auth::api::{Endpoints, HttpAuthApi};
 use crate::auth::idtoken::HttpJwks;
 use crate::clients::download::HttpWeb;
+use crate::clients::game_log::Logs;
 use crate::controller::{self, Deps};
 use crate::feeds::loader::{Loader, Sources};
 use crate::feeds::servers;
@@ -43,7 +46,7 @@ use crate::preferences::Preferences;
 use crate::settings::Settings;
 use crate::update::{self, SignedUpdater, Updater};
 
-fn real_deps() -> Deps {
+fn real_deps(logs: Logs) -> Deps {
     // Looked up now: on Linux it can't be found any more after an update
     // replaced the program while it runs.
     let exe = std::env::current_exe();
@@ -67,6 +70,7 @@ fn real_deps() -> Deps {
         settings_path: Settings::default_path(),
         rs3_dir: platform::data_dir(),
         home: platform::games_home(),
+        logs,
         now: Box::new(crate::clients::managed::now),
     }
 }
@@ -104,17 +108,22 @@ pub fn run() {
     let exe = std::env::current_exe().unwrap_or_default();
     let worker = app::SharedFinish::default();
     let reopen = app::Reopen::default();
+    let logs = Logs::new(
+        platform::settings_dir().join("logs"),
+        &platform::games_home(),
+    );
     open_window(viewport, |cc| {
         let wake = || {
             let ctx = cc.egui_ctx.clone();
             move || ctx.request_repaint()
         };
-        let (commands, events, finish) = controller::spawn(real_deps(), wake());
+        let (commands, events, finish) = controller::spawn(real_deps(logs.clone()), wake());
         worker.replace(Some(finish));
         let parts = app::Parts {
             commands,
             events,
-            loader: Loader::new(sources(), wake()),
+            loader: Loader::new(sources(logs.clone()), wake()),
+            logs: logs.dir().to_owned(),
             preferences,
             prefs,
             lost_prefs,
@@ -170,19 +179,20 @@ fn updater(exe: &std::path::Path) -> Option<std::sync::Arc<dyn Updater>> {
     }))
 }
 
-fn sources() -> Sources {
+fn sources(logs: Logs) -> Sources {
     Sources {
         web: Box::new(HttpWeb::without_redirects()),
         answers: Box::new(servers::answers),
         cache: platform::cache_dir().join("news"),
         walls: platform::settings_dir().join("backgrounds"),
         failing: Default::default(),
+        logs,
     }
 }
 
 fn show_already_open() {
     let viewport = egui::ViewportBuilder::default()
-        .with_inner_size([340.0, 130.0])
+        .with_inner_size(app::AlreadyOpen::SIZE)
         .with_resizable(false)
         .with_maximize_button(false);
     open_window(viewport, |cc| Box::new(app::AlreadyOpen::new(cc)));

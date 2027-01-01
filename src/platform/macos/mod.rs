@@ -16,12 +16,12 @@ mod verify;
 use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
-pub use front::show;
+pub use front::{close_windows, programs, show};
 pub use rs3_game::run_helper;
 
 pub use super::unix::{
-    Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_locked,
-    local_day, summon, tray,
+    Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_crash,
+    is_locked, local_day, summon, tray,
 };
 use crate::auth::consts::STORE_SERVICE;
 use crate::clients::download::HttpWeb;

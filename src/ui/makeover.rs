@@ -5,7 +5,7 @@ use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::StrokeKind;
 use eframe::egui::{
     Align, Color32, CursorIcon, FontId, Rect, Response, RichText, ScrollArea, Sense, Stroke, Ui,
-    UiBuilder, WidgetInfo, pos2, vec2,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use super::app::{LodestoneApp, Pick, Picture};
@@ -43,22 +43,29 @@ enum Wall {
 }
 
 /// How large the window is that the example shows.
-const EXAMPLE: eframe::egui::Vec2 = vec2(1240.0, 428.0);
+const EXAMPLE: Vec2 = vec2(1240.0, 428.0);
+/// What the buttons between the example and the choices need, with the style.
+const BUTTONS: f32 = 150.0;
+/// The least height for the choices.
+const LOWEST: f32 = 130.0;
 
 impl LodestoneApp {
     pub(super) fn makeover(&mut self, ui: &mut Ui) {
         let before = self.prefs.clone();
-        self.example(ui);
-        ui.add_space(12.0);
+        // Without room for both, the choices go first: the buttons open them too.
+        let size = EXAMPLE * (ui.available_width() / EXAMPLE.x);
+        if ui.clip_rect().height() >= size.y + BUTTONS + LOWEST {
+            self.example(ui, size);
+            ui.add_space(12.0);
+        }
         choose(ui, "Change", &PARTS, &mut self.makeover);
         ui.add_space(10.0);
         if self.makeover == Part::God {
             self.god_style(ui);
             ui.add_space(10.0);
         }
-        // In a window lower than it can be, the page itself is scrolled too.
         let height = ui.clip_rect().bottom() - ui.cursor().top() - 18.0;
-        let height = height.max(130.0);
+        let height = height.max(LOWEST);
         // Its scroll bar goes where that of the page would be, so that nothing
         // moves when it comes or goes.
         let width = ui.available_width();
@@ -90,8 +97,7 @@ impl LodestoneApp {
 
     /// Lodestone in small, as it looks now. Every part of it opens its
     /// choices. Only for the mouse: the buttons below it do the same.
-    fn example(&mut self, ui: &mut Ui) {
-        let size = EXAMPLE * (ui.available_width() / EXAMPLE.x);
+    fn example(&mut self, ui: &mut Ui, size: Vec2) {
         let (whole, _) = ui.allocate_exact_size(size, Sense::hover());
         let scale = size.x / EXAMPLE.x;
         let place = |x: f32, y: f32, width: f32, height: f32| {
@@ -194,7 +200,6 @@ impl LodestoneApp {
 
     /// How worn Play looks.
     fn play_look(&mut self, ui: &mut Ui) {
-        // Not that of before this frame: the theme may have just changed.
         if self.prefs.theme == Theme::OldSchool {
             ui.label(small("Only wears in the RuneScape theme"));
             return;
@@ -269,14 +274,10 @@ impl LodestoneApp {
             });
             ui.add_space(6.0);
         }
-        let text = if self.wall_wanted.is_some() {
-            "Loading…"
-        } else if self.prefs.background.is_official() {
-            "Artwork by Jagex. Lodestone doesn’t include it."
-        } else {
-            ""
-        };
-        ui.label(RichText::new(text).color(theme::now().soft_text));
+        if self.prefs.background.is_official() {
+            let text = "Artwork by Jagex. Lodestone doesn’t include it.";
+            ui.label(RichText::new(text).color(theme::now().soft_text));
+        }
     }
 
     fn god_wall_tile(&mut self, ui: &mut Ui, god: God, wall: GodWall, width: f32) {
@@ -314,6 +315,10 @@ impl LodestoneApp {
                 "Your own image",
                 own.clone().unwrap_or_else(|| "JPG, PNG or WebP".into()),
             ),
+        };
+        let detail = match self.wall_wanted == Some(wall) {
+            true => "Loading…".into(),
+            false => detail,
         };
         let (response, picture) = tile_frame(ui, name, &detail, is_chosen, width);
         self.preview(ui, wall, picture, own.is_some());

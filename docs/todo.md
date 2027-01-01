@@ -80,5 +80,5 @@
 11. **Makeover Mage**: [design](plans/2027-01-01-makeover-mage-design.md)
    - [x] Chosen from three clickable ideas
    - [x] One page, with a small Lodestone to click on
-   - [ ] Review
+   - [x] Review: one reviewer, 1 important and 4 small points, all fixed
    - [ ] Tried by hand (smoke test P56 and P58)

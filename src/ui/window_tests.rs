@@ -3093,6 +3093,41 @@ fn nothing_moves_from_one_part_of_the_makeover_to_the_other() {
 }
 
 #[test]
+fn a_whole_choice_fits_in_the_lowest_window() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        let mut w = with_god(God::Seren, GodStyle::Banner, prefs);
+        w.harness.set_size(vec2(650.0, 460.0));
+        w.settle();
+        for (part, above, choice) in [
+            ("God banner", "Style: Temple", "God: Seren"),
+            ("Background", "Change: Theme", "Smooth wall Of Seren"),
+        ] {
+            open_settings(&mut w, part);
+            w.settle();
+            let [above, choice] = [above, choice].map(|name| w.harness.get_by_label(name).rect());
+            assert!(above.top() > 0.0, "{theme:?}, {part}: {above}");
+            assert!(choice.top() > above.bottom(), "{theme:?}, {part}: {choice}");
+            assert!(choice.bottom() < 448.0, "{theme:?}, {part}: {choice}");
+            w.press(Key::Escape);
+        }
+    }
+}
+
+#[test]
+fn a_background_says_that_it_is_loading() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Background");
+    assert!(!w.sees("Official wall Loading…"));
+    w.harness.state_mut().wall_wanted = Some(Background::Official);
+    w.harness.run_steps(2);
+    assert!(w.sees("Official wall Loading…"));
+}
+
+#[test]
 fn the_settings_open_where_you_left_them() {
     let mut w = Window::new().with_accounts();
     let open = |w: &mut Window| {

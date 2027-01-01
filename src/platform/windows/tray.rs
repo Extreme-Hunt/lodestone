@@ -145,10 +145,7 @@ struct Listener {
 impl Listener {
     fn new(dir: &Path, ask: impl Fn(Asked) + Send + 'static) -> Option<Self> {
         let folder = dir.join(ASKED);
-        // Nobody waits for what is left from before.
-        if let Err(e) = files::remove(&folder) {
-            crate::log::note("removing old shortcuts", &e);
-        }
+        remove_old(&folder);
         // SAFETY: the name ends with a zero and outlives the call.
         let event = unsafe { CreateEventW(null(), 0, 0, signal_name(dir).as_ptr()) };
         if event.is_null() {
@@ -157,6 +154,9 @@ impl Listener {
         // SAFETY: a new handle that nothing else closes.
         let event = Arc::new(unsafe { OwnedHandle::from_raw_handle(event) });
         let stop = Arc::new(AtomicBool::new(false));
+        // For who asked the one that was just closing.
+        // SAFETY: the handle is open.
+        unsafe { SetEvent(event.as_raw_handle()) };
         let (heard, stopped) = (event.clone(), stop.clone());
         let thread = std::thread::spawn(move || {
             // SAFETY: the handle lives as long as this thread.
@@ -187,6 +187,22 @@ impl Drop for Listener {
     }
 }
 
+/// Nobody waits any more for what is left from before. A newer one is still
+/// waited for, and who waits takes a file that is gone for an answer.
+fn remove_old(folder: &Path) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let changed = entry.metadata().and_then(|about| about.modified());
+        let age = changed.ok().and_then(|at| at.elapsed().ok());
+        if age.is_some_and(|age| age < HEARD_WITHIN) {
+            continue;
+        }
+        if let Err(e) = files::remove(&path) {
+            crate::log::note("removing an old shortcut", &e);
+        }
+    }
+}
+
 /// Takes it out of the folder. Two that come together can have one signal.
 fn take_asked(folder: &Path) -> Vec<Asked> {
     let all = std::fs::read_dir(folder).into_iter().flatten().flatten();
@@ -199,7 +215,7 @@ fn take_asked(folder: &Path) -> Vec<Asked> {
     let take = |path: PathBuf| {
         // Who asked can take it back as long as it has its name.
         let taken = path.with_extension("taken");
-        std::fs::rename(&path, &taken).ok()?;
+        files::patiently(|| std::fs::rename(&path, &taken)).ok()?;
         let is_short = std::fs::metadata(&taken).is_ok_and(|about| about.len() < LONGEST);
         let text = is_short.then(|| std::fs::read_to_string(&taken).ok());
         let _ = files::remove(&taken);
@@ -248,7 +264,7 @@ pub fn summon(dir: &Path, wish: Option<&Wish>) -> bool {
         std::thread::sleep(Duration::from_millis(10));
     }
     // Only one of the two can have it.
-    std::fs::remove_file(&file).is_err()
+    files::patiently(|| std::fs::remove_file(&file)).is_err()
 }
 
 #[cfg(test)]
@@ -281,6 +297,30 @@ mod tests {
         assert!(asked.try_recv().is_err(), "nothing was heard twice");
         drop(listener);
         assert!(!summon(dir.path(), None), "it is closing");
+    }
+
+    #[test]
+    fn who_asked_just_before_is_heard() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join(ASKED);
+        std::fs::create_dir(&folder).unwrap();
+        for (name, words) in [
+            ("1.txt", "hdos 1"),
+            ("2.txt", "hdos 2"),
+            ("3.taken", "hdos 3"),
+        ] {
+            std::fs::write(folder.join(name), words).unwrap();
+        }
+        let long_ago = std::time::SystemTime::now() - Duration::from_secs(60);
+        for old in ["1.txt", "3.taken"] {
+            let file = std::fs::File::options().write(true).open(folder.join(old));
+            file.unwrap().set_modified(long_ago).unwrap();
+        }
+        let (_listener, asked) = listen(dir.path());
+        let wish = Wish::new(crate::clients::Client::Hdos, "2").unwrap();
+        assert_eq!(next(&asked), Asked::Start(vec![wish]));
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        assert!(asked.try_recv().is_err());
     }
 
     #[test]

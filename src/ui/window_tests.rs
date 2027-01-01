@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::accesskit::{Action, ActionRequest, Role, Toggled};
-use eframe::egui::{Key, Modifiers, Shape, Vec2, ViewportCommand, ViewportEvent, ViewportId, vec2};
+use eframe::egui::{
+    self, Color32, Key, Modifiers, Rect, Shape, Vec2, ViewportCommand, ViewportEvent, ViewportId,
+    vec2,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use tempfile::TempDir;
@@ -858,7 +861,6 @@ fn choices_that_are_still_there_are_not_overwritten() {
 
 #[test]
 fn the_stone_hangs_in_both_views_with_no_line_below() {
-    use eframe::egui::Shape;
     let at = super::top_bar::HEIGHT;
     let drawn = |w: &Window| {
         let shapes = w.harness.output().shapes.iter().map(|s| &s.shape);
@@ -1527,7 +1529,7 @@ fn nothing_beside_the_news_is_cut_off() {
 
 #[test]
 fn shadows_fade_with_their_text() {
-    use eframe::egui::{Align2, Color32, Context, FontId, RawInput};
+    use eframe::egui::{Align2, Context, FontId, RawInput};
     let shadows = |color: Color32| {
         let ctx = Context::default();
         theme::apply(&ctx, Theme::RuneScape);
@@ -2297,7 +2299,6 @@ fn play_becomes_new_calmly_in_a_new_week() {
 
 #[test]
 fn a_worn_play_is_drawn_with_its_wear() {
-    use eframe::egui::Shape;
     let corners = |clicks| -> usize {
         let w = wearing(clicks, Preferences::default());
         let play = w.harness.get_by_label("Play").rect();
@@ -2478,6 +2479,159 @@ fn only_the_pictures_that_are_shown_are_kept() {
     let (xeric, style) = (w.harness.get_by_label("God: Xeric").rect(), "Style: Temple");
     assert!(xeric.bottom() < w.harness.get_by_label(style).rect().top());
     assert!(rest(&w) > Duration::ZERO);
+}
+
+/// A text in the window.
+struct Painted {
+    text: String,
+    place: Rect,
+    color: Color32,
+    lines: usize,
+}
+
+fn painted(w: &Window) -> Vec<Painted> {
+    fn look(shape: &Shape, found: &mut Vec<Painted>) {
+        match shape {
+            // A text comes after its shadow.
+            Shape::Vec(all) => all.iter().for_each(|shape| look(shape, found)),
+            Shape::Text(text) => {
+                let section = text.galley.job.sections.first();
+                let color = section.map_or(text.fallback_color, |section| section.format.color);
+                let color = match color {
+                    Color32::PLACEHOLDER => text.fallback_color,
+                    color => color,
+                };
+                found.push(Painted {
+                    text: text.galley.text().to_owned(),
+                    place: text.visual_bounding_rect(),
+                    color: text.override_text_color.unwrap_or(color),
+                    lines: text.galley.rows.len(),
+                });
+            }
+            _ => {}
+        }
+    }
+    let mut found = vec![];
+    for shape in &w.harness.output().shapes {
+        look(&shape.shape, &mut found);
+    }
+    found
+}
+
+#[test]
+fn the_text_on_the_cloth_is_painted_easy_to_read() {
+    // The colour of the cloth at this height. Its picture only makes it darker.
+    let cloth = |w: &Window, text: Rect| {
+        let shapes = &w.harness.output().shapes;
+        let cloth = shapes.iter().find_map(|clipped| match &clipped.shape {
+            Shape::Mesh(mesh) => {
+                let place = mesh.calc_bounds();
+                let hangs = place.left() > 800.0 && place.height() > 600.0;
+                (hangs && place.contains_rect(text)).then(|| mesh.vertices.clone())
+            }
+            _ => None,
+        });
+        let corners = cloth.expect("no cloth behind the text");
+        let y = text.center().y;
+        let above = corners.iter().rfind(|corner| corner.pos.y <= y).unwrap();
+        let below = corners.iter().find(|corner| corner.pos.y > y).unwrap();
+        let part = (y - above.pos.y) / (below.pos.y - above.pos.y);
+        above.color.lerp_to_gamma(below.color, part)
+    };
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for god in [God::KreathTakla, God::Saradomin] {
+            let prefs = Preferences {
+                theme,
+                ..Default::default()
+            };
+            let mut w = with_god(god, GodStyle::Banner, prefs);
+            w.tell([game_started(1), Event::Idle]);
+            let texts = painted(&w);
+            for name in ["Old School", "Online", "Community website", "Running now"] {
+                let on_panel =
+                    |text: &&Painted| text.text.starts_with(name) && text.place.left() > 900.0;
+                let text = texts.iter().rfind(on_panel).expect(name);
+                let found = theme::contrast(text.color, cloth(&w, text.place));
+                assert!(found >= 4.5, "{theme:?}, {god:?}, {name}: {found}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_menu_is_easy_to_read_under_the_mouse() {
+    let prefs = Preferences {
+        theme: Theme::OldSchool,
+        ..Default::default()
+    };
+    let mut w = with_god(God::MenaphitePantheon, GodStyle::Temple, prefs);
+    w.click("Accounts");
+    let texts = painted(&w);
+    let manage = texts.iter().rfind(|text| text.text == "Manage").unwrap();
+    let found = theme::contrast(manage.color, theme::now().menu.blend(theme::HOVER));
+    assert!(found >= 4.5, "{found}");
+}
+
+#[test]
+fn the_names_of_the_banners_are_never_broken() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        // The last one is what zooming in can reach.
+        for size in [SIZE, vec2(720.0, 560.0), vec2(650.0, 460.0)] {
+            for god in [God::MenaphitePantheon, God::MarimboOsrs] {
+                let prefs = Preferences {
+                    theme,
+                    god: Some(god),
+                    ..Default::default()
+                };
+                let web = FakeWeb::default();
+                let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+                open_settings(&mut w, "God banner");
+                w.harness.run_steps(60);
+                let texts = painted(&w);
+                assert!(texts.iter().any(|text| text.text == god.name()), "{god:?}");
+                for Painted {
+                    text: name, lines, ..
+                } in texts
+                {
+                    let is_god = God::ALL.iter().any(|god| god.name() == name);
+                    let most = name.split(' ').count().min(2);
+                    assert!(
+                        !is_god || lines <= most,
+                        "{theme:?}, {size}, {name}: {lines}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_colours_of_a_god_stay_at_the_next_start_and_in_another_theme() {
+    let plain = [Theme::RuneScape, Theme::OldSchool].map(|theme| {
+        theme::recolor(&egui::Context::default(), theme);
+        theme::now().frame
+    });
+    let mut w = with_god(God::Breach, GodStyle::Temple, Preferences::default());
+    assert_ne!(theme::now().frame, plain[0]);
+    open_settings(&mut w, "General");
+    w.click("Theme: Old School");
+    assert_eq!(w.preferences().theme, Theme::OldSchool);
+    assert_ne!(theme::now().frame, plain[1]);
+}
+
+#[test]
+fn a_background_is_only_loaded_when_it_can_be_seen() {
+    let prefs = Preferences {
+        background: Background::Castle,
+        ..Default::default()
+    };
+    let mut w = with_god(God::Armadyl, GodStyle::Banner, prefs);
+    assert_eq!(w.harness.state().wall_shown(), None);
+    open_settings(&mut w, "God banner");
+    w.harness.run_steps(60);
+    w.scroll_and_click("God: None");
+    w.settle();
+    assert_eq!(w.harness.state().wall_shown(), Some(Background::Castle));
 }
 
 /// Whether this one of several choices is the chosen one.

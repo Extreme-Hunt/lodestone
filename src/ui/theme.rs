@@ -32,6 +32,7 @@ impl From<&Preferences> for Skin {
     }
 }
 
+#[cfg(test)]
 impl From<Theme> for Skin {
     fn from(theme: Theme) -> Self {
         Self { theme, god: None }
@@ -216,7 +217,7 @@ fn lightness(color: Color32) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-fn contrast(a: Color32, b: Color32) -> f32 {
+pub fn contrast(a: Color32, b: Color32) -> f32 {
     let (a, b) = (lightness(a) + 0.05, lightness(b) + 0.05);
     a.max(b) / a.min(b)
 }
@@ -304,6 +305,12 @@ fn palette(skin: Skin) -> Palette {
         text,
     };
     let quiet = theme.unavailable.text;
+    // Its rows get lighter under the mouse.
+    let menu = towards(mix(plate, WHITE, 0.03), BLACK, |menu| {
+        let row = menu.blend(HOVER);
+        let texts = [theme.weak_text, theme.good, theme.warn, needle];
+        texts.iter().all(|text| contrast(*text, row) >= READABLE)
+    });
     let play = if is_flat {
         Play {
             // Also under the quieter text of when it is unavailable.
@@ -344,7 +351,7 @@ fn palette(skin: Skin) -> Palette {
         fixed_stroke: mix(metal, BLACK, 0.78),
         plate,
         plate_hover: mix(plate, WHITE, 0.07),
-        menu: mix(plate, WHITE, 0.03),
+        menu,
         card: mix(plate, BLACK, 0.25),
         plain: mix(wall, BLACK, 0.9),
         plain_light: mix(wall, BLACK, 0.74),
@@ -635,7 +642,12 @@ mod tests {
                 .into_iter()
                 .filter(|_| skin.theme == Theme::OldSchool)
                 .map(|back| (p.soft_text, back));
-            for (text, back) in on_dark.chain(on_faces).chain(others).chain(unavailable) {
+            // A row of a menu under the mouse.
+            let row = p.menu.blend(HOVER);
+            let in_menu = [p.text, p.soft_text, p.weak_text, p.gold, p.good, p.warn];
+            let in_menu = in_menu.map(|text| (text, row));
+            let others = others.into_iter().chain(unavailable).chain(in_menu);
+            for (text, back) in on_dark.chain(on_faces).chain(others) {
                 let found = contrast(text, back);
                 assert!(found >= READABLE, "{skin:?}: {text:?} on {back:?}: {found}");
             }

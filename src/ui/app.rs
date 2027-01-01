@@ -379,9 +379,7 @@ impl LodestoneApp {
             app.take_lost(lost);
         }
         app.update_tray();
-        if app.prefs.background != Background::Plain {
-            app.loader.ask(Want::Wall(app.prefs.background));
-        }
+        app.ask_wall();
         // Also shown at news without a picture.
         app.loader.ask(Want::Preview(Background::Castle));
         app
@@ -767,6 +765,14 @@ impl LodestoneApp {
         self.pictures.retain(|url, _| used.contains(&url));
     }
 
+    /// The chosen background, unless a banner covers it.
+    pub(super) fn ask_wall(&mut self) {
+        let is_seen = self.prefs.god.is_none() && self.prefs.background != Background::Plain;
+        if is_seen && self.wall.is_none() {
+            self.loader.ask(Want::Wall(self.prefs.background));
+        }
+    }
+
     fn take_wall(&mut self, wall: Background, picture: Picture) {
         let chosen = self.wall_wanted == Some(wall);
         if chosen {
@@ -792,7 +798,7 @@ impl LodestoneApp {
                 "Couldn’t load that background — check your connection. \
                  Your background hasn’t changed.",
             ),
-            // At start, such as when the file is gone. The choice stays: the
+            // Not just chosen, such as when the file is gone. The choice stays: the
             // next start tries again.
             _ => {}
         }
@@ -1573,7 +1579,7 @@ pub struct AlreadyOpen;
 
 impl AlreadyOpen {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        theme::apply(&cc.egui_ctx, Theme::default());
+        theme::apply(&cc.egui_ctx, &Preferences::default());
         Self
     }
 }

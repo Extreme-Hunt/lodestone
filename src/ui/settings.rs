@@ -867,7 +867,7 @@ impl LodestoneApp {
         let credits = "Castle wall and Torchlit ruin are made from free textures by Poly Haven. \
                        The lettering is Noto Sans and Cinzel, under the SIL Open Font License, and \
                        the free RuneScape fonts by RuneStar. The symbols of the gods are Jagex’s \
-                       artwork, or drawn after it.";
+                       artwork, or drawn after it; Lodestone’s licence doesn’t cover them.";
         ui.label(small(credits));
     }
 

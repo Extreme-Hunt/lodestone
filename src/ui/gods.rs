@@ -198,7 +198,8 @@ impl LodestoneApp {
         /// For the style, below the banners.
         const BELOW: f32 = 104.0;
         const GAP: f32 = 10.0;
-        const COLUMNS: usize = 6;
+        /// The longest word of a name fits in this.
+        const NARROWEST: f32 = 84.0;
         ui.label(small("Hangs the banner of your god next to Play"));
         ui.add_space(8.0);
         let before = self.prefs.clone();
@@ -213,11 +214,12 @@ impl LodestoneApp {
             .show(ui, |ui| {
                 let bar = ui.spacing().scroll.allocated_width();
                 let width = ui.available_width().min(ui.max_rect().width()) - bar;
-                let width = (width - GAP * (COLUMNS as f32 - 1.0)) / COLUMNS as f32;
+                let columns = ((width + GAP) / (NARROWEST + GAP)).floor().clamp(1.0, 6.0);
+                let width = (width + GAP) / columns - GAP;
                 let all = std::iter::once(None).chain(God::ALL.iter().copied().map(Some));
                 let all: Vec<_> = all.collect();
                 ui.spacing_mut().item_spacing = vec2(GAP, 8.0);
-                for row in all.chunks(COLUMNS) {
+                for row in all.chunks(columns as usize) {
                     ui.horizontal(|ui| {
                         for god in row {
                             self.god_tile(ui, *god, width);
@@ -242,6 +244,7 @@ impl LodestoneApp {
         if self.prefs != before {
             theme::recolor(ui.ctx(), &self.prefs);
             self.save_preferences();
+            self.ask_wall();
             ui.ctx().request_repaint();
         }
     }

@@ -3051,15 +3051,16 @@ fn a_click_on_the_small_lodestone_opens_its_choices() {
         w.harness.set_size(size);
         w.settle();
         open_settings(&mut w, "Theme");
-        // It is as wide as the buttons below it.
+        // It is above the middle of the buttons. How large it is and where it
+        // starts follow from a text in it.
         let tabs = ["Change: Theme", "Change: Play button"];
         let [first, last] = tabs.map(|tab| w.harness.get_by_label(tab).rect());
-        let width = last.right() - first.left();
-        // Its lower part may be gone, so measured from a text in it.
+        let middle = (first.left() + last.right()) / 2.0;
         let texts = painted(&w);
         let news = texts.iter().find(|text| text.text == "News").unwrap();
-        let top = news.place.center().y - width * 237.0 / 1240.0;
-        let at = |x: f32, y: f32| egui::pos2(first.left(), top) + vec2(x, y) * width / 1240.0;
+        let scale = (middle - news.place.left()) / (620.0 - 477.0);
+        let corner = egui::pos2(middle, news.place.center().y) - vec2(620.0, 237.0) * scale;
+        let at = |x: f32, y: f32| corner + vec2(x, y) * scale;
         for (place, part, choice) in [
             (at(1085.0, 238.0), "Play button", ""),
             (at(916.0, 200.0), "Background", "Castle wall"),

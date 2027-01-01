@@ -86,4 +86,4 @@
    - [ ] Tried by hand (smoke test P56 and P58)
 12. **Running games**: [design](plans/2027-01-01-running-games-design.md)
    - [x] Pictures looked at
-   - [ ] Design approved
+   - [x] Design approved

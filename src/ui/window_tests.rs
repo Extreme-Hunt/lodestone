@@ -14,8 +14,11 @@ use eframe::egui::{
     self, Color32, Key, Modifiers, Rect, Shape, Vec2, ViewportCommand, ViewportEvent, ViewportId,
     vec2,
 };
+use eframe::egui_wgpu::WgpuSetup;
+use eframe::wgpu::InstanceFlags;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::wgpu::default_wgpu_setup;
 use tempfile::TempDir;
 use url::Url;
 
@@ -41,6 +44,16 @@ use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
 use crate::update::{Update, UpdateError, Updater};
+
+/// Without the debug layer that a build for tests switches on. On Windows, a
+/// message of Direct3D's layer now and then ended the whole run.
+fn renderer() -> WgpuSetup {
+    let mut setup = default_wgpu_setup();
+    if let WgpuSetup::CreateNew(new) = &mut setup {
+        new.instance_descriptor.flags = InstanceFlags::empty();
+    }
+    setup
+}
 
 /// The internet as the window sees it. Fields can change while it runs.
 #[derive(Clone, Default)]
@@ -276,7 +289,7 @@ impl Window {
         let harness = Harness::builder()
             .with_size(size)
             .with_max_steps(60)
-            .wgpu()
+            .wgpu_setup(renderer())
             .build_eframe(|cc| LodestoneApp::new(&cc.egui_ctx, parts));
         let mut window = Self {
             harness,

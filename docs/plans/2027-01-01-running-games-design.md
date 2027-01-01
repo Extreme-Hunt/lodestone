@@ -1,6 +1,6 @@
 # Running games: stop, what happened, and folders
 
-Asked for on 1 January 2027. First of five groups of ideas; each gets its own design. Waiting for approval.
+Asked for on 1 January 2027. First of five groups of ideas; each gets its own design. Approved on the same day.
 
 ## Why
 
@@ -21,7 +21,8 @@ is thrown away. A game that hangs can only be ended outside Lodestone.
 
 - It always asks first, in the place of the row: "Stop RuneLite? Stonecutter stops playing at once." with **Keep playing**
   and **Stop game**.
-- The game first gets the chance to close by itself. After 5 seconds it is ended. Until then the row says "Stopping…".
+- The game first gets the chance to close by itself. After 10 seconds it is ended. Until then the row says "Stopping…".
+  (5 seconds at first. RuneLite itself takes up to 10 to save when its window closes.)
 - Only the game's own programs are ended, never a browser that was opened from it.
 - A stopped game is never reported as a game that stopped by itself.
 
@@ -79,6 +80,21 @@ In the settings of each game: **Open folder** for screenshots and for logs. A bu
 
 What can't be tried here (Windows, Linux) goes in the smoke test, and the message stays off for a client on a system until
 its normal end is known.
+
+### Found
+
+- **RuneLite's output**: on Windows and Linux its launcher hands it on, so it lands in the file. On macOS the launcher starts
+  the game without that. There, what RuneLite added to its own `.runelite/logs/client.log` since the start is added to the
+  file when the game ends. Several RuneLites share that file, so lines of another character can be in it.
+- **RuneLite's crashes**: Java writes a report to `.runelite/logs/jvm_crash_pid_….log` on every system. The first lines say
+  whether the memory was full or the graphics driver failed. This is the clear cause for RuneLite.
+- **RuneLite's settings** are saved when its window closes, and else every 5 minutes. So Stop asks the window to close. On
+  Linux no program can do that; there a change of the last minutes can get lost.
+- **Exit codes**: a program that the system ended for a fault (a signal such as SIGSEGV, or an exception code on Windows)
+  never ended normally. That counts for the Java clients. Jagex's own clients may do so on a normal end, so for those only an
+  error in the first 10 seconds counts, as before, until they were tried.
+- **Jagex's clients** print nearly nothing. On macOS both say "Failed to init CGL context" without a usable graphics card.
+- **Folders**: only those of RuneLite are known for sure.
 
 ## First of all: the window tests on Windows
 

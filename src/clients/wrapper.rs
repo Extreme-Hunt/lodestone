@@ -32,6 +32,12 @@ pub enum WrapperError {
 }
 
 impl Wrapper {
+    pub const NONE: Self = Self {
+        vars: vec![],
+        before: vec![],
+        after: vec![],
+    };
+
     /// `NAME=value` in front sets a variable. Double quotes keep words together.
     pub fn parse(text: &str) -> Result<Self, WrapperError> {
         let mut words = words(text)?;

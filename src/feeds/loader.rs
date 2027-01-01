@@ -18,6 +18,7 @@ use super::servers::{self, Servers};
 use super::update::{self, Version};
 use super::{Game, pictures};
 use crate::clients::download::{Reply, Web, sha256_hex};
+use crate::clients::game_log::{Logs, Start};
 use crate::gods::{God, GodWall};
 use crate::preferences::Background;
 use crate::{files, log, platform};
@@ -73,6 +74,12 @@ pub enum Want {
     /// The user's own picture: copies it, then answers with the wall.
     NewWall(PathBuf),
     God(Piece),
+    /// The last starts of games.
+    Starts,
+    /// What a game said, by the name of its file.
+    GameLog(String),
+    /// Which of these are there.
+    Folders(Vec<PathBuf>),
 }
 
 pub enum Got {
@@ -85,6 +92,9 @@ pub enum Got {
     Symbol(RgbaImage),
     /// The user's own picture is fine, but there is no room for a copy.
     NotSaved,
+    Starts(Vec<Start>),
+    GameLog(String),
+    Folders(Vec<PathBuf>),
 }
 
 /// What was asked, and what came of it. `None` when it failed.
@@ -157,7 +167,11 @@ impl Loader {
         // Fails only when all threads are gone; then nothing can be loaded.
         let is_local = match &want {
             Want::Wall(wall) | Want::Preview(wall) => !wall.is_official(),
-            Want::NewWall(_) | Want::God(_) => true,
+            Want::NewWall(_)
+            | Want::God(_)
+            | Want::Starts
+            | Want::GameLog(_)
+            | Want::Folders(_) => true,
             Want::News(_)
             | Want::Notice(_)
             | Want::Servers(_)
@@ -193,6 +207,7 @@ pub struct Sources {
     /// The official backgrounds and the user's own picture.
     pub walls: PathBuf,
     pub failing: Failing,
+    pub logs: Logs,
 }
 
 /// Which addresses fail, and why. Only something new goes to the log: without
@@ -250,6 +265,12 @@ impl Sources {
             Want::Preview(wall) => self.wall(*wall, PREVIEW_WIDTH).map(Got::Picture),
             Want::NewWall(path) => self.copy_wall(path),
             Want::God(piece) => god(*piece),
+            Want::Starts => Some(Got::Starts(self.logs.starts())),
+            Want::GameLog(file) => self.logs.read(file).map(Got::GameLog),
+            Want::Folders(all) => {
+                let there = all.iter().filter(|folder| folder.is_dir());
+                Some(Got::Folders(there.cloned().collect()))
+            }
         }
     }
 
@@ -420,6 +441,7 @@ mod tests {
             answers: Box::new(|_| true),
             cache: dir.join("cache"),
             walls: dir.join("walls"),
+            logs: Logs::new(dir.join("logs"), dir),
             failing: Failing::default(),
         };
         (sources, asked)

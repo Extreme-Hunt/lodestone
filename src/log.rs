@@ -59,7 +59,7 @@ fn clean(text: &str) -> String {
 }
 
 /// A cause may be written in Rust's own way, which doubles a "\\".
-fn without_home(text: &str) -> String {
+pub fn without_home(text: &str) -> String {
     let home = std::env::home_dir().filter(|home| home.file_name().is_some());
     let Some(home) = home else {
         return text.to_owned();

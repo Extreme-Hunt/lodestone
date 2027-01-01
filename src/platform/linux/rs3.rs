@@ -12,10 +12,9 @@ use url::Url;
 use super::{RS3_ENTRY, appimage, flatpak};
 use crate::clients::Rs3Installer;
 use crate::clients::download::{HttpWeb, Reply, Web};
-use crate::clients::launch::{LaunchError, LaunchIdentity, Running, base_command, spawn_detached};
+use crate::clients::launch::{LaunchError, LaunchIdentity, Running, Way, base_command};
 use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
-use crate::clients::wrapper::Wrapper;
 use crate::files::remove;
 use crate::platform;
 use crate::verify::VerifyError;
@@ -173,7 +172,7 @@ fn is_in_use(dir: &Path) -> bool {
         .any(|vars| vars.split(|b| *b == 0).any(|var| var == wanted))
 }
 
-pub fn start(app: &Path, id: &LaunchIdentity, wrapper: &Wrapper) -> Result<Running, LaunchError> {
+pub fn start(app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, LaunchError> {
     let file = match fs::read(app) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -198,7 +197,7 @@ pub fn start(app: &Path, id: &LaunchIdentity, wrapper: &Wrapper) -> Result<Runni
     } else {
         Some(unpack_dir(parent).map_err(cant)?)
     };
-    spawn_detached(wrapper.around(command(app, id, unpack_in.as_deref(), home)))
+    way.start(command(app, id, unpack_in.as_deref(), home))
 }
 
 #[cfg(test)]
@@ -371,12 +370,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let app = dir.path().join(RS3_ENTRY);
         assert!(matches!(
-            start(&app, &id(), &Wrapper::default()),
+            start(&app, &id(), Way::PLAIN),
             Err(LaunchError::Rs3NotInstalled)
         ));
         fs::copy("/bin/true", &app).unwrap();
         assert!(matches!(
-            start(&app, &id(), &Wrapper::default()),
+            start(&app, &id(), Way::PLAIN),
             Err(LaunchError::Verify(_))
         ));
     }

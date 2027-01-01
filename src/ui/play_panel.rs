@@ -1,10 +1,9 @@
 //! The panel on the right: Play, and with whom.
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::epaint::RectShape;
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Margin, Popup, PopupCloseBehavior, Rect, RichText,
-    ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    ScrollArea, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
 use super::app::{Dialog, LodestoneApp, Play, Task, utc_clock};
@@ -78,7 +77,7 @@ impl LodestoneApp {
                 // The cloth doesn't scroll, so neither does the symbol on it.
                 let free = panel.top() + f32::from(TOP) + ui.cursor().top() - top;
                 let bottom = panel.bottom() - 20.0;
-                on_cloth(ui, &mut |ui| self.running_now(ui, bottom));
+                on_cloth(ui, &mut |ui| self.running_now(ui, bottom - free));
                 free..=bottom
             });
         if let Some(god) = god {
@@ -358,78 +357,6 @@ impl LodestoneApp {
             self.browse(ui.ctx(), ACCOUNT_SETTINGS);
         }
     }
-
-    /// At the bottom when there is room, else after the rest.
-    fn running_now(&mut self, ui: &mut Ui, bottom: f32) {
-        if self.running.is_empty() {
-            return;
-        }
-        let height = 26.0 + 30.0 * self.running.len() as f32;
-        ui.add_space((bottom - height - ui.cursor().top()).max(16.0));
-        let top = ui.cursor().top();
-        let backdrop = ui.painter().add(Shape::Noop);
-        let title = RichText::new("Running now")
-            .font(theme::semibold(16.0))
-            .color(theme::now().gold);
-        ui.label(title);
-        ui.add_space(4.0);
-        let mut clicked = None;
-        for game in &self.running {
-            let size = vec2(ui.available_width(), 30.0);
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            if let Some(front) = &game.front {
-                let name = show_name(game.client, &game.character);
-                let row = widgets::area(ui, rect, ("running", game.id), &name);
-                if row.hovered() {
-                    ui.painter()
-                        .rect_filled(rect, 0.0, theme::now().fixed_stroke);
-                }
-                widgets::focus_ring(ui, &row);
-                if row.clicked() {
-                    clicked = Some((game.client, front.clone()));
-                }
-                row.on_hover_text("Bring it to the front");
-            } else {
-                let spoken = format!("{}, {}", game.character, game.client);
-                let row = ui.interact(
-                    rect,
-                    ui.scope_id().with(("running", game.id)),
-                    Sense::hover(),
-                );
-                row.widget_info(|| WidgetInfo::labeled(Role::Label, true, &spoken));
-            }
-            let line = Stroke::new(1.0, theme::HAIRLINE);
-            ui.painter().hline(rect.x_range(), rect.top(), line);
-            let (left, right) = rect.split_left_right_at_fraction(0.65);
-            let (big, small) = (theme::regular(16.0), theme::regular(14.0));
-            widgets::line_in(
-                ui,
-                left,
-                Align::Min,
-                &game.character,
-                big,
-                theme::now().text,
-            );
-            widgets::line_in(ui, right, Align::Max, game.client, small, theme::now().good);
-        }
-        if let Some((client, front)) = clicked {
-            self.show_game(client, &front);
-        }
-        if self.prefs.god.is_some() {
-            // The symbol of the banner can be behind it.
-            let rect = Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
-            let (fill, edge) = (theme::now().card, theme::now().frame);
-            let edge = Stroke::new(1.0, edge.gamma_multiply(0.6));
-            let rect = rect.expand2(vec2(9.0, 7.0));
-            let shape = RectShape::new(rect, 2, fill.gamma_multiply(0.9), edge, StrokeKind::Inside);
-            ui.painter().set(backdrop, shape);
-        }
-    }
-}
-
-/// What a screen reader says for bringing a game to the front.
-pub(super) fn show_name(client: &str, character: &str) -> String {
-    format!("Show {client} as {character}")
 }
 
 /// Without `shown` it only takes its space.

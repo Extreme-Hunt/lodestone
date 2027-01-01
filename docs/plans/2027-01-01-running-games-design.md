@@ -49,8 +49,8 @@ In the settings of each game: **Open folder** for screenshots and for logs. A bu
 ## How
 
 - **The log is a file that the game writes to itself**, not something that passes through Lodestone: games go on when
-  Lodestone closes, and would otherwise fail on their next line. One file for each start, in `logs` in Lodestone's data
-  folder, readable only by the user.
+  Lodestone closes, and would otherwise fail on their next line. One file for each start, in `logs` in the
+  settings folder, next to `log.txt`, readable only by the user.
 - **Logins**: the session, character id and tokens of that start are replaced in everything that is shown or copied, and in
   the file itself when the game ends. Logs that were left behind are cleaned at the next start of Lodestone; for that it
   looks for the shape of a login, because it no longer knows the login itself.

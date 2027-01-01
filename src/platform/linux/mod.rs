@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
 pub use super::unix::{
-    Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_locked,
-    local_day, summon, tray,
+    Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_crash,
+    is_locked, local_day, summon, tray,
 };
 use crate::clients::launch::LaunchError;
 use crate::clients::managed::ManagedLauncher;
@@ -146,6 +146,48 @@ pub const CAN_SHOW: bool = false;
 
 pub fn show(_: &Family) -> bool {
     false
+}
+
+/// No program may close the windows of another one.
+pub fn close_windows(_: &Family) -> bool {
+    false
+}
+
+/// Jagex's AppImage runs from a folder that it makes itself.
+pub fn game_folders() -> Vec<PathBuf> {
+    let temporary = std::fs::read_dir(std::env::temp_dir());
+    let folders = temporary.into_iter().flatten().flatten().map(|f| f.path());
+    let is_ours = |path: &PathBuf| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        name.starts_with(".mount_RuneSc")
+    };
+    folders.filter(is_ours).collect()
+}
+
+/// The numbers of the game's own programs.
+pub fn programs(family: &Family) -> Vec<i32> {
+    let Some(group) = family.group() else {
+        return vec![];
+    };
+    let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    let in_group = all.filter_map(|process| {
+        let stat = std::fs::read_to_string(process.path().join("stat")).ok()?;
+        let pid = process.file_name().to_str()?.parse().ok()?;
+        (running_in(&stat) == Some(group)).then(|| (pid, process.path().join("exe")))
+    });
+    let is_own = |(pid, exe): &(i32, PathBuf)| {
+        // The one that was started may be the user's own, from a launch command.
+        *pid == group || std::fs::read_link(exe).is_ok_and(|exe| super::is_of_a_game(&exe))
+    };
+    in_group.filter(is_own).map(|(pid, _)| pid).collect()
+}
+
+/// The process group in a line of `/proc/<pid>/stat`, unless it has ended.
+fn running_in(stat: &str) -> Option<i32> {
+    // The name of the program comes first, and can have anything in it.
+    let mut rest = stat.rsplit_once(')')?.1.split_whitespace();
+    let (state, _parent) = (rest.next()?, rest.next()?);
+    (state != "Z").then(|| rest.next()?.parse().ok())?
 }
 
 pub fn system_launcher() -> Box<dyn Launcher> {

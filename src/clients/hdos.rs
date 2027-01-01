@@ -19,11 +19,10 @@ use url::Url;
 
 use super::Step;
 use super::download::{DownloadError, Web, sha256_hex};
-use super::launch::{LaunchError, LaunchIdentity, Running, base_command, spawn_detached_then};
+use super::launch::{LaunchError, LaunchIdentity, Running, Way, base_command};
 use super::runelite::archive::hash_file;
 use super::runelite::options::NO_ATTACH;
 use super::runelite::{RuneLiteError, home_option};
-use super::wrapper::Wrapper;
 use crate::files::remove;
 use crate::platform;
 use crate::secret::Secret;
@@ -111,7 +110,7 @@ impl Hdos {
         jar: &Path,
         home: &Path,
         id: &LaunchIdentity,
-        wrapper: &Wrapper,
+        way: Way,
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
         let lock = home.join(LOCK);
@@ -131,7 +130,7 @@ impl Hdos {
                 "HDOS first downloads the game itself, in its own window".into(),
             ));
         }
-        let running = spawn_detached_then(wrapper.around(cmd), LAUNCHER_AT_MOST, move || {
+        let running = way.start_then(cmd, LAUNCHER_AT_MOST, move || {
             std::thread::spawn(move || {
                 std::thread::sleep(READ_WITHIN);
                 drop(login);
@@ -386,8 +385,8 @@ mod tests {
         let jar = s.dir.path().join("a.jar");
         fs::write(&jar, "jar").unwrap();
         let start = |home: &Path| {
-            let wrapper = Wrapper::default();
-            s.hdos.start(&missing, &jar, home, &id(), &wrapper, &|_| {})
+            s.hdos
+                .start(&missing, &jar, home, &id(), Way::PLAIN, &|_| {})
         };
         assert!(matches!(start(&s.home), Err(LaunchError::Spawn(_))));
         assert!(s.logins().is_empty());
@@ -408,8 +407,7 @@ mod tests {
         fs::write(&jar, "jar").unwrap();
         let home = s.dir.path().join("new/home");
         let java = Path::new("/usr/bin/true");
-        let wrapper = Wrapper::default();
-        let started = s.hdos.start(java, &jar, &home, &id(), &wrapper, &|_| {});
+        let started = s.hdos.start(java, &jar, &home, &id(), Way::PLAIN, &|_| {});
         assert!(started.is_ok(), "{:?}", started.err());
         assert!(home.is_dir());
     }
@@ -444,10 +442,9 @@ mod tests {
         let s = Setup::new();
         let jar = s.dir.path().join("a.jar");
         fs::write(&jar, "changed").unwrap();
-        let wrapper = Wrapper::default();
         let refused = s
             .hdos
-            .start(Path::new("java"), &jar, &s.home, &id(), &wrapper, &|_| {});
+            .start(Path::new("java"), &jar, &s.home, &id(), Way::PLAIN, &|_| {});
         assert!(matches!(
             refused,
             Err(LaunchError::Hdos(HdosError::Changed))

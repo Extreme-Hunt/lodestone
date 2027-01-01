@@ -11,14 +11,16 @@ pub mod update;
 mod verify;
 
 pub use front::show;
+use front::{close_windows, programs};
 pub use tray::summon;
 
+use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus};
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::FILETIME;
@@ -30,7 +32,10 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectBasicAccountingInformation, QueryInformationJobObject,
 };
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
+use windows_sys::Win32::System::Threading::{
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
+};
 use windows_sys::Win32::System::Time::SystemTimeToFileTime;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -231,24 +236,31 @@ pub fn detach(cmd: &mut Command) {
 }
 
 /// A program and everything it starts.
-pub struct Family(Option<OwnedHandle>);
+pub struct Family {
+    job: Option<OwnedHandle>,
+    /// The one that was started.
+    first: u32,
+}
 
 impl Family {
     pub fn of(child: &Child) -> Self {
         // SAFETY: plain calls with valid handles.
-        unsafe {
+        let job = unsafe {
             let job = CreateJobObjectW(null(), null());
-            if job.is_null() {
-                return Self(None);
-            }
-            let job = OwnedHandle::from_raw_handle(job);
-            let added = AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0;
-            Self(added.then_some(job))
-        }
+            (!job.is_null()).then(|| OwnedHandle::from_raw_handle(job))
+        };
+        let job = job.filter(|job| {
+            // SAFETY: the same.
+            unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0 }
+        });
+        let first = child.id();
+        Self { job, first }
     }
 
     pub fn is_running(&self) -> bool {
-        let Some(job) = &self.0 else { return false };
+        let Some(job) = &self.job else {
+            return false;
+        };
         let mut now = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
         // SAFETY: `now` has the size that is passed and outlives the call.
         let known = unsafe {
@@ -262,6 +274,80 @@ impl Family {
         };
         known != 0 && now.ActiveProcesses > 0
     }
+
+    /// The same, without what was only opened from the game.
+    pub fn is_playing(&self) -> bool {
+        !self.own().is_empty()
+    }
+
+    /// Asks the game to close.
+    pub fn close(&self) {
+        let own = self.own();
+        if !close_windows(&own) {
+            self.end();
+        }
+    }
+
+    pub fn end(&self) {
+        for id in self.own() {
+            if let Some(program) = open(id, PROCESS_TERMINATE) {
+                // SAFETY: a valid handle. It may have just ended.
+                unsafe { TerminateProcess(program.as_raw_handle(), 1) };
+            }
+        }
+    }
+
+    /// `end` leaves a program no choice already.
+    pub fn kill(&self) {
+        self.end();
+    }
+
+    /// The game's own programs.
+    fn own(&self) -> Vec<u32> {
+        let mut all = self.job.as_ref().map(programs).unwrap_or_default();
+        // The first one may be the user's own, from a launch command.
+        all.retain(|id| {
+            *id == self.first || program_of(*id).is_some_and(|p| super::is_of_a_game(&p))
+        });
+        all
+    }
+}
+
+fn open(id: u32, access: u32) -> Option<OwnedHandle> {
+    // SAFETY: returns a handle of our own, or null.
+    unsafe {
+        let program = OpenProcess(access, 0, id);
+        (!program.is_null()).then(|| OwnedHandle::from_raw_handle(program))
+    }
+}
+
+/// The file that a program was started from.
+fn program_of(id: u32) -> Option<PathBuf> {
+    let program = open(id, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let mut path = [0u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: `path` has room for `length` units.
+    let known = unsafe {
+        QueryFullProcessImageNameW(program.as_raw_handle(), 0, path.as_mut_ptr(), &mut length)
+    };
+    (known != 0).then(|| OsString::from_wide(&path[..length as usize]).into())
+}
+
+/// Jagex's launchers keep their games here.
+pub fn game_folders() -> Vec<PathBuf> {
+    let shared = std::env::var_os("ProgramData").map(PathBuf::from);
+    shared.into_iter().map(|dir| dir.join("Jagex")).collect()
+}
+
+/// Whether the system ended the program for a fault.
+pub fn is_crash(status: &ExitStatus) -> bool {
+    /// Codes from here on are errors of Windows itself.
+    const ERRORS: u32 = 0xC000_0000;
+    /// `STATUS_CONTROL_C_EXIT`, for one that was told to end.
+    const TOLD: u32 = 0xC000_013A;
+    status
+        .code()
+        .is_some_and(|code| code as u32 >= ERRORS && code as u32 != TOLD)
 }
 
 /// A zero-terminated UTF-16 copy for the Windows API.

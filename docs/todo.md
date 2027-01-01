@@ -2,6 +2,12 @@
 
 1. **Dock icons (macOS)**: [design](plans/2026-12-30-1-dock-icons-design.md), [plan](plans/2026-12-30-1-dock-icons-plan.md)
    - [x] Design approved
+   - [x] [Plan](plans/2027-01-01-running-games-plan.md)
+   - [x] The log, Stop, the message, What happened and the folders
+   - [x] README, CHANGELOG and smoke test
+   - [ ] Repeated window tests on Windows
+   - [ ] Review
+   - [ ] Tried by hand
    - [x] Trial with real logins (Task 0)
    - [x] Plan approved: built in one session, one review at the end
    - [x] Tasks 1 to 7, tried with two logged-in characters in all three clients on 31 December 2026

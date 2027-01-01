@@ -29,7 +29,8 @@ use super::{surface, theme};
 use crate::auth::api::Character;
 use crate::clients::Client;
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
-use crate::clients::launch::Front;
+use crate::clients::game_log::{Cause, End, Ending, Logs};
+use crate::clients::launch::{Front, Stop};
 use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Got, Loader, Piece, Sources};
@@ -113,6 +114,8 @@ impl Web for FakeWeb {
         unreachable!()
     }
 }
+
+mod running;
 
 const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";
 
@@ -251,6 +254,7 @@ impl Window {
             },
             cache: dir.path().join("cache"),
             walls: dir.path().join("walls"),
+            logs: Logs::new(dir.path().join("logs"), dir.path()),
             failing: Default::default(),
         };
         let startup = FakeStartup::default();
@@ -274,6 +278,7 @@ impl Window {
             commands: command_sender,
             events: event_receiver,
             loader: Loader::new(sources, || {}),
+            logs: dir.path().join("logs"),
             finish: Default::default(),
             preferences: path,
             prefs,
@@ -400,8 +405,17 @@ fn accounts() -> Vec<AccountEntry> {
     ]
 }
 
+fn ended(id: u64, ending: Ending, cause: Option<Cause>) -> Event {
+    let end = End {
+        seconds: 750,
+        ending,
+        cause,
+    };
+    Event::GameClosed { id, end }
+}
+
 fn closed(id: u64) -> Event {
-    Event::GameClosed { id, failed: false }
+    ended(id, Ending::Normal, None)
 }
 
 fn start(sub: &str, character: &str) -> Command {
@@ -822,10 +836,20 @@ fn a_game_that_stops_at_once_is_not_silent() {
         character: "Lone Pine".into(),
         client: "RuneLite",
         front: None,
+        stop: Stop::new(|| {}),
+        log: None,
     };
-    let failed = |id| Event::GameClosed { id, failed: true };
+    let failed = |id| Event::GameClosed {
+        id,
+        end: End {
+            seconds: 3,
+            ending: Ending::ByItself,
+            cause: None,
+        },
+    };
     w.tell([game(1), failed(1)]);
-    assert!(w.sees("RuneLite stopped right after it started as Lone Pine — try again"));
+    assert!(w.sees("RuneLite stopped by itself"));
+    assert!(w.sees("Lone Pine, right after the start."));
     // A second one doesn't hide the first.
     w.tell([Event::Error("Main needs to sign in again".into())]);
     w.tell([game(2), failed(2)]);
@@ -843,10 +867,13 @@ fn a_game_that_stops_at_once_is_not_silent() {
             prefs.launch_commands = commands.into();
         }
     };
-    advice(&command(Client::RuneScape), "as Lone Pine — try again");
+    advice(
+        &command(Client::RuneScape),
+        "Lone Pine, right after the start.",
+    );
     advice(
         &command(Client::RuneLite),
-        "check its launch command in Settings",
+        "Check its launch command in Settings",
     );
     if crate::platform::CHOOSES_RUNELITE {
         return;
@@ -856,7 +883,7 @@ fn a_game_that_stops_at_once_is_not_silent() {
             prefs.launch_commands.clear();
             prefs.runelite_jar = Some("my.jar".into());
         },
-        "check your own RuneLite jar in Settings",
+        "Check your own RuneLite jar in Settings",
     );
 }
 
@@ -1160,6 +1187,8 @@ fn the_simple_view_shows_who_plays_and_who_must_sign_in() {
         character: "Lone Pine".into(),
         client: "RuneLite",
         front: None,
+        stop: Stop::new(|| {}),
+        log: None,
     }]);
     assert!(w.sees("Lone Pine, RuneLite running"));
     w.tell([closed(1)]);
@@ -1221,6 +1250,8 @@ fn running_games_are_listed_until_they_close() {
         character: character.into(),
         client: "RuneLite",
         front: None,
+        stop: Stop::new(|| {}),
+        log: None,
     };
     w.tell([started(1, "Stonecutter"), started(2, "Lone Pine")]);
     assert!(w.sees("Stonecutter, RuneLite") && w.sees("Lone Pine, RuneLite"));
@@ -1244,6 +1275,8 @@ fn a_click_on_a_running_game_brings_it_to_the_front() {
                 asked.lock().unwrap().push(client);
                 has_window
             })),
+            stop: Stop::new(|| {}),
+            log: None,
         }
     };
     for mut w in [
@@ -1871,6 +1904,8 @@ fn the_official_old_school_client_can_be_chosen() {
             character: "Stonecutter".into(),
             client: "Old School",
             front: None,
+            stop: Stop::new(|| {}),
+            log: None,
         },
         Event::Idle,
     ]);
@@ -1981,6 +2016,8 @@ fn a_game_that_starts_leaves_a_window_in_the_tray_alone() {
             character: "Lone Pine".into(),
             client: "RuneLite",
             front: None,
+            stop: Stop::new(|| {}),
+            log: None,
         };
         w.events.send(game).unwrap();
         w.harness.step();
@@ -2248,6 +2285,8 @@ fn game_started(id: u64) -> Event {
         character: "Lone Pine".into(),
         client: "RuneLite",
         front: None,
+        stop: Stop::new(|| {}),
+        log: None,
     }
 }
 
@@ -2911,7 +2950,7 @@ fn running_games_are_on_top_of_a_symbol_that_stays() {
             let on_panel = |text: &&Painted| text.text == name && text.place.left() > 900.0;
             texts.iter().rfind(on_panel).expect(name).place
         };
-        let title = place("Running now");
+        let title = place("Running now: 5");
         let backdrop = shapes.iter().find_map(|clipped| match &clipped.shape {
             Shape::Rect(rect) if rect.rect.contains_rect(title) && rect.rect.left() > 935.0 => {
                 Some((rect.rect, rect.fill))
@@ -2933,8 +2972,9 @@ fn running_games_are_on_top_of_a_symbol_that_stays() {
 
 #[test]
 fn the_symbol_stays_while_the_play_panel_scrolls() {
-    // With room for the symbol, and without.
-    for (height, has_room) in [(850.0, true), (700.0, false)] {
+    // With room for the symbol, and without. Where the list of games has room
+    // to scroll, the rest stays.
+    for (height, has_room, scrolls) in [(850.0, true, false), (560.0, false, true)] {
         let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
         w.harness.set_size(vec2(1240.0, height));
         w.settle();
@@ -2959,7 +2999,7 @@ fn the_symbol_stays_while_the_play_panel_scrolls() {
             w.harness.run_steps(3);
             assert_eq!(symbol_on_cloth(&w), before, "{height}");
         }
-        assert_ne!(link(&w), top, "{height}: it didn't scroll");
+        assert_eq!(link(&w) != top, scrolls, "{height}");
     }
 }
 
@@ -3693,16 +3733,15 @@ fn a_running_character_is_marked_where_you_choose_it() {
         character: "Copperling".into(),
         client: "RuneLite",
         front: None,
+        stop: Stop::new(|| {}),
+        log: None,
     }]);
     w.click("Character: Stonecutter, Main#1234");
     w.click("Copperling, running");
     // Running now says it already.
     assert!(w.sees("Character: Copperling, Main#1234"));
     assert!(!w.sees("RuneLite running"));
-    w.tell([Event::GameClosed {
-        id: 1,
-        failed: false,
-    }]);
+    w.tell([closed(1)]);
     assert!(!w.sees("RuneLite running"));
 }
 
@@ -4216,6 +4255,8 @@ fn pictures_of_every_state() {
         character: "Copperling".into(),
         client: "RuneLite",
         front: None,
+        stop: Stop::new(|| {}),
+        log: None,
     };
     let versions = Event::SettingsChanged {
         runelite_app: None,

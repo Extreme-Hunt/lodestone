@@ -260,18 +260,30 @@ pub fn cross(painter: &egui::Painter, center: Pos2, color: Color32) {
 /// The small button for the main choice. `name` is what screen readers say when the text
 /// alone isn't clear.
 pub fn button(ui: &mut Ui, text: &str, name: &str) -> Response {
-    small_button(ui, text, name, true)
+    small_button(ui, text, name, true, AROUND)
 }
 
 /// For the choice next to the main one.
 pub fn quiet_button(ui: &mut Ui, text: &str, name: &str) -> Response {
-    small_button(ui, text, name, false)
+    small_button(ui, text, name, false, AROUND)
 }
 
-fn small_button(ui: &mut Ui, text: &str, name: &str, is_main: bool) -> Response {
+/// Two small buttons from the right, closer around their texts when there is
+/// little room: the main choice, and the other one.
+pub fn two_buttons(ui: &mut Ui, main: &str, other: &str) -> (Response, Response) {
+    let is_narrow = ui.available_width() < 250.0;
+    let around = if is_narrow { 16.0 } else { AROUND };
+    let main = small_button(ui, main, main, true, around);
+    (main, small_button(ui, other, other, false, around))
+}
+
+/// Left and right of the text of a small button, together.
+const AROUND: f32 = 32.0;
+
+fn small_button(ui: &mut Ui, text: &str, name: &str, is_main: bool, around: f32) -> Response {
     let font = theme::semibold(16.0);
     let galley = lines(ui, text, font, theme::now().text, f32::INFINITY, 1);
-    let size = vec2(galley.size().x + 32.0, ROW);
+    let size = vec2(galley.size().x + around, ROW);
     let works = is_available(ui);
     let (rect, response) = ui.allocate_exact_size(size, clicks(works));
     describe(&response, Role::Button, works, name);

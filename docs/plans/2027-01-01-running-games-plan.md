@@ -5,9 +5,9 @@ Implements [the design](2027-01-01-running-games-design.md). Each step starts wi
 | Step | Files | What it gives |
 |---|---|---|
 | 1. Window tests | `ui/window_tests.rs` | A renderer without the debug layer |
-| 2. The log | `clients/game_log.rs`, `clients/launch.rs`, launchers, `controller.rs` | `Logs` keeps one file per start and `starts.json`; `GameLog` is one of them; `How { wrapper, log }` replaces `&Wrapper` where a game starts |
-| 3. Stop | `clients/launch.rs`, `platform/*`, `ui/play_panel.rs`, `ui/simple.rs` | `Running::stop: Stop`; `Family::close`, `end` and `is_playing` |
-| 4. Message and What happened | `controller.rs`, `ui/messages.rs`, `ui/what_happened.rs`, `feeds/loader.rs` | `Event::GameClosed { id, end: GameEnd }`; the window reads through the loader |
+| 2. The log | `clients/game_log.rs`, `clients/launch.rs`, launchers, `controller.rs` | `Logs` keeps one file per start and `starts.json`; `GameLog` is one of them; `Way { wrapper, log }` replaces `&Wrapper` where a game starts |
+| 3. Stop | `clients/launch.rs`, `platform/*`, `ui/running.rs`, `ui/simple.rs` | `Running::stop: Stop`; `Family::close`, `end` and `is_playing` |
+| 4. Message and What happened | `controller.rs`, `ui/messages.rs`, `ui/what_happened.rs`, `feeds/loader.rs` | `Event::GameClosed { id, end: End }`; the window reads through the loader |
 | 5. Folders | `ui/settings.rs`, `platform` | `Open folder` |
 | 6. The rest | README, CHANGELOG, smoke test, pictures, review | |
 

@@ -1,0 +1,407 @@
+//! Stopping games, and what happened to them.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use super::*;
+use crate::clients::launch::LaunchIdentity;
+use crate::secret::Secret;
+
+/// A game that counts how often it is stopped.
+struct Game {
+    id: u64,
+    of: (&'static str, &'static str),
+    client: Client,
+    stopped: Arc<AtomicUsize>,
+    log: Option<String>,
+}
+
+impl Game {
+    fn new(id: u64, sub: &'static str, character: &'static str, client: Client) -> Self {
+        Self {
+            id,
+            of: (sub, character),
+            client,
+            stopped: Arc::default(),
+            log: None,
+        }
+    }
+
+    fn started(&self) -> Event {
+        let (sub, character) = self.of;
+        let stopped = self.stopped.clone();
+        Event::GameStarted {
+            id: self.id,
+            character_id: format!("{sub}-{character}"),
+            character: character.into(),
+            client: self.client.name(),
+            front: None,
+            stop: Stop::new(move || {
+                stopped.fetch_add(1, Ordering::Relaxed);
+            }),
+            log: self.log.clone(),
+        }
+    }
+
+    fn stops(&self) -> usize {
+        self.stopped.load(Ordering::Relaxed)
+    }
+}
+
+fn three() -> [Game; 3] {
+    [
+        Game::new(1, "a", "Stonecutter", Client::RuneLite),
+        Game::new(2, "a", "Copperling", Client::RuneScape),
+        Game::new(3, "b", "Lone Pine", Client::Hdos),
+    ]
+}
+
+/// Adds a start with this log, and how it ended.
+fn logged(w: &Window, game: &mut Game, said: &str, ended: Option<(Ending, Option<Cause>)>) {
+    let logs = Logs::new(w.dir.path().join("logs"), w.dir.path());
+    let (sub, character) = game.of;
+    let who = LaunchIdentity {
+        session_id: Secret::new("session"),
+        character_id: format!("{sub}-{character}"),
+        display_name: character.into(),
+    };
+    let log = logs.begin(game.client, &who, character).unwrap();
+    std::fs::write(logs.dir().join(log.file()), said).unwrap();
+    game.log = Some(log.file().to_owned());
+    if let Some((ending, cause)) = ended {
+        log.finish(|_| End {
+            seconds: 750,
+            ending,
+            cause,
+        });
+    }
+}
+
+#[test]
+fn a_game_only_stops_after_a_question() {
+    let mut w = Window::new().with_accounts();
+    let games = three();
+    w.tell(games.iter().map(Game::started));
+    assert!(w.sees("Running now: 3"));
+    w.click("Stop RuneLite as Stonecutter");
+    assert!(w.sees("Stop RuneLite? Stonecutter stops playing at once."));
+    w.click("Keep playing");
+    assert!(!w.sees("Keep playing") && games[0].stops() == 0);
+
+    w.click("Stop RuneLite as Stonecutter");
+    w.click("Stop game");
+    assert_eq!(games.each_ref().map(Game::stops), [1, 0, 0]);
+    w.click("Stop all games");
+    assert!(w.sees("Stop all 2 games?"));
+    w.click("Keep playing");
+    // It takes a moment, and can't be stopped twice.
+    assert!(!w.sees("Stop RuneLite") && w.sees("Stonecutter, RuneLite"));
+    w.tell([ended(1, Ending::Stopped, None)]);
+    assert!(!w.sees("Stonecutter, RuneLite") && !w.sees("by itself"));
+}
+
+#[test]
+fn all_games_can_be_stopped_at_once() {
+    let mut w = Window::new().with_accounts();
+    let games = three();
+    w.tell([games[0].started()]);
+    assert!(!w.sees("Stop all"));
+    w.tell([games[1].started(), games[2].started()]);
+    w.click("Stop all games");
+    assert!(w.sees("Stop all 3 games?"));
+    // One that closes meanwhile is no longer asked about.
+    w.tell([closed(2)]);
+    assert!(w.sees("Stop all 2 games?"));
+    w.click("Stop game");
+    assert_eq!(games.each_ref().map(Game::stops), [1, 0, 1]);
+}
+
+#[test]
+fn a_question_about_a_game_that_closes_goes_away() {
+    let mut w = Window::new().with_accounts();
+    w.tell([three()[0].started()]);
+    w.click("Stop RuneLite as Stonecutter");
+    w.tell([closed(1)]);
+    assert!(!w.sees("Keep playing") && !w.sees("Running now"));
+}
+
+#[test]
+fn stopping_works_with_the_keyboard() {
+    let mut w = Window::new().with_accounts();
+    let games = three();
+    w.tell(games.iter().map(Game::started));
+    for name in ["Stop RuneLite as Stonecutter", "Stop all games"] {
+        w.harness.get_by_label(name).focus();
+        w.press(Key::Enter);
+        let keep = w.harness.get_by_label("Keep playing");
+        assert!(keep.accesskit_node().is_focused(), "{name}");
+        w.press(Key::Enter);
+        w.harness.run_steps(3);
+        let back = w.harness.get_by_label(name);
+        assert!(back.accesskit_node().is_focused(), "{name}");
+    }
+    assert!(games.iter().all(|game| game.stops() == 0));
+}
+
+#[test]
+fn many_games_scroll_and_leave_the_rest_in_place() {
+    let mut w = Window::new().with_accounts();
+    let play = |w: &Window| w.harness.get_by_label("Play").rect();
+    let before = play(&w);
+    w.tell((1..=20).map(game_started));
+    assert_eq!(play(&w), before);
+    let heading = w.harness.get_by_label("Running now: 20").rect();
+    let screen = w.harness.ctx.content_rect();
+    assert!(screen.contains_rect(heading));
+    w.harness
+        .hover_at(heading.center_bottom() + vec2(0.0, 40.0));
+    w.harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -2000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    });
+    w.harness.run_steps(30);
+    assert_eq!(play(&w), before);
+    assert_eq!(w.harness.get_by_label("Running now: 20").rect(), heading);
+    let rows = w.harness.query_all_by_label("Stop RuneLite as Lone Pine");
+    let last = rows.map(|row| row.rect().bottom()).fold(0.0, f32::max);
+    assert!(last <= screen.bottom(), "{last}");
+}
+
+#[test]
+fn quick_launch_stops_the_games_of_a_character() {
+    let mut w = simple(FakeWeb::default());
+    let mut games = three();
+    games[1].of = ("a", "Stonecutter");
+    w.tell(games.iter().map(Game::started));
+    w.click("Stop Stonecutter");
+    let question = "Stop RuneLite and RuneScape?, Stonecutter stops playing at once.";
+    assert!(w.sees(question));
+    w.click("Keep playing");
+    w.click("Stop Stonecutter");
+    w.click("Stop game");
+    assert_eq!(games.each_ref().map(Game::stops), [1, 1, 0]);
+    assert!(w.sees("Stopping RuneLite, RuneScape…") && !w.sees("Stop Stonecutter"));
+}
+
+#[test]
+fn nothing_about_running_games_is_cut_off() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for (size, simple_view) in [
+            (SIZE, false),
+            (vec2(720.0, 560.0), false),
+            (vec2(650.0, 656.0), true),
+        ] {
+            let prefs = Preferences {
+                theme,
+                simple_view,
+                buttons: Some(Client::ALL.into()),
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+            let check = |w: &Window, when: &str| {
+                let cut = cut_off(w);
+                assert!(cut.is_empty(), "{theme:?}, {size}, {when}: {cut:?}");
+            };
+            w.tell(three().iter().map(Game::started));
+            check(&w, "running");
+            let (one, name) = match simple_view {
+                true => ("Stop Stonecutter", "Stonecutter"),
+                false => ("Stop RuneLite as Stonecutter", "RuneLite"),
+            };
+            w.scroll_and_click(one);
+            w.settle();
+            check(&w, name);
+            if !simple_view {
+                let left = |name: &str| w.harness.get_by_label(name).rect().left();
+                assert!(left("Keep playing") > left("Running now: 3"), "{size}");
+                let next = w.harness.get_by_label("Stop RuneScape as Copperling");
+                let answer = w.harness.get_by_label("Stop game").rect();
+                assert!(next.rect().top() > answer.bottom(), "{size}");
+                assert!(answer.bottom() < size.y, "{size}: {answer}");
+            }
+            w.click("Stop game");
+            check(&w, "stopping");
+            if !simple_view {
+                w.scroll_and_click("Stop all games");
+                w.settle();
+                check(&w, "all");
+                w.click("Keep playing");
+            }
+            w.tell([2, 3].map(|id| ended(id, Ending::ByItself, Some(Cause::NoGraphicsCard))));
+            check(&w, "two stopped by themselves");
+        }
+    }
+}
+
+#[test]
+fn a_game_that_stops_by_itself_says_why_and_plays_again() {
+    let mut w = Window::new().with_accounts();
+    let [game, ..] = three();
+    w.tell([game.started()]);
+    w.tell([ended(1, Ending::ByItself, Some(Cause::OutOfMemory))]);
+    let text = "Stonecutter, 12 minutes after the start. It ran out of memory.";
+    assert!(w.sees("RuneLite stopped by itself") && w.sees(text));
+    w.click("Play again");
+    assert_eq!(w.commands.try_recv(), Ok(start("a", "Stonecutter")));
+    assert!(!w.sees("RuneLite stopped by itself"));
+    w.tell([Event::Idle]);
+
+    // Of more than one it tells how many.
+    let others = three();
+    w.tell([others[1].started(), others[2].started()]);
+    w.tell([2, 3].map(|id| ended(id, Ending::ByItself, None)));
+    assert!(w.sees("2 games stopped by themselves. Copperling, Lone Pine"));
+    assert!(!w.sees("Play again") && !w.sees("See what happened"));
+    w.click("Close message");
+    assert!(!w.sees("stopped by themselves"));
+}
+
+#[test]
+fn what_happened_shows_the_log_of_the_game() {
+    let mut w = Window::new().with_accounts();
+    let [mut older, mut newer, _] = three();
+    let said = "INFO started\nWARN slow\nERROR too full\n\tat Pathing\n";
+    logged(
+        &w,
+        &mut older,
+        said,
+        Some((Ending::ByItself, Some(Cause::OutOfMemory))),
+    );
+    logged(&w, &mut newer, "", Some((Ending::Stopped, None)));
+    w.tell([older.started()]);
+    w.tell([ended(1, Ending::ByItself, Some(Cause::OutOfMemory))]);
+    w.click("See what happened");
+    w.settle();
+    assert!(w.sees("RuneLite ran out of memory"));
+    assert!(w.sees("INFO started") && w.sees("at Pathing"));
+    w.click("Lines of the log: Only problems");
+    assert!(!w.sees("INFO started") && w.sees("WARN slow") && w.sees("at Pathing"));
+    w.click("Copy log");
+    assert!(w.sees("Copied"));
+    w.click("Open the folder with logs");
+    let logs = w.dir.path().join("logs").to_string_lossy().into_owned();
+    assert_eq!(w.opened(1), [logs]);
+    w.click("Give RuneLite more memory");
+    assert_eq!(w.commands.try_recv(), Ok(Command::ConfigureRuneLite));
+    w.tell([Event::Idle]);
+
+    let other = "Copperling, RuneScape. Stopped by you";
+    w.harness.get_by_label_contains(other).click();
+    w.settle();
+    assert!(w.sees("You stopped RuneScape") && w.sees("The game said nothing."));
+    assert!(!w.sees("Play again"));
+    w.press(Key::Escape);
+    assert!(!w.sees("You stopped RuneScape"));
+}
+
+#[test]
+fn a_copied_log_does_not_say_who_played() {
+    let mut w = Window::new();
+    let [mut game, ..] = three();
+    logged(&w, &mut game, "INFO on\n", Some((Ending::ByItself, None)));
+    let start = Logs::new(w.dir.path().join("logs"), w.dir.path()).starts();
+    let text = crate::ui::what_happened::for_others(&start[0], "INFO on\n");
+    assert!(text.starts_with("RuneLite stopped by itself after 12 minutes. Lodestone "));
+    assert!(text.ends_with("\n\nINFO on\n") && !text.contains("Stonecutter"));
+    w.tell([Event::Idle]);
+}
+
+#[test]
+fn the_settings_lead_to_the_logs_and_the_folders_that_are_there() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Old School");
+    w.settle();
+    w.harness.state_mut().folders.clear();
+    w.harness.run_steps(2);
+    assert!(!w.sees("Screenshots"));
+    let screenshots = crate::ui::settings::folders().remove(0);
+    w.harness.state_mut().folders = vec![screenshots.clone()];
+    w.harness.run_steps(2);
+    assert!(!w.sees("RuneLite’s own logs"));
+    w.scroll_and_click("Open folder: Screenshots");
+    assert_eq!(w.opened(1), [screenshots.to_string_lossy()]);
+    w.scroll_and_click("Show logs");
+    w.settle();
+    assert!(w.sees("What happened") && w.sees("Nothing yet."));
+    w.press(Key::Escape);
+    open_settings(&mut w, "RuneScape");
+    assert!(w.sees("Show logs") && !w.sees("Screenshots"));
+}
+
+#[test]
+#[ignore = "writes pictures"]
+fn pictures_of_running_games() {
+    let Ok(folder) = std::env::var("LODESTONE_PICTURES") else {
+        return;
+    };
+    let folder = PathBuf::from(folder);
+    let said: String = (1..90)
+        .map(|n| match n % 17 {
+            0 => format!("2027-01-01 20:{n:02}:07 [Client] WARN  RuneLite - Slow frame {n}\n"),
+            5 => format!("2027-01-01 20:{n:02}:07 [Client] ERROR RuneLite - Plugin {n}\n\tat net.runelite.client.plugins.Pathing.load(Pathing.java:{n})\n"),
+            _ => format!("2027-01-01 20:{n:02}:07 [Client] INFO  RuneLite - Loaded plugin number {n}\n"),
+        })
+        .collect();
+    for (theme, god) in [
+        (Theme::RuneScape, None),
+        (Theme::OldSchool, None),
+        (Theme::RuneScape, Some(God::Saradomin)),
+    ] {
+        for (size, simple_view) in [
+            (SIZE, false),
+            (vec2(720.0, 560.0), false),
+            (SIMPLE_SIZE, true),
+        ] {
+            let prefs = Preferences {
+                theme,
+                god,
+                simple_view,
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+            let shoot = |w: &mut Window, name: &str| {
+                w.settle();
+                w.harness.run_steps(10);
+                let picture = w.harness.render().unwrap();
+                let god = god.map_or(String::new(), |god| format!("-{god:?}"));
+                let name = format!("{theme:?}{god}-{}-{name}.png", size.y);
+                picture.save(folder.join(name)).unwrap();
+            };
+            let [mut first, mut second, mut third] = three();
+            let full = Some(Cause::OutOfMemory);
+            logged(&w, &mut third, "", Some((Ending::Normal, None)));
+            logged(&w, &mut second, "", Some((Ending::Stopped, None)));
+            logged(&w, &mut first, &said, Some((Ending::ByItself, full)));
+            w.tell([&first, &second, &third].map(Game::started));
+            shoot(&mut w, "running");
+            w.scroll_and_click(match simple_view {
+                true => "Stop Stonecutter",
+                false => "Stop RuneLite as Stonecutter",
+            });
+            shoot(&mut w, "stop");
+            w.click("Stop game");
+            shoot(&mut w, "stopping");
+            if !simple_view {
+                w.tell((4..=15).map(game_started));
+                shoot(&mut w, "many");
+                w.scroll_and_click("Stop all games");
+                shoot(&mut w, "stop-all");
+                w.click("Keep playing");
+            }
+            w.tell([ended(1, Ending::ByItself, full)]);
+            w.tell([Event::Error("The news can’t be loaded".into())]);
+            shoot(&mut w, "crash");
+            w.click("See what happened");
+            shoot(&mut w, "what-happened");
+            w.press(Key::Escape);
+            w.harness.state_mut().folders = crate::ui::settings::folders();
+            open_settings(&mut w, "Old School");
+            w.harness.state_mut().folders = crate::ui::settings::folders();
+            shoot(&mut w, "folders");
+        }
+    }
+}

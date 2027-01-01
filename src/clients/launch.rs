@@ -6,13 +6,16 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(test)]
 use std::sync::mpsc::Sender;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
+use crate::clients::game_log::GameLog;
 use crate::clients::hdos::HdosError;
 use crate::clients::runelite::RuneLiteError;
+use crate::clients::wrapper::Wrapper;
 use crate::platform;
 use crate::secret::Secret;
 use crate::verify::VerifyError;
@@ -121,10 +124,43 @@ fn clean_command_with(
 }
 
 const FAMILY_CHECK: Duration = Duration::from_secs(1);
-/// Nobody played it yet.
-const AT_ONCE: Duration = Duration::from_secs(10);
 /// Long enough for a launcher that first updates itself.
 const LAUNCHER_AT_MOST: Duration = Duration::from_secs(5 * 60);
+/// How long a game may take to close after it was asked to. RuneLite takes up
+/// to 10 seconds to save.
+const CLOSES_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+/// The same after the system told it to end.
+const ENDS_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 3 });
+const STOP_CHECK: Duration = Duration::from_millis(100);
+const LOG_CHECK: Duration = Duration::from_secs(30);
+
+/// What the user wants around a game, and where what it prints goes.
+#[derive(Clone, Copy)]
+pub struct Way<'a> {
+    pub wrapper: &'a Wrapper,
+    pub log: Option<&'a GameLog>,
+}
+
+impl Way<'_> {
+    pub const PLAIN: Self = Self {
+        wrapper: &Wrapper::NONE,
+        log: None,
+    };
+
+    pub fn start(&self, game: Command) -> Result<Running, LaunchError> {
+        self.start_then(game, LAUNCHER_AT_MOST, || {})
+    }
+
+    /// See `spawn_detached_then`.
+    pub fn start_then(
+        &self,
+        game: Command,
+        launcher_at_most: Duration,
+        then: impl FnOnce() + Send + 'static,
+    ) -> Result<Running, LaunchError> {
+        spawn_detached_then(self.wrapper.around(game), self.log, launcher_at_most, then)
+    }
+}
 
 /// Brings the window of a started game to the front.
 #[derive(Clone)]
@@ -141,9 +177,30 @@ impl Front {
     }
 }
 
+/// Ends a started game.
+#[derive(Clone)]
+pub struct Stop(Arc<dyn Fn() + Send + Sync>);
+
+impl Stop {
+    pub fn new(stop: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(stop))
+    }
+
+    /// Returns at once. The game gets some time to close by itself.
+    pub fn stop(&self) {
+        (self.0)();
+    }
+}
+
 impl std::fmt::Debug for Front {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Front")
+    }
+}
+
+impl std::fmt::Debug for Stop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Stop")
     }
 }
 
@@ -154,26 +211,58 @@ impl PartialEq for Front {
     }
 }
 
+/// The same.
+impl PartialEq for Stop {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// How a game ended.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Ended {
+    /// The start.
+    pub after: Duration,
+    /// By `Stop`.
+    pub stopped: bool,
+    pub failure: Option<Failure>,
+}
+
+/// The program that was started ended with an error.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failure {
+    pub status: String,
+    /// The system ended it for a fault, which never happens on purpose.
+    pub is_crash: bool,
+}
+
 /// A started game.
 pub struct Running {
-    end: Receiver<String>,
+    end: Receiver<Ended>,
     pub front: Option<Front>,
+    pub stop: Stop,
 }
 
 impl Running {
     /// Waits until the program that was started, and all that it started,
-    /// ended. Says how when that was with an error, right after the start.
-    pub fn wait(self) -> Option<String> {
-        // Otherwise the other end is dropped with the process.
-        self.end.recv().ok()
+    /// ended. Does `meanwhile` now and then.
+    pub fn wait(self, meanwhile: impl Fn()) -> Ended {
+        loop {
+            match self.end.recv_timeout(LOG_CHECK) {
+                Ok(ended) => return ended,
+                Err(RecvTimeoutError::Timeout) => meanwhile(),
+                Err(RecvTimeoutError::Disconnected) => return Ended::default(),
+            }
+        }
     }
 
     #[cfg(test)]
-    pub fn fake() -> (Sender<String>, Self) {
+    pub fn fake() -> (Sender<Ended>, Self) {
         let (end, running) = channel();
         let running = Self {
             end: running,
             front: None,
+            stop: Stop::new(|| {}),
         };
         (end, running)
     }
@@ -182,21 +271,31 @@ impl Running {
 /// Start the child on its own, detached from our stdio, so it keeps running
 /// when Lodestone closes.
 pub fn spawn_detached(cmd: Command) -> Result<Running, LaunchError> {
-    spawn_detached_then(cmd, LAUNCHER_AT_MOST, || {})
+    spawn_detached_then(cmd, None, LAUNCHER_AT_MOST, || {})
 }
 
 /// The same. A program that ends within `launcher_at_most` is a launcher, whose
 /// game goes on. `then` is done when the program itself ends. It is dropped
 /// when the start fails.
-pub fn spawn_detached_then(
+fn spawn_detached_then(
     mut cmd: Command,
+    log: Option<&GameLog>,
     launcher_at_most: Duration,
     then: impl FnOnce() + Send + 'static,
 ) -> Result<Running, LaunchError> {
     platform::detach(&mut cmd);
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    // A game starts without a log too.
+    let output = log.and_then(|log| {
+        let output = log.output();
+        output
+            .map_err(|e| crate::log::note("opening the log of a game", &e))
+            .ok()
+    });
+    let (out, errors) = match output {
+        Some((out, errors)) => (out.into(), errors.into()),
+        None => (Stdio::null(), Stdio::null()),
+    };
+    cmd.stdin(Stdio::null()).stdout(out).stderr(errors);
     let mut child = cmd
         .spawn()
         .map_err(|e| LaunchError::Spawn(e.kind().to_string()))?;
@@ -206,29 +305,82 @@ pub fn spawn_detached_then(
         let family = family.clone();
         Front::new(move || platform::show(&family))
     });
+    let state = Arc::new(State::default());
+    let stop = {
+        let (family, state) = (family.clone(), state.clone());
+        Stop::new(move || stop(&family, &state))
+    };
     let started = Instant::now();
     std::thread::spawn(move || {
         // Reap it when it exits so it does not linger as a zombie.
         let status = child.wait();
         then();
+        let is_stopped = || state.stopped.load(Ordering::Relaxed);
         // RuneLite's launcher ends once it has started the game itself. What is
         // left after a longer time is something else, such as a browser that
         // was opened from the game.
         let was_launcher = started.elapsed() < launcher_at_most;
-        while was_launcher && family.is_running() {
+        while was_launcher
+            && if is_stopped() {
+                family.is_playing()
+            } else {
+                family.is_running()
+            }
+        {
             std::thread::sleep(FAMILY_CHECK);
         }
-        if let Ok(status) = status
-            && !status.success()
-            && started.elapsed() < AT_ONCE
-        {
-            let _ = end.send(status.to_string());
-        }
+        state.ended.store(true, Ordering::Relaxed);
+        let failure = status.ok().filter(|s| !s.success()).map(|status| Failure {
+            status: status.to_string(),
+            is_crash: platform::is_crash(&status),
+        });
+        let _ = end.send(Ended {
+            after: started.elapsed(),
+            stopped: is_stopped(),
+            failure,
+        });
     });
     Ok(Running {
         end: running,
         front,
+        stop,
     })
+}
+
+#[derive(Default)]
+struct State {
+    stopped: AtomicBool,
+    /// From then on its numbers may belong to other programs.
+    ended: AtomicBool,
+}
+
+fn stop(family: &Arc<platform::Family>, state: &Arc<State>) {
+    if state.stopped.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let (family, state) = (family.clone(), state.clone());
+    std::thread::spawn(move || {
+        let has_ended = |within: Duration| {
+            let asked = Instant::now();
+            while !state.ended.load(Ordering::Relaxed) {
+                if asked.elapsed() >= within {
+                    return false;
+                }
+                std::thread::sleep(STOP_CHECK);
+            }
+            true
+        };
+        if has_ended(Duration::ZERO) {
+            return;
+        }
+        family.close();
+        if !has_ended(CLOSES_WITHIN) {
+            family.end();
+        }
+        if !has_ended(ENDS_WITHIN) {
+            family.kill();
+        }
+    });
 }
 
 #[cfg(test)]
@@ -321,24 +473,90 @@ pub(crate) mod tests {
             cmd.args(["-c", "sleep 3 &"]);
             cmd
         };
-        spawn_detached(cmd).unwrap().wait();
+        spawn_detached(cmd).unwrap().wait(|| {});
         let took = started.elapsed();
         assert!(took > Duration::from_secs(2), "{took:?}");
     }
 
     #[test]
-    fn a_game_that_stops_at_once_says_how() {
+    fn a_game_that_fails_says_how() {
         let ends_with = |code: &str| {
-            #[cfg(windows)]
-            let (shell, option) = ("cmd", "/c");
-            #[cfg(unix)]
-            let (shell, option) = ("sh", "-c");
-            let mut cmd = Command::new(shell);
-            cmd.args([option, &format!("exit {code}")]);
-            spawn_detached(cmd).unwrap().wait()
+            let ended = spawn_detached(shell(&format!("exit {code}"))).unwrap();
+            ended.wait(|| {}).failure
         };
         assert_eq!(ends_with("0"), None);
-        assert!(ends_with("3").unwrap().ends_with(": 3"));
+        let failure = ends_with("3").unwrap();
+        assert!(failure.status.ends_with(": 3") && !failure.is_crash);
+        #[cfg(windows)]
+        let (crash, closed) = ("exit -1073741819", "exit -1073741510");
+        #[cfg(unix)]
+        let (crash, closed) = ("kill -SEGV $$", "kill -TERM $$");
+        let ends = |text: &str| spawn_detached(shell(text)).unwrap().wait(|| {}).failure;
+        assert!(ends(crash).unwrap().is_crash);
+        assert!(!ends(closed).unwrap().is_crash);
+    }
+
+    fn shell(text: &str) -> Command {
+        #[cfg(windows)]
+        let (shell, option) = ("cmd", "/c");
+        #[cfg(unix)]
+        let (shell, option) = ("sh", "-c");
+        let mut cmd = Command::new(shell);
+        cmd.args([option, text]);
+        cmd
+    }
+
+    /// A game, and how long it took to stop.
+    fn stopped(cmd: Command) -> (Ended, Duration) {
+        let game = spawn_detached(cmd).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let asked = Instant::now();
+        game.stop.stop();
+        // A second click changes nothing.
+        game.stop.stop();
+        let ended = game.wait(|| {});
+        (ended, asked.elapsed())
+    }
+
+    #[test]
+    fn a_stopped_game_ends_with_what_it_started() {
+        #[cfg(windows)]
+        let text = "ping -n 30 127.0.0.1 > nul";
+        #[cfg(unix)]
+        let text = "sleep 30 & sleep 30";
+        let (ended, took) = stopped(shell(text));
+        assert!(ended.stopped);
+        assert!(took < Duration::from_secs(8), "{took:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_game_that_does_not_listen_is_ended() {
+        let (ended, took) = stopped(shell("trap '' TERM; while :; do sleep 0.1; done"));
+        assert!(ended.stopped);
+        assert!(
+            took >= CLOSES_WITHIN && took < Duration::from_secs(8),
+            "{took:?}"
+        );
+    }
+
+    #[test]
+    fn what_a_game_prints_is_in_its_log() {
+        use crate::clients::Client;
+        use crate::clients::game_log::Logs;
+        let dir = tempfile::tempdir().unwrap();
+        let logs = Logs::new(dir.path().join("logs"), dir.path());
+        let log = logs.begin(Client::Hdos, &id(), "Lone Pine").unwrap();
+        let way = Way {
+            wrapper: &Wrapper::default(),
+            log: Some(&log),
+        };
+        let game = way.start(shell("echo hello&& echo oops 1>&2")).unwrap();
+        game.wait(|| {});
+        let text = logs.starts()[0].file.clone();
+        let text = logs.read(&text).unwrap();
+        let lines: Vec<_> = text.lines().map(str::trim).collect();
+        assert_eq!(lines, ["hello", "oops"]);
     }
 
     /// A real program starts "the game", which gets everything meant for it.
@@ -359,8 +577,12 @@ pub(crate) mod tests {
         );
         let mut game = base_command(exe, &id());
         game.args(args).current_dir(dir.path());
-        let wrapper = crate::clients::wrapper::Wrapper::parse(text).unwrap();
-        spawn_detached(wrapper.around(game)).unwrap().wait();
+        let wrapper = Wrapper::parse(text).unwrap();
+        let way = Way {
+            wrapper: &wrapper,
+            log: None,
+        };
+        way.start(game).unwrap().wait(|| {});
         let written = std::fs::read_to_string(dir.path().join("out.txt")).unwrap();
         assert_eq!(written.trim(), "char-9 more");
     }

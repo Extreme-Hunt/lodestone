@@ -9,7 +9,7 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    IsWindowVisible, PostMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow, WM_CLOSE,
 };
 use windows_sys::core::BOOL;
 
@@ -17,33 +17,47 @@ use super::Family;
 
 /// Whether the game has a window by now.
 pub fn show(family: &Family) -> bool {
-    let mut search = Search {
-        programs: family.0.as_ref().map(programs).unwrap_or_default(),
-        found: null_mut(),
-    };
-    // SAFETY: `search` outlives the call, which only passes it to `look`.
-    unsafe { EnumWindows(Some(look), (&raw mut search) as LPARAM) };
-    if search.found.is_null() {
+    let programs = family.job.as_ref().map(programs).unwrap_or_default();
+    let Some(topmost) = windows(programs).into_iter().next() else {
         return false;
-    }
+    };
     // SAFETY: plain calls; a window that is gone by now makes them fail.
     unsafe {
-        if IsIconic(search.found) != 0 {
-            ShowWindow(search.found, SW_RESTORE);
+        if IsIconic(topmost) != 0 {
+            ShowWindow(topmost, SW_RESTORE);
         }
-        SetForegroundWindow(search.found);
+        SetForegroundWindow(topmost);
     }
     true
 }
 
-struct Search {
-    programs: Vec<u32>,
-    found: HWND,
+/// Like a click on their crosses. Returns whether there were any.
+pub fn close_windows(programs: &[u32]) -> bool {
+    let all = windows(programs.to_vec());
+    for window in &all {
+        // SAFETY: doesn't wait for the other program.
+        unsafe { PostMessageW(*window, WM_CLOSE, 0, 0) };
+    }
+    !all.is_empty()
 }
 
-/// Is called for every window, the topmost first, until it returns 0.
+struct Search {
+    programs: Vec<u32>,
+    found: Vec<HWND>,
+}
+
+/// The main windows of these programs, the topmost first.
+fn windows(programs: Vec<u32>) -> Vec<HWND> {
+    let found = vec![];
+    let mut search = Search { programs, found };
+    // SAFETY: `search` outlives the call, which only passes it to `look`.
+    unsafe { EnumWindows(Some(look), (&raw mut search) as LPARAM) };
+    search.found
+}
+
+/// Is called for every window, the topmost first.
 unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
-    // SAFETY: `show` passes its own `Search`, and nothing else uses it now.
+    // SAFETY: `windows` passes its own `Search`, and nothing else uses it now.
     let search = unsafe { &mut *(search as *mut Search) };
     let mut program = 0;
     // SAFETY: plain calls with the window that Windows gave.
@@ -53,11 +67,10 @@ unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
             && GetWindow(window, GW_OWNER).is_null()
             && GetWindowTextLengthW(window) > 0
     };
-    if !is_main || !search.programs.contains(&program) {
-        return 1;
+    if is_main && search.programs.contains(&program) {
+        search.found.push(window);
     }
-    search.found = window;
-    0
+    1
 }
 
 /// `JOBOBJECT_BASIC_PROCESS_ID_LIST`, with room for more than one.
@@ -68,7 +81,7 @@ struct List {
     ids: [usize; 256],
 }
 
-fn programs(job: &OwnedHandle) -> Vec<u32> {
+pub fn programs(job: &OwnedHandle) -> Vec<u32> {
     let mut list = List {
         assigned: 0,
         count: 0,
@@ -101,7 +114,7 @@ mod tests {
         super::super::detach(&mut command);
         let mut child = command.spawn().unwrap();
         let family = Family::of(&child);
-        let found = programs(family.0.as_ref().unwrap());
+        let found = programs(family.job.as_ref().unwrap());
         let shown = show(&family);
         child.kill().unwrap();
         child.wait().unwrap();

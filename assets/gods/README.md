@@ -1,4 +1,4 @@
-# God banners
+# Banners
 
 Made from [runescape-banners](https://github.com/Extreme-Hunt/runescape-banners): one grey cloth and its three walls in grey
 (`smooth`, `stone_blocks` and `painted_rough`), cut from its blank templates, and the symbol of every design, at most

@@ -3060,7 +3060,12 @@ fn the_names_of_the_banners_are_never_broken() {
     for theme in [Theme::RuneScape, Theme::OldSchool] {
         // The last one is what zooming in can reach.
         for size in [SIZE, vec2(720.0, 560.0), vec2(650.0, 460.0)] {
-            for god in [God::MenaphitePantheon, God::MarimboOsrs] {
+            for god in [
+                God::MenaphitePantheon,
+                God::DragonkinNecrosyrtes,
+                God::Huzamogaarb,
+                God::Garagorshuun,
+            ] {
                 let prefs = Preferences {
                     theme,
                     god: Some(god),

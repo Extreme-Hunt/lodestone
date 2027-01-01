@@ -2549,7 +2549,7 @@ fn the_text_on_the_cloth_is_painted_easy_to_read() {
             let mut w = with_god(god, GodStyle::Banner, prefs);
             w.tell([game_started(1), Event::Idle]);
             let texts = painted(&w);
-            for name in ["Old School", "Online", "Community website", "Running now"] {
+            for name in ["Old School", "Online", "Community website"] {
                 let on_panel =
                     |text: &&Painted| text.text.starts_with(name) && text.place.left() > 900.0;
                 let text = texts.iter().rfind(on_panel).expect(name);
@@ -2665,6 +2665,10 @@ fn play_says_when_no_data_comes_in() {
     assert!(w.sees("Waiting for data…"));
     w.tell([Event::Progress(0.43)]);
     assert!(w.sees("Downloading 43%"));
+    // Everything is there and is only unpacked.
+    w.tell([Event::Progress(1.0)]);
+    pass(&mut w, 6.0);
+    assert!(w.sees("Downloading 100%"));
 }
 
 #[test]
@@ -2726,6 +2730,58 @@ fn another_banner_drops_when_it_is_chosen() {
     w.harness.step();
     w.harness.step();
     assert_eq!(cloth_down(&w), 1.0);
+}
+
+#[test]
+fn running_games_are_on_top_of_a_symbol_that_stays() {
+    // The symbol and its shadow.
+    let symbol = |w: &Window| {
+        let shapes = w.harness.output().shapes.iter();
+        let mut found = shapes.filter_map(|clipped| match &clipped.shape {
+            Shape::Vec(both) => both.last().map(Shape::visual_bounding_rect),
+            _ => None,
+        });
+        found.find(|place| place.left() > 940.0 && place.height() > 90.0)
+    };
+    for (theme, style) in [
+        (Theme::RuneScape, GodStyle::Banner),
+        (Theme::OldSchool, GodStyle::Temple),
+    ] {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        let mut w = with_god(God::Saradomin, style, prefs);
+        let before = symbol(&w).expect("no symbol");
+        for id in 1..=5 {
+            w.tell([game_started(id), Event::Idle]);
+            assert_eq!(symbol(&w), Some(before), "{theme:?}, {id}");
+        }
+        // Every line is on the backdrop, and nothing of the rest of the panel is.
+        let shapes = &w.harness.output().shapes;
+        let place = |name: &str| {
+            let texts = painted(&w);
+            let on_panel = |text: &&Painted| text.text == name && text.place.left() > 900.0;
+            texts.iter().rfind(on_panel).expect(name).place
+        };
+        let title = place("Running now");
+        let backdrop = shapes.iter().find_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect) if rect.rect.contains_rect(title) && rect.rect.left() > 935.0 => {
+                Some((rect.rect, rect.fill))
+            }
+            _ => None,
+        });
+        let (backdrop, fill) = backdrop.expect("no backdrop");
+        assert!(backdrop.top() > place("Community website").bottom());
+        assert!(backdrop.contains_rect(place("RuneLite")));
+        let white = Color32::WHITE.blend(fill);
+        for text in painted(&w) {
+            if backdrop.contains_rect(text.place) && text.color != Color32::BLACK {
+                let found = theme::contrast(text.color, white);
+                assert!(found >= 4.5, "{theme:?}, {}: {found}", text.text);
+            }
+        }
+    }
 }
 
 #[test]

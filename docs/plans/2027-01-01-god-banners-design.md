@@ -26,6 +26,7 @@ row is sorted by the names that it shows.
 - Quick launch has no Play panel, so it gets the wall, the ornament and the colours, but no cloth.
 - The god's wall replaces the chosen background. That choice is kept and comes back with None. The Background page says
   so while a banner hangs.
+- The running games are on top of the symbol, on a dark backdrop. So the symbol stays where it is when a game starts.
 - Without room for the whole symbol, in a low window, it is left out rather than squeezed. Nothing in the panel moves:
   every button stays where it is today.
 - Text on cloth has to stay readable for every god: at least 4.5 to 1.

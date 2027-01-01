@@ -11,7 +11,7 @@ easy to read, and nothing is painted again while nothing moves.
    - Tests: never ahead of the download or back, the same place at 30 and 144 frames a second, down in about a second
 2. **The roll**, in the same file: it lies in front of the cloth, gets thinner, and shows the part of the cloth that is
    about to be laid down. So its front turns down by itself, exactly as far as it comes down.
-3. **The download** (`src/ui/app.rs`): `progress` becomes `Download { part, began, latest }`.
+3. **The download** (`src/ui/app.rs`): `progress` becomes `Download { part, latest }`.
    - It first rolls up, in about half a second, and then comes down with the download. Also when that is done by then:
      on a fast connection RuneLite takes a second, and otherwise nobody there would ever see it.
    - 5 seconds without data: Play says "Waiting for data…", with and without a banner. Not when everything is there and

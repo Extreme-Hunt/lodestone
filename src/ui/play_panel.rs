@@ -1,9 +1,10 @@
 //! The panel on the right: Play, and with whom.
 
 use eframe::egui::accesskit::Role;
+use eframe::egui::epaint::RectShape;
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Margin, Popup, PopupCloseBehavior, Rect, RichText,
-    ScrollArea, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
 use super::app::{Dialog, LodestoneApp, Play, Task, utc_clock};
@@ -72,17 +73,15 @@ impl LodestoneApp {
                 ui.add_space(12.0);
                 on_cloth(ui, &mut |ui| self.links(ui));
                 let free = ui.cursor().top();
-                let mut until = panel.bottom();
-                on_cloth(ui, &mut |ui| {
-                    until = self.running_now(ui, panel.bottom() - 20.0);
-                });
-                free..=until
+                let bottom = panel.bottom() - 20.0;
+                on_cloth(ui, &mut |ui| self.running_now(ui, bottom));
+                free..=bottom
             });
         if let Some(god) = god {
             let side = panel.with_min_x(left.right());
             let free = side
                 .with_min_y(*shown.inner.start())
-                .with_max_y(shown.inner.end().min(panel.bottom()));
+                .with_max_y(*shown.inner.end());
             self.hang_cloth(&ui.painter().clone(), cloth, side, free, god);
         }
     }
@@ -356,15 +355,15 @@ impl LodestoneApp {
         }
     }
 
-    /// At the bottom when there is room, else after the rest. Returns where it
-    /// starts.
-    fn running_now(&mut self, ui: &mut Ui, bottom: f32) -> f32 {
+    /// At the bottom when there is room, else after the rest.
+    fn running_now(&mut self, ui: &mut Ui, bottom: f32) {
         if self.running.is_empty() {
-            return bottom;
+            return;
         }
         let height = 26.0 + 30.0 * self.running.len() as f32;
         ui.add_space((bottom - height - ui.cursor().top()).max(16.0));
         let top = ui.cursor().top();
+        let backdrop = ui.painter().add(Shape::Noop);
         let title = RichText::new("Running now")
             .font(theme::semibold(16.0))
             .color(theme::now().gold);
@@ -412,7 +411,15 @@ impl LodestoneApp {
         if let Some((client, front)) = clicked {
             self.show_game(client, &front);
         }
-        top
+        if self.prefs.god.is_some() {
+            // The symbol of the banner can be behind it.
+            let rect = Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
+            let (fill, edge) = (theme::now().card, theme::now().frame);
+            let edge = Stroke::new(1.0, edge.gamma_multiply(0.6));
+            let rect = rect.expand2(vec2(9.0, 7.0));
+            let shape = RectShape::new(rect, 2, fill.gamma_multiply(0.9), edge, StrokeKind::Inside);
+            ui.painter().set(backdrop, shape);
+        }
     }
 }
 

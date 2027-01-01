@@ -7,12 +7,13 @@ use std::sync::Arc;
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::RectShape;
 use eframe::egui::{
-    Align, Color32, Galley, Id, Layout, Rect, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui,
-    UiBuilder, WidgetInfo, vec2,
+    Align, Color32, Context, Galley, Id, Layout, Rect, ScrollArea, Sense, Shape, Stroke,
+    StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use super::app::{LodestoneApp, RunningGame};
 use super::{theme, widgets};
+use crate::clients::launch::Front;
 
 const ROW: f32 = 36.0;
 const HEADING: f32 = 34.0;
@@ -23,6 +24,8 @@ const LEAST_ABOVE: f32 = 6.0;
 const LEAST_ROWS: f32 = 3.0;
 /// A question in the place of a row, without its explanation.
 const QUESTION: f32 = 92.0;
+/// The seconds that a game gets to close without a question of its own.
+const ASKS_WITHIN: f64 = 1.5;
 /// The frames until the panel has the height of a new question.
 const SETTLED: u8 = 3;
 /// Around the texts and buttons of a question.
@@ -207,7 +210,9 @@ impl LodestoneApp {
             asked.frames += 1;
             ui.request_repaint();
         }
-        match (keep.clicked(), stop.clicked()) {
+        // The second click of two on the cross lands here.
+        let is_meant = stop.clicked() && !stop.double_clicked() && !stop.triple_clicked();
+        match (keep.clicked(), is_meant) {
             (true, _) => Some(Answer::Keep),
             (_, true) => Some(Answer::Stop),
             _ => None,
@@ -224,11 +229,36 @@ impl LodestoneApp {
             ui.memory_mut(|memory| memory.request_focus(back));
         }
         if matches!(answer, Answer::Stop) {
+            let now = ui.input(|i| i.time);
             let games = self.running.iter_mut();
             for game in games.filter(|game| asked.games.contains(&game.id)) {
                 game.stopping = true;
+                game.show_at = game.front.is_some().then_some(now + ASKS_WITHIN);
                 game.stop.stop();
             }
+        }
+    }
+
+    /// A game that is still there can be asking whether it really must close,
+    /// behind Lodestone. RuneLite does while the character is logged in.
+    pub(super) fn show_stopping(&mut self, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
+        let mut asking = None;
+        for game in &mut self.running {
+            let Some(at) = game.show_at else { continue };
+            if now < at {
+                ctx.request_repaint_after_secs((at - now) as f32);
+                continue;
+            }
+            game.show_at = None;
+            if game.front.as_ref().is_some_and(Front::show) {
+                asking = Some(game.client);
+            }
+        }
+        if let Some(client) = asking {
+            self.say(format!(
+                "If {client} asks whether to close, choose OK. Then it also saves your settings."
+            ));
         }
     }
 

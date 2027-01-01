@@ -124,15 +124,13 @@ fn clean_command_with(
 }
 
 const FAMILY_CHECK: Duration = Duration::from_secs(1);
-/// Long enough for a launcher that first updates itself.
-const LAUNCHER_AT_MOST: Duration = Duration::from_secs(5 * 60);
 /// How long a game may take to close after it was asked to. RuneLite takes up
-/// to 10 seconds to save.
-const CLOSES_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+/// to 10 seconds to save, and may first ask the user.
+const CLOSES_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 20 });
 /// The same after the system told it to end.
 const ENDS_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 3 });
 const STOP_CHECK: Duration = Duration::from_millis(100);
-const LOG_CHECK: Duration = Duration::from_secs(30);
+const LOG_CHECK: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 30_000 });
 
 /// What the user wants around a game, and where what it prints goes.
 #[derive(Clone, Copy)]
@@ -148,17 +146,16 @@ impl Way<'_> {
     };
 
     pub fn start(&self, game: Command) -> Result<Running, LaunchError> {
-        self.start_then(game, LAUNCHER_AT_MOST, || {})
+        self.start_then(game, || {})
     }
 
     /// See `spawn_detached_then`.
     pub fn start_then(
         &self,
         game: Command,
-        launcher_at_most: Duration,
         then: impl FnOnce() + Send + 'static,
     ) -> Result<Running, LaunchError> {
-        spawn_detached_then(self.wrapper.around(game), self.log, launcher_at_most, then)
+        spawn_detached_then(self.wrapper.around(game), self.log, then)
     }
 }
 
@@ -271,16 +268,14 @@ impl Running {
 /// Start the child on its own, detached from our stdio, so it keeps running
 /// when Lodestone closes.
 pub fn spawn_detached(cmd: Command) -> Result<Running, LaunchError> {
-    spawn_detached_then(cmd, None, LAUNCHER_AT_MOST, || {})
+    spawn_detached_then(cmd, None, || {})
 }
 
-/// The same. A program that ends within `launcher_at_most` is a launcher, whose
-/// game goes on. `then` is done when the program itself ends. It is dropped
-/// when the start fails.
+/// The same. `then` is done when the program itself ends. It is dropped when the
+/// start fails.
 fn spawn_detached_then(
     mut cmd: Command,
     log: Option<&GameLog>,
-    launcher_at_most: Duration,
     then: impl FnOnce() + Send + 'static,
 ) -> Result<Running, LaunchError> {
     platform::detach(&mut cmd);
@@ -316,16 +311,8 @@ fn spawn_detached_then(
         let status = child.wait();
         then();
         let is_stopped = || state.stopped.load(Ordering::Relaxed);
-        // RuneLite's launcher ends once it has started the game itself. What is
-        // left after a longer time is something else, such as a browser that
-        // was opened from the game.
-        let was_launcher = started.elapsed() < launcher_at_most;
-        // A game that must stop has to be gone, whenever its launcher ended.
-        while if is_stopped() {
-            family.is_playing()
-        } else {
-            was_launcher && family.is_running()
-        } {
+        // RuneLite's launcher ends once it has started the game itself.
+        while family.is_playing() {
             std::thread::sleep(FAMILY_CHECK);
         }
         state.ended.store(true, Ordering::Relaxed);
@@ -456,25 +443,75 @@ pub(crate) mod tests {
         assert!(!format!("{:?}", id()).contains("sess-123"));
     }
 
+    /// A program in the folder of a game, that goes on for some seconds.
+    fn game_for(seconds: u32) -> String {
+        // There all of the group counts.
+        #[cfg(target_os = "macos")]
+        return format!("sleep {seconds}");
+        #[cfg(not(target_os = "macos"))]
+        {
+            let folder = platform::test_games();
+            std::fs::create_dir_all(&folder).unwrap();
+            // Only its own test uses this one.
+            let game = folder.join(format!("game-{seconds}.exe"));
+            #[cfg(windows)]
+            let (from, text) = (
+                std::env::var("ComSpec").unwrap(),
+                format!("/c ping -n {} 127.0.0.1", seconds + 1),
+            );
+            #[cfg(unix)]
+            let (from, text) = ("/bin/sh", format!("-c 'sleep {seconds}; :'"));
+            std::fs::copy(from, &game).unwrap();
+            format!("{} {text}", game.display())
+        }
+    }
+
+    /// Starts all of these and ends itself.
+    fn launcher_of(programs: &[&str]) -> Command {
+        #[cfg(windows)]
+        let text = programs.iter().map(|p| format!("start /b {p}"));
+        #[cfg(windows)]
+        let text = text.collect::<Vec<_>>().join(" & ");
+        #[cfg(unix)]
+        let text: String = programs.iter().map(|p| format!("{p} & ")).collect();
+        shell(&text)
+    }
+
     #[test]
     fn a_game_runs_until_what_it_started_ends_too() {
         let started = Instant::now();
-        // Ends at once and leaves another program behind.
-        #[cfg(windows)]
-        let cmd = {
-            let mut cmd = Command::new("cmd");
-            cmd.args(["/c", "start", "/b", "ping", "-n", "4", "127.0.0.1"]);
-            cmd
-        };
-        #[cfg(unix)]
-        let cmd = {
-            let mut cmd = Command::new("sh");
-            cmd.args(["-c", "sleep 3 &"]);
-            cmd
-        };
+        let cmd = launcher_of(&[&game_for(3)]);
         spawn_detached(cmd).unwrap().wait(|| {});
         let took = started.elapsed();
         assert!(took > Duration::from_secs(2), "{took:?}");
+    }
+
+    /// On macOS the system opens a browser, outside the group.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_browser_that_stays_is_not_the_game() {
+        #[cfg(windows)]
+        let browser = "ping -n 20 127.0.0.1";
+        #[cfg(unix)]
+        let browser = "sleep 20";
+        let started = Instant::now();
+        let cmd = launcher_of(&[browser, &game_for(2)]);
+        spawn_detached(cmd).unwrap().wait(|| {});
+        let took = started.elapsed();
+        assert!(took > Duration::from_secs(1), "{took:?}");
+        assert!(took < Duration::from_secs(12), "{took:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_browser_stays_open_when_the_game_is_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let browser = format!("sleep 15 & echo $! > {}", file.display());
+        let (ended, took) = stopped(shell(&format!("{browser}; {} & wait", game_for(30))));
+        assert!(ended.stopped && took < Duration::from_secs(8), "{took:?}");
+        let pid = std::fs::read_to_string(file).unwrap();
+        assert!(std::path::Path::new("/proc").join(pid.trim()).exists());
     }
 
     #[test]
@@ -493,6 +530,8 @@ pub(crate) mod tests {
         let ends = |text: &str| spawn_detached(shell(text)).unwrap().wait(|| {}).failure;
         assert!(ends(crash).unwrap().is_crash);
         assert!(!ends(closed).unwrap().is_crash);
+        #[cfg(windows)]
+        assert!(!ends("exit -1").unwrap().is_crash);
     }
 
     fn shell(text: &str) -> Command {
@@ -528,14 +567,13 @@ pub(crate) mod tests {
         assert!(took < Duration::from_secs(8), "{took:?}");
     }
 
-    /// Also when the program that was started didn't look like a launcher. Only
-    /// where a shell counts as part of the game.
+    /// Only where a shell counts as part of the game.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_game_that_outlives_what_was_started_is_ended() {
         let text = "(trap '' TERM; while :; do sleep 0.1; done) & wait";
         let cmd = shell(text);
-        let running = spawn_detached_then(cmd, None, Duration::ZERO, || {}).unwrap();
+        let running = spawn_detached(cmd).unwrap();
         std::thread::sleep(Duration::from_millis(300));
         let asked = Instant::now();
         running.stop.stop();

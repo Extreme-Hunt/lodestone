@@ -6,8 +6,8 @@ use std::time::UNIX_EPOCH;
 use eframe::egui::accesskit::{Live, Role};
 use eframe::egui::epaint::StrokeKind;
 use eframe::egui::{
-    self, Align, FontId, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui, UiBuilder,
-    WidgetInfo, vec2,
+    self, Align, EventFilter, FontId, Key, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui,
+    UiBuilder, Vec2, WidgetInfo, style::ScrollAnimation, vec2,
 };
 
 use super::app::{Crash, Dialog, LodestoneApp, Start, Task};
@@ -38,6 +38,8 @@ pub(super) struct History {
     chosen: Option<String>,
     log: Option<Log>,
     only_problems: bool,
+    /// Shows the next game that starts.
+    pub follow: bool,
     copied_at: Option<f64>,
 }
 
@@ -80,7 +82,7 @@ impl History {
         });
     }
 
-    fn choose(&mut self, file: &str) {
+    pub fn choose(&mut self, file: &str) {
         self.chosen = Some(file.to_owned());
         self.copied_at = None;
     }
@@ -171,10 +173,19 @@ impl LodestoneApp {
         games.any(|game| game.log.as_ref() == Some(&start.file))
     }
 
+    /// Its log is made before the last download.
+    fn is_starting(&self, start: &game_log::Start) -> bool {
+        let newest = self.history.starts.iter().flatten().next();
+        start.end.is_none()
+            && matches!(self.task, Some(Task::Launch(_)))
+            && newest.is_some_and(|newest| newest.file == start.file)
+    }
+
     fn start_row(&mut self, ui: &mut Ui, start: &game_log::Start) {
         let who = format!("{}, {}", start.character, start.client.name());
         let how = match start.end.map(|end| end.ending) {
             _ if self.is_running_still(start) => "Running".to_owned(),
+            _ if self.is_starting(start) => "Starting".to_owned(),
             Some(Ending::ByItself) => format!("Stopped by itself, {}", ago(start)),
             Some(Ending::Stopped) => format!("Stopped by you, {}", ago(start)),
             Some(Ending::Normal) => format!("Closed, {}", ago(start)),
@@ -208,6 +219,9 @@ impl LodestoneApp {
         let (title, why) = if self.is_running_still(start) {
             let title = format!("{} is running", start.client.name());
             (title, "This is what it said until now.".to_owned())
+        } else if self.is_starting(start) {
+            let title = format!("{} is starting", start.client.name());
+            (title, "It may still be downloading.".to_owned())
         } else {
             told(start.client, start.end)
         };
@@ -274,8 +288,10 @@ impl LodestoneApp {
                     }
                 });
             }
-            if let Some(again) = again {
-                self.again_button(ui, again);
+            if let Some(again) = again
+                && self.again_button(ui, again)
+            {
+                self.history.follow = true;
             }
         });
         ui.add_space(12.0);
@@ -320,6 +336,7 @@ impl LodestoneApp {
         let only_problems = self.history.only_problems;
         let wanted = |(kind, _): &&(Kind, String)| !only_problems || *kind != Kind::Plain;
         let shown: Vec<_> = log.lines.iter().filter(wanted).collect();
+        let keys = scroll_keys(ui, rect);
         let inside = rect.shrink2(vec2(12.0, 8.0));
         let place = UiBuilder::new().id_salt((file, only_problems));
         ui.scope_builder(place.max_rect(inside), |ui| {
@@ -340,6 +357,9 @@ impl LodestoneApp {
                 .auto_shrink(false)
                 .stick_to_bottom(true)
                 .show_rows(ui, height, shown.len(), |ui, rows| {
+                    if keys != Vec2::ZERO {
+                        ui.scroll_with_delta_animation(keys, ScrollAnimation::none());
+                    }
                     for (kind, line) in &shown[rows] {
                         let color = match kind {
                             Kind::Plain => theme::now().soft_text,
@@ -359,10 +379,15 @@ impl LodestoneApp {
             .history
             .copied_at
             .is_some_and(|at| now - at < COPIED_SECONDS);
+        let is_running = self.is_running_still(start);
         egui::Sides::new().height(widgets::ROW).shrink_left().show(
             ui,
             |ui| {
-                let text = "Your login is never in it. It stays on this computer.";
+                let text = if is_running {
+                    "Copy log leaves out your login. The file in the folder can have it until the game ends."
+                } else {
+                    "Your login isn’t in it, but names can be. It stays on this computer."
+                };
                 ui.add(egui::Label::new(small(text)).wrap());
             },
             |ui| {
@@ -468,6 +493,41 @@ impl LodestoneApp {
             ""
         }
     }
+}
+
+/// How far to scroll a log for the keys that were pressed in it.
+fn scroll_keys(ui: &Ui, rect: Rect) -> Vec2 {
+    const STEP: f32 = 54.0;
+    let id = ui.make_persistent_id("log");
+    let area = ui.interact(rect, id, Sense::focusable_noninteractive());
+    let name = "Log. Scroll with the arrow keys, Page Up, Page Down, Home and End";
+    area.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
+    widgets::focus_ring(ui, &area);
+    if !area.has_focus() {
+        return Vec2::ZERO;
+    }
+    let arrows = EventFilter {
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|memory| memory.set_focus_lock_filter(id, arrows));
+    let page = rect.height() - STEP;
+    let keys = [
+        (Key::ArrowUp, vec2(0.0, STEP)),
+        (Key::ArrowDown, vec2(0.0, -STEP)),
+        (Key::ArrowLeft, vec2(STEP, 0.0)),
+        (Key::ArrowRight, vec2(-STEP, 0.0)),
+        (Key::PageUp, vec2(0.0, page)),
+        (Key::PageDown, vec2(0.0, -page)),
+        (Key::Home, vec2(0.0, f32::MAX / 4.0)),
+        (Key::End, vec2(0.0, f32::MIN / 4.0)),
+    ];
+    let pressed = keys.into_iter().map(|(key, far)| {
+        let times = ui.input(|i| i.num_presses(key));
+        far * times as f32
+    });
+    pressed.fold(Vec2::ZERO, |all, one| all + one)
 }
 
 /// What is known about the end of a game, and what may help.

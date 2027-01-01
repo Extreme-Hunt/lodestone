@@ -1237,6 +1237,7 @@ mod tests {
         helper: HelperFn,
         jwks: Box<dyn JwksSource + Send>,
         accounts: Vec<AccountEntry>,
+        logs: Option<Logs>,
     }
 
     /// Neither the keys nor anything else can be read.
@@ -1270,6 +1271,7 @@ mod tests {
                 helper: Box::new(|req| captured(req, "u1")),
                 jwks: Box::new(StaticJwks::fixture()),
                 accounts: vec![],
+                logs: None,
             }
         }
 
@@ -1319,7 +1321,9 @@ mod tests {
                     helper: self.helper,
                     settings_path: settings_path.clone(),
                     rs3_dir: dir.path().join("rs3"),
-                    logs: Logs::new(dir.path().join("logs"), &home),
+                    logs: self
+                        .logs
+                        .unwrap_or_else(|| Logs::new(dir.path().join("logs"), &home)),
                     home,
                     now: Box::new(|| NOW),
                 },
@@ -1742,6 +1746,60 @@ mod tests {
             endings.collect::<Vec<_>>(),
             [Ending::ByItself, Ending::Normal]
         );
+    }
+
+    #[test]
+    fn the_logs_of_games_are_looked_after() {
+        let s = Setup::new().with_account("session-1");
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        let dir = h._dir.path().join("logs");
+        let logs = Logs::new(dir.clone(), h._dir.path());
+        h.run(launch_rl());
+        // One that gets too large is emptied while the game runs.
+        let log = dir.join(&logs.starts()[0].file);
+        std::fs::write(&log, vec![b'x'; 11 * 1024 * 1024]).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while std::fs::metadata(&log).unwrap().len() > 0 {
+            assert!(Instant::now() < end, "it stays too large");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // And all of an account go with it.
+        launcher.running.lock().unwrap().clear();
+        h.run(Command::Remove { sub: "u1".into() });
+        assert!(logs.starts().is_empty() && !log.exists());
+    }
+
+    #[test]
+    fn a_start_that_fails_has_no_log() {
+        let mut s = Setup::new().with_account("session-1");
+        s.launcher.cannot_start = true;
+        let h = s.start();
+        h.run(launch_rl());
+        let logs = Logs::new(h._dir.path().join("logs"), h._dir.path());
+        assert!(logs.starts().is_empty());
+    }
+
+    #[test]
+    fn what_was_left_is_cleaned_at_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = Logs::new(dir.path().join("logs"), dir.path());
+        let id = LaunchIdentity {
+            session_id: Secret::new("sess-123"),
+            character_id: "a1".into(),
+            display_name: "Zezima".into(),
+        };
+        let log = logs.begin(Client::Hdos, &id, "Zezima").unwrap();
+        let file = logs.dir().join(log.file());
+        std::fs::write(&file, "sess-123\n").unwrap();
+        let mut s = Setup::new().with_account("session-1");
+        s.logs = Some(Logs::new(dir.path().join("logs"), dir.path()));
+        let _h = s.start();
+        let end = Instant::now() + Duration::from_secs(10);
+        while std::fs::read_to_string(&file).unwrap() != "<hidden>\n" {
+            assert!(Instant::now() < end, "the login stays");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

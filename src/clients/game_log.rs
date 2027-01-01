@@ -72,6 +72,9 @@ pub struct Start {
     /// says to itself.
     #[serde(default)]
     client_log: Option<u64>,
+    /// When that log was made: RuneLite starts a new one every day.
+    #[serde(default)]
+    client_log_made: Option<SystemTime>,
     /// Until its log is clean for good.
     #[serde(default)]
     login: Option<Print>,
@@ -82,6 +85,8 @@ pub struct Start {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Print {
     length: usize,
+    /// Of its bytes. Most of a log is passed over by this alone.
+    sum: u32,
     sha256: String,
 }
 
@@ -89,16 +94,27 @@ impl Print {
     fn of(login: &[u8]) -> Self {
         Self {
             length: login.len(),
+            sum: login.iter().map(|byte| u32::from(*byte)).sum(),
             sha256: sha256_hex(login),
         }
     }
 
     /// The login itself, when it is in `text`.
     fn find(&self, text: &str) -> Option<Secret> {
-        let words = text.split_ascii_whitespace().map(str::as_bytes);
-        let mut all = words.flat_map(|word| word.windows(self.length.max(1)));
-        let found = all.find(|part| sha256_hex(part) == self.sha256)?;
-        std::str::from_utf8(found).ok().map(Secret::new)
+        let text = text.as_bytes();
+        let mut sum = 0;
+        for (end, byte) in text.iter().enumerate() {
+            sum += u32::from(*byte);
+            let Some(start) = (end + 1).checked_sub(self.length) else {
+                continue;
+            };
+            let part = &text[start..=end];
+            if sum == self.sum && sha256_hex(part) == self.sha256 {
+                return std::str::from_utf8(part).ok().map(Secret::new);
+            }
+            sum -= u32::from(*part.first()?);
+        }
+        None
     }
 }
 
@@ -205,6 +221,7 @@ impl Logs {
             at,
             end: None,
             client_log: keeps_to_itself.then(|| length(&self.client_log())),
+            client_log_made: made(&self.client_log()),
             login: Some(Print::of(who.session_id.expose().as_bytes())),
         };
         let logins = vec![who.session_id.clone(), Secret::new(&who.character_id)];
@@ -234,8 +251,11 @@ impl Logs {
         let known = self.known();
         for start in self.list() {
             if start.end.is_none() && !known.contains_key(&start.file) {
-                let logins = vec![Secret::new(&start.character_id)];
-                self.clean_file(&start, logins, "");
+                let found = |text: &str| start.login.as_ref()?.find(text);
+                let mut logins = vec![Secret::new(&start.character_id)];
+                let text = tail(&self.0.dir.join(&start.file), 0, MAX_BYTES);
+                logins.extend(text.ok().and_then(|text| found(&text)));
+                self.clean_file(&start, &logins, "");
             }
         }
     }
@@ -261,12 +281,14 @@ impl Logs {
     pub fn read(&self, file: &str) -> Option<String> {
         let known = self.known();
         let start = self.list().into_iter().find(|start| start.file == file)?;
-        let mut logins = known.get(file).cloned().unwrap_or_default();
+        // RuneLite's own log can have those of others.
+        let mut logins: Vec<_> = known.values().flatten().cloned().collect();
         logins.push(Secret::new(&start.character_id));
         let mut text = tail(&self.0.dir.join(file), 0, SHOWN_BYTES).ok()?;
-        logins.extend(start.login.as_ref().and_then(|login| login.find(&text)));
         if known.contains_key(file) {
             text += &self.runelite_said(&start);
+        } else {
+            logins.extend(start.login.as_ref().and_then(|login| login.find(&text)));
         }
         Some(clean(&text, &logins))
     }
@@ -277,7 +299,10 @@ impl Logs {
 
     /// What RuneLite wrote to its own log since the start.
     fn runelite_said(&self, start: &Start) -> String {
-        if let Some(before) = start.client_log
+        let is_same = made(&self.client_log()) == start.client_log_made;
+        if let Some(before) = start
+            .client_log
+            .map(|length| if is_same { length } else { 0 })
             && let Ok(more) = tail(&self.client_log(), before, SHOWN_BYTES / 2)
             && !more.is_empty()
         {
@@ -288,11 +313,13 @@ impl Logs {
 
     /// Whether no other RuneLite ran at the same time.
     fn was_alone(&self, start: &Start, known: &Known) -> bool {
+        const DAY: u64 = 24 * 60 * 60;
         !self.list().iter().any(|other| {
-            let ended = other.end.map(|end| other.at + end.seconds);
+            // Without a known end it may have gone on for a while.
+            let until = other.end.map_or(DAY, |end| end.seconds);
             other.file != start.file
                 && other.client == Client::RuneLite
-                && (known.contains_key(&other.file) || ended.is_some_and(|at| at >= start.at))
+                && (known.contains_key(&other.file) || other.at + until >= start.at)
         })
     }
 
@@ -324,12 +351,11 @@ impl Logs {
 
     /// Written in the same file: the game may still have it open.
     /// Adds `more` to it.
-    fn clean_file(&self, start: &Start, mut logins: Vec<Secret>, more: &str) {
+    fn clean_file(&self, start: &Start, logins: &[Secret], more: &str) {
         let path = self.0.dir.join(&start.file);
         let cleaned = (|| {
             let text = tail(&path, 0, MAX_BYTES)?;
-            logins.extend(start.login.as_ref().and_then(|login| login.find(&text)));
-            let text = clean(&(text + more), &logins);
+            let text = clean(&(text + more), logins);
             let mut file = OpenOptions::new().write(true).truncate(true).open(&path)?;
             file.write_all(text.as_bytes())
         })();
@@ -369,7 +395,9 @@ impl GameLog {
     /// The game has ended. `end` gets the cause when the log is clear about it.
     pub fn finish(&self, end: impl FnOnce(Option<Cause>) -> End) -> End {
         let mut known = self.logs.known();
-        let logins = known.remove(&self.file).unwrap_or_default();
+        // RuneLite's own log can have those of others.
+        let logins: Vec<_> = known.values().flatten().cloned().collect();
+        known.remove(&self.file);
         let list = self.logs.list();
         let Some(start) = list.into_iter().find(|s| s.file == self.file) else {
             // The account was removed.
@@ -387,7 +415,7 @@ impl GameLog {
             more += "\nFrom Java's report of the crash:\n";
             more += &report;
         }
-        self.logs.clean_file(&start, logins, &more);
+        self.logs.clean_file(&start, &logins, &more);
         let changed = self.logs.change(&known, |list| {
             for start in list.iter_mut().filter(|s| s.file == self.file) {
                 start.end = Some(end);
@@ -410,6 +438,10 @@ impl GameLog {
     }
 }
 
+fn made(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).ok()?.created().ok()
+}
+
 fn length(path: &Path) -> u64 {
     fs::metadata(path).map_or(0, |file| file.len())
 }
@@ -418,7 +450,6 @@ fn length(path: &Path) -> u64 {
 fn tail(path: &Path, from: u64, at_most: u64) -> Result<String> {
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
-    // RuneLite starts a new file every day.
     let from = if from > length { 0 } else { from };
     let start = from.max(length.saturating_sub(at_most));
     file.seek(SeekFrom::Start(start))?;
@@ -801,6 +832,53 @@ pub(crate) mod tests {
         fs::write(&own, "java.lang.OutOfMemoryError: Java heap space\n").unwrap();
         assert_eq!(first.finish(normal).cause, None);
         assert_eq!(second.finish(normal).cause, None);
+    }
+
+    /// As on macOS, where all RuneLites write to one log.
+    #[test]
+    fn the_login_of_another_runelite_is_hidden_too() {
+        let setup = Setup::new();
+        let other = LaunchIdentity {
+            session_id: Secret::new("another-session"),
+            character_id: "another-one".into(),
+            display_name: "Copperling".into(),
+        };
+        let other = setup.logs.begin(Client::RuneLite, &other, "Copperling");
+        let log = setup.begin(Client::RuneLite);
+        print(&log, "another-session another-one\n");
+        assert_eq!(setup.logs.read(&log.file).unwrap(), "<hidden> <hidden>\n");
+        log.finish(normal);
+        assert!(setup.on_disk(&log).starts_with("<hidden> <hidden>\n"));
+        drop(other);
+    }
+
+    #[test]
+    fn a_new_log_of_runelite_is_read_from_its_start() {
+        let setup = Setup::new();
+        let own = setup.in_runelite("client.log");
+        fs::write(&own, "yesterday\n").unwrap();
+        let log = setup.begin(Client::RuneLite);
+        fs::rename(&own, setup.in_runelite("client-old.log")).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(&own, "the first of today\nand more\n").unwrap();
+        let shown = setup.logs.read(&log.file).unwrap();
+        assert_eq!(
+            shown.contains("the first of today\nand more"),
+            platform::CHOOSES_RUNELITE
+        );
+    }
+
+    #[test]
+    fn a_long_log_is_searched_for_a_login_in_no_time() {
+        let line = "at net.runelite.client.plugins.Pathing.load(Pathing.java:73)\n";
+        let text = line.repeat(MAX_BYTES as usize / line.len());
+        let print = Print::of(b"aB3dE6gH9jK2mN5pQ8sT1v");
+        let started = std::time::Instant::now();
+        assert!(print.find(&text).is_none());
+        // Also in a build for tests, on a slow computer.
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let found = print.find(&format!("{text}é/aB3dE6gH9jK2mN5pQ8sT1v"));
+        assert_eq!(found.unwrap().expose(), "aB3dE6gH9jK2mN5pQ8sT1v");
     }
 
     #[test]

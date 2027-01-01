@@ -92,4 +92,5 @@
    - [x] README, CHANGELOG and smoke test
    - [x] Repeated window tests on Windows: exit code 2173 in 1 of 15 runs with the debug layer, 0 of 19 without
    - [x] Review: one reviewer, 4 important and 11 small points; all fixed but one (see the design)
+   - [x] Second round, three reviewers, against the list of concerns: 5 important and 13 small points, all fixed
    - [ ] Tried by hand

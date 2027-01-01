@@ -51,6 +51,8 @@ fn is_of_a_game(program: &std::path::Path) -> bool {
     let home = games_home();
     let own = [".runelite", "hdos", "Jagex"].map(|name| home.join(name));
     let folders = own.into_iter().chain([data_dir()]);
+    #[cfg(test)]
+    let folders = folders.chain([test_games()]);
     is_in(program, folders.chain(system::game_folders()))
 }
 
@@ -60,6 +62,12 @@ fn is_in(program: &std::path::Path, folders: impl Iterator<Item = std::path::Pat
     let real = |path: std::path::PathBuf| path.canonicalize().unwrap_or(path);
     let program = real(program.to_path_buf());
     folders.map(real).any(|folder| program.starts_with(folder))
+}
+
+/// What tests start from here counts as a game.
+#[cfg(all(test, not(target_os = "macos")))]
+pub fn test_games() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("lodestone-test-games-{}", std::process::id()))
 }
 
 #[cfg(test)]

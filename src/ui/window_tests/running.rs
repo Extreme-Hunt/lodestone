@@ -115,6 +115,111 @@ fn all_games_can_be_stopped_at_once() {
     assert_eq!(games.each_ref().map(Game::stops), [1, 0, 1]);
 }
 
+/// "Stop game" appears where the cross was.
+#[test]
+fn two_quick_clicks_only_ask() {
+    for name in ["Stop RuneScape as Copperling", "Stop all games"] {
+        let mut w = Window::new().with_accounts();
+        let games = three();
+        w.tell(games.iter().map(Game::started));
+        let at = w.harness.get_by_label(name).rect().center();
+        for _ in 0..2 {
+            for pressed in [true, false] {
+                w.harness.hover_at(at);
+                w.harness.event(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                pass(&mut w, 0.05);
+            }
+        }
+        assert!(games.iter().all(|game| game.stops() == 0), "{name}");
+        assert!(w.sees("Keep playing"), "{name}");
+    }
+}
+
+#[test]
+fn a_game_that_asks_something_first_comes_to_the_front() {
+    let mut w = Window::new().with_accounts();
+    let shown = Arc::new(AtomicUsize::new(0));
+    let Event::GameStarted { mut front, .. } = three()[0].started() else {
+        unreachable!();
+    };
+    assert!(front.is_none());
+    let count = shown.clone();
+    front = Some(Front::new(move || {
+        count.fetch_add(1, Ordering::Relaxed);
+        true
+    }));
+    w.tell([three()[0].started()]);
+    w.harness.state_mut().running[0].front = front;
+    w.harness.run_steps(2);
+    w.click("Stop RuneLite as Stonecutter");
+    w.click("Stop game");
+    assert_eq!(shown.load(Ordering::Relaxed), 0);
+    pass(&mut w, 2.0);
+    assert_eq!(shown.load(Ordering::Relaxed), 1);
+    assert!(w.sees("If RuneLite asks whether to close, choose OK."));
+}
+
+#[test]
+fn a_question_does_not_go_along_to_the_other_view() {
+    let mut w = Window::new().with_accounts();
+    w.tell(three().iter().map(Game::started));
+    w.click("Stop all games");
+    w.click("Quick launch");
+    assert!(!w.sees("Stop all") && !w.sees("Keep playing"));
+}
+
+#[test]
+fn a_game_that_starts_is_in_the_list_at_once() {
+    let mut w = Window::new().with_accounts();
+    let [mut first, mut again, _] = three();
+    logged(&w, &mut first, "one\n", Some((Ending::ByItself, None)));
+    w.tell([first.started(), ended(1, Ending::ByItself, None)]);
+    w.click("See what happened");
+    w.settle();
+    w.click("Play again");
+    again.of = first.of;
+    again.client = first.client;
+    logged(&w, &mut again, "two\n", None);
+    w.harness.state_mut().history.is_old = true;
+    w.settle();
+    assert!(w.sees("Stonecutter, RuneLite. Starting"));
+    w.tell([again.started(), Event::Idle]);
+    w.settle();
+    assert!(w.sees("RuneLite is running") && w.sees("two"));
+    assert!(w.sees("can have it until the game ends"));
+    w.tell([closed(2)]);
+    w.settle();
+    assert!(w.sees("isn’t in it"));
+}
+
+#[test]
+fn a_log_scrolls_with_the_keyboard() {
+    let mut w = Window::new().with_accounts();
+    let [mut game, ..] = three();
+    let said: String = (1..=300).map(|n| format!("line {n}.\n")).collect();
+    logged(&w, &mut game, &said, Some((Ending::ByItself, None)));
+    w.tell([game.started(), ended(1, Ending::ByItself, None)]);
+    w.click("See what happened");
+    w.settle();
+    assert!(w.sees("line 300.") && !w.sees("line 1."));
+    w.harness.get_by_label_contains("Log. Scroll").focus();
+    w.harness.run_steps(2);
+    w.press(Key::ArrowUp);
+    w.press(Key::ArrowUp);
+    assert!(!w.sees("line 300."));
+    w.press(Key::Home);
+    assert!(w.sees("line 1."));
+    w.press(Key::PageDown);
+    assert!(!w.sees("line 1."));
+    w.press(Key::End);
+    assert!(w.sees("line 300."));
+}
+
 #[test]
 fn a_question_about_a_game_that_closes_goes_away() {
     let mut w = Window::new().with_accounts();
@@ -335,6 +440,10 @@ fn the_settings_lead_to_the_logs_and_the_folders_that_are_there() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "Old School");
     w.settle();
+    // It looked at what there is.
+    let there: Vec<_> = crate::ui::settings::folders();
+    let there = there.into_iter().filter(|folder| folder.is_dir());
+    assert_eq!(w.harness.state().folders, there.collect::<Vec<_>>());
     w.harness.state_mut().folders.clear();
     w.harness.run_steps(2);
     assert!(!w.sees("Screenshots"));

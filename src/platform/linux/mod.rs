@@ -161,7 +161,9 @@ pub fn game_folders() -> Vec<PathBuf> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         name.starts_with(".mount_RuneSc")
     };
-    folders.filter(is_ours).collect()
+    // In the Flatpak it unpacks itself in another one.
+    let unpacked = flatpak::id().map(|_| flatpak::unpack_in());
+    folders.filter(is_ours).chain(unpacked).collect()
 }
 
 /// The numbers of the game's own programs.
@@ -241,6 +243,14 @@ mod tests {
         assert!(!check(&[("LANG", "nl_NL")]));
         assert!(!check(&[]));
         assert!(java_can_read("/home/someone"));
+    }
+
+    #[test]
+    fn a_program_that_ended_is_in_no_group() {
+        assert_eq!(running_in("7 (java) S 1 42 42 0"), Some(42));
+        assert_eq!(running_in("7 (odd) name) 9) R 1 42 42 0"), Some(42));
+        assert_eq!(running_in("7 (java) Z 1 42 42 0"), None);
+        assert_eq!(running_in(""), None);
     }
 
     #[test]

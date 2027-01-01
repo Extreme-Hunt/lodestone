@@ -372,13 +372,13 @@ pub fn game_folders() -> Vec<PathBuf> {
 
 /// Whether the system ended the program for a fault.
 pub fn is_crash(status: &ExitStatus) -> bool {
-    /// Codes from here on are errors of Windows itself.
-    const ERRORS: u32 = 0xC000_0000;
+    /// Errors of Windows itself. A program that ends with -1 isn't one.
+    const ERRORS: std::ops::RangeInclusive<u32> = 0xC000_0000..=0xCFFF_FFFF;
     /// `STATUS_CONTROL_C_EXIT`, for one that was told to end.
     const TOLD: u32 = 0xC000_013A;
     status
         .code()
-        .is_some_and(|code| code as u32 >= ERRORS && code as u32 != TOLD)
+        .is_some_and(|code| ERRORS.contains(&(code as u32)) && code as u32 != TOLD)
 }
 
 /// A zero-terminated UTF-16 copy for the Windows API.

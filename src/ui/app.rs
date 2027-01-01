@@ -217,6 +217,8 @@ pub(super) struct RunningGame {
     pub stop: Stop,
     /// The user stopped it, and it is still there.
     pub stopping: bool,
+    /// When to bring it to the front, in case it asks the user something.
+    pub show_at: Option<f64>,
     /// The name of its log.
     pub log: Option<String>,
 }
@@ -650,6 +652,12 @@ impl LodestoneApp {
                 self.crashes.retain(|Crash { game, .. }| {
                     game.client != client || game.character_id != character_id
                 });
+                self.history.is_old = true;
+                if std::mem::take(&mut self.history.follow)
+                    && let Some(log) = &log
+                {
+                    self.history.choose(log);
+                }
                 self.running.push(RunningGame {
                     character_id,
                     id,
@@ -658,6 +666,7 @@ impl LodestoneApp {
                     front,
                     stop,
                     stopping: false,
+                    show_at: None,
                     log,
                 });
                 self.wear_play();
@@ -1471,6 +1480,8 @@ impl LodestoneApp {
     pub(super) fn switch_view(&mut self, ctx: &egui::Context) {
         egui::Popup::close_all(ctx);
         self.prefs.simple_view ^= true;
+        // The other view has other places for it.
+        self.asked_to_stop = None;
         self.save_preferences();
         let (size, is_large) = ctx.input(|i| {
             let window = i.viewport();
@@ -1568,6 +1579,7 @@ impl LodestoneApp {
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
+        self.show_stopping(ctx);
         match self.dialog.take() {
             Some(Dialog::Settings(page)) => self.settings_dialog(ctx, page),
             Some(Dialog::WhatHappened) => self.what_happened(ctx),

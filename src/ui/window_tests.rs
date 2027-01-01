@@ -1569,6 +1569,17 @@ fn nothing_beside_the_news_is_cut_off() {
             };
             check(&w, "without an account");
             w = w.with_accounts();
+            let all = accounts().into_iter().map(|account| {
+                let ids = account.characters.into_iter().map(|c| c.account_id);
+                (account.sub, ids.collect())
+            });
+            let all = all.collect();
+            w.harness.state_mut().prefs.hidden_characters = all;
+            w.harness.run_steps(3);
+            assert!(w.sees("All characters are hidden"));
+            check(&w, "all hidden");
+            w.harness.state_mut().prefs.hidden_characters.clear();
+            w.harness.run_steps(3);
             check(&w, "with accounts");
             w.click("Dragonwilds");
             check(&w, "Dragonwilds");

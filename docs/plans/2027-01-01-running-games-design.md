@@ -21,8 +21,9 @@ is thrown away. A game that hangs can only be ended outside Lodestone.
 
 - It always asks first, in the place of the row: "Stop RuneLite? Stonecutter stops playing at once." with **Keep playing**
   and **Stop game**.
-- The game first gets the chance to close by itself. After 10 seconds it is ended. Until then the row says "Stopping…".
-  (5 seconds at first. RuneLite itself takes up to 10 to save when its window closes.)
+- The game first gets the chance to close by itself. After 20 seconds it is ended. Until then the row says "Stopping…".
+  (5 seconds at first. RuneLite itself takes up to 10 to save when its window closes. While the character is logged in it
+  first asks the user, so after a second and a half Lodestone brings the game to the front and says to choose OK.)
 - Only the game's own programs are ended, never a browser that was opened from it.
 - A stopped game is never reported as a game that stopped by itself.
 
@@ -98,7 +99,7 @@ its normal end is known.
 
 ## Left as it is
 
-- When Lodestone closes within ten seconds after Stop, a game that hangs goes on. Ending it at once would also end a
+- When Lodestone closes within twenty seconds after Stop, a game that hangs goes on. Ending it at once would also end a
   RuneLite that is still saving.
 - A RuneLite on a Mac that went on after Lodestone closed: its log here has only what its launcher said. The rest is in
   RuneLite's own logs, together with that of all other characters.

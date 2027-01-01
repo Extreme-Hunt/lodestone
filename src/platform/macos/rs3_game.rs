@@ -677,11 +677,14 @@ mod tests {
         let game = crate::clients::launch::spawn_detached(helper).unwrap();
         said(&s.home);
         game.stop.stop();
-        assert!(game.wait(|| {}).stopped);
+        let ended = game.wait(|| {});
+        assert!(ended.stopped);
+        let how = ended.failure.map_or(String::new(), |f| f.status);
+        assert!(!how.contains("signal"), "the helper was ended: {how}");
         until("everything ends", || {
             programs_in(s.dir.path()).unwrap().is_empty()
         });
-        // The helper wasn't ended: it has cleared up.
+        // It has cleared up too.
         assert!(!s.has_game());
     }
 

@@ -51,6 +51,43 @@ impl LodestoneApp {
         self.gear(ui, inside);
         let left = self.accounts_button(ui, inside);
         self.view_button(ui, inside, left, wide || simple);
+        let edge = bar.with_min_y(bar.bottom() - EDGE);
+        ui.painter().rect_filled(edge, 0.0, theme::now().frame);
+    }
+
+    /// On the edge, the stone between two compass needles: a lodestone is what
+    /// the first compasses were made with. They hang over what is below the
+    /// bar. With a banner the symbol is in the stone, which is larger when
+    /// nothing is right below it.
+    pub(super) fn ornament(&mut self, ui: &egui::Ui, bar: Rect, has_room: bool) {
+        let painter = ui.painter();
+        let center = bar.with_min_y(bar.bottom() - EDGE).center();
+        let size = match self.prefs.god {
+            Some(_) if has_room => 24.0,
+            _ => 13.5,
+        };
+        let shape = |points: Vec<Pos2>, color, stroke| {
+            painter.add(Shape::convex_polygon(points, color, stroke));
+        };
+        for side in [-1.0, 1.0] {
+            for (half, color) in [-4.5, 4.5].into_iter().zip(theme::now().needle) {
+                // From under the frame.
+                let needle = [(-2.7, 0.0), (7.0, half), (72.5, 0.0)];
+                let needle = needle.map(|(x, y)| center + vec2((size + x) * side, y));
+                shape(needle.to_vec(), color, Stroke::NONE);
+            }
+        }
+        let corner = |n: i32| center + size * egui::Vec2::angled((n as f32 + 0.5) * TAU / 6.0);
+        let corners = (0..6).map(corner).collect();
+        let frame = Stroke::new(1.8, theme::now().needle[0]);
+        let Some(god) = self.prefs.god else {
+            shape(corners, Color32::from_gray(0x1B), frame);
+            return cube(painter, center, 0.2);
+        };
+        let cloth = theme::hex(god.colors().cloth);
+        shape(corners, theme::mix(cloth, Color32::BLACK, 0.45), frame);
+        let space = Rect::from_center_size(center, egui::Vec2::splat(size * 1.25));
+        self.god_in_stone(painter, space, god);
     }
 
     /// Returns where the next one starts.
@@ -336,38 +373,6 @@ fn link_color(response: &egui::Response) -> Color32 {
     }
 }
 
-/// The edge, and on it the stone between two compass needles: a
-/// lodestone is what the first compasses were made with. They hang over what is
-/// below the bar.
-pub fn ornament(ui: &egui::Ui, bar: Rect, has_room: bool) {
-    let painter = ui.painter();
-    let edge = bar.with_min_y(bar.bottom() - EDGE);
-    painter.rect_filled(edge, 0.0, theme::now().frame);
-    if !has_room {
-        return;
-    }
-    let center = edge.center();
-    let shape = |points: Vec<Pos2>, color, stroke| {
-        painter.add(Shape::convex_polygon(points, color, stroke));
-    };
-    for side in [-1.0, 1.0] {
-        for (half, color) in [(-4.5, theme::now().gold), (4.5, theme::now().shaded_gold)] {
-            // From under the frame.
-            let needle = [(10.8, 0.0), (20.5, half), (86.0, 0.0)];
-            let needle = needle.map(|(x, y)| center + vec2(x * side, y));
-            shape(needle.to_vec(), color, Stroke::NONE);
-        }
-    }
-    let corner = |n: i32| center + 13.5 * egui::Vec2::angled((n as f32 + 0.5) * TAU / 6.0);
-    let frame = Stroke::new(1.8, theme::now().gold);
-    shape(
-        (0..6).map(corner).collect(),
-        Color32::from_gray(0x1B),
-        frame,
-    );
-    cube(painter, center, 0.2);
-}
-
 /// Three lines with a dot in front.
 fn paint_list(painter: &egui::Painter, center: Pos2, color: Color32) {
     for y in [-6.0, 0.0, 6.0] {
@@ -397,7 +402,7 @@ fn paint_gear(painter: &egui::Painter, center: Pos2, color: Color32) {
 }
 
 /// The app icon's stone.
-fn cube(painter: &egui::Painter, center: Pos2, scale: f32) {
+pub(super) fn cube(painter: &egui::Painter, center: Pos2, scale: f32) {
     let at = |(x, y): (f32, f32)| center + (vec2(x, y) - vec2(100.0, 91.0)) * scale;
     for (points, color) in [
         ([(100.0, 46.0), (64.0, 68.0), (100.0, 92.0)], 0xE6C877),

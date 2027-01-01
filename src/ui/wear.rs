@@ -8,17 +8,14 @@ use std::sync::LazyLock;
 use eframe::egui::epaint::Mesh;
 use eframe::egui::{Color32, Painter, Pos2, Rect, Vec2, lerp, pos2, vec2};
 
-use super::theme::hex;
+use super::theme::{self, hex};
 
 /// The size that the places below are for. Another face stretches them.
 const FACE: Vec2 = vec2(238.0, 56.0);
 /// How wide the light edge around the face is.
 pub const RIM: f32 = 2.0;
-/// Shadow and light of a scratch or a crack.
-const DARK: Color32 = hex(0x4A2C08);
+/// The light side of a scratch or a crack.
 const LIGHT: Color32 = hex(0xFFF3CF);
-/// Where the edge is rubbed.
-const RUBBED: Color32 = hex(0x7D4808);
 
 /// Brings the picture to the wear calmly, also after a jump.
 pub struct Wearing {
@@ -40,7 +37,7 @@ impl Wearing {
 
 /// A colour of the button, duller the more it is worn.
 pub fn dull(color: Color32, wear: f32) -> Color32 {
-    color.lerp_to_gamma(hex(0x8A7350), 0.27 * wear)
+    theme::mix(color, theme::now().play.dull, 0.27 * wear)
 }
 
 /// So much in the middle of `FACE` is free of cracks.
@@ -61,12 +58,13 @@ pub fn on_face(painter: &Painter, face: Rect, wear: f32, strength: f32) {
         return;
     }
     let ink = Ink::new(painter, face);
+    let dark = theme::now().play.crack;
     let mut mesh = Mesh::default();
     for patch in &PATCHES {
         ink.patch(&mut mesh, patch, wear * strength);
     }
     for (scratch, grown) in scratches(wear) {
-        for (by, color) in [(vec2(0.3, 0.6), LIGHT), (Vec2::ZERO, DARK)] {
+        for (by, color) in [(vec2(0.3, 0.6), LIGHT), (Vec2::ZERO, dark)] {
             ink.ribbon(
                 &mut mesh,
                 scratch,
@@ -78,7 +76,7 @@ pub fn on_face(painter: &Painter, face: Rect, wear: f32, strength: f32) {
     for crack in cracks(wear) {
         for (by, color) in [
             (vec2(0.5, 0.7), LIGHT.gamma_multiply(0.3 * strength)),
-            (Vec2::ZERO, DARK.gamma_multiply(0.74 * strength)),
+            (Vec2::ZERO, dark.gamma_multiply(0.74 * strength)),
         ] {
             ink.ribbon(&mut mesh, &crack, by, color);
         }
@@ -89,7 +87,7 @@ pub fn on_face(painter: &Painter, face: Rect, wear: f32, strength: f32) {
 /// Over the light edge around `face`, before the face is painted.
 pub fn on_rim(painter: &Painter, face: Rect, wear: f32) {
     let ink = Ink::new(painter, face);
-    let color = RUBBED.gamma_multiply(0.3 + 0.22 * wear);
+    let color = theme::now().play.rubbed.gamma_multiply(0.3 + 0.22 * wear);
     let mut mesh = Mesh::default();
     for spot in rubbed(wear) {
         ink.rub(&mut mesh, &spot, color);
@@ -274,28 +272,28 @@ struct Patch {
     /// In 0 to 1.
     center: Pos2,
     half: Vec2,
-    color: Color32,
+    is_light: bool,
     /// When it is old.
     strength: f32,
 }
 
-const fn patch(x: f32, y: f32, half: Vec2, color: Color32, strength: f32) -> Patch {
+const fn patch(x: f32, y: f32, half: Vec2, is_light: bool, strength: f32) -> Patch {
     Patch {
         center: pos2(x, y),
         half,
-        color,
+        is_light,
         strength,
     }
 }
 
 const PATCHES: [Patch; 6] = [
-    patch(0.0, 1.0, vec2(96.0, 46.0), DARK, 0.36),
-    patch(1.0, 0.0, vec2(90.0, 44.0), DARK, 0.32),
-    patch(1.0, 1.0, vec2(50.0, 26.0), DARK, 0.2),
-    patch(0.0, 0.0, vec2(46.0, 22.0), DARK, 0.17),
-    patch(0.7, 1.0, vec2(56.0, 20.0), DARK, 0.17),
+    patch(0.0, 1.0, vec2(96.0, 46.0), false, 0.36),
+    patch(1.0, 0.0, vec2(90.0, 44.0), false, 0.32),
+    patch(1.0, 1.0, vec2(50.0, 26.0), false, 0.2),
+    patch(0.0, 0.0, vec2(46.0, 22.0), false, 0.17),
+    patch(0.7, 1.0, vec2(56.0, 20.0), false, 0.17),
     // Where most clicks are, it shines a little.
-    patch(0.5, 0.42, vec2(94.0, 26.0), LIGHT, 0.15),
+    patch(0.5, 0.42, vec2(94.0, 26.0), true, 0.15),
 ];
 
 // ---- The edge ----
@@ -446,7 +444,12 @@ impl Ink {
         const STEPS: u32 = 32;
         let first = mesh.vertices.len() as u32;
         let center = (patch.center.to_vec2() * FACE).to_pos2();
-        let color = patch.color.gamma_multiply(patch.strength * wear);
+        let color = if patch.is_light {
+            LIGHT
+        } else {
+            theme::now().play.crack
+        };
+        let color = color.gamma_multiply(patch.strength * wear);
         mesh.colored_vertex(self.place(center), color);
         for n in 0..STEPS {
             let out = Vec2::angled(TAU * n as f32 / STEPS as f32) * patch.half;

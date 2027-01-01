@@ -66,7 +66,8 @@ button is above the choices, because the settings cover the real one.
 - **Pictures** in `assets/gods`: one grey cloth, one grey wall and 38 symbols, together less than 1 MB. The grey ones are
   coloured while painting, so there is no picture per god. Only the symbol in use is unpacked, and the whole row only
   while its page is open.
-- **`ui/gods.rs`** (new): the list of gods with their three colours (symbol, cloth, wall), and the pictures.
+- **`gods.rs`** (new): the list of gods with their three colours (symbol, cloth, wall) and their symbols.
+  **`ui/gods.rs`** (new) paints them.
 - **`ui/theme.rs`**: `now()` returns a palette that belongs to the theme, the god and the style together. Computed when
   one of them changes, not on every frame. Everything that already asks `theme::now()` follows by itself; the fixed
   colours in `surface.rs` for bars, buttons and Play move into the palette.

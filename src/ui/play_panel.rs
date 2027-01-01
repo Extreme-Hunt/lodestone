@@ -3,7 +3,7 @@
 use eframe::egui::accesskit::Role;
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Margin, Popup, PopupCloseBehavior, Rect, RichText,
-    ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    ScrollArea, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
 use super::app::{Dialog, LodestoneApp, Play, Task, utc_clock};
@@ -29,11 +29,20 @@ impl LodestoneApp {
         painter.rect_filled(panel, 0.0, now.plate);
         let left = panel.with_max_x(panel.left() + 2.0);
         painter.rect_filled(left, 0.0, now.frame);
-        let title = panel.with_max_y(panel.top() + TITLE);
-        surface::bar(painter, title.with_min_x(left.right()));
-        let line = Stroke::new(2.0, now.frame);
-        painter.hline(panel.x_range(), title.bottom(), line);
-        ScrollArea::vertical()
+        // Painted last, when it is known where there is room for the symbol.
+        let cloth = painter.add(Shape::Noop);
+        let god = self.prefs.god;
+        if god.is_none() {
+            let title = panel.with_max_y(panel.top() + TITLE);
+            surface::bar(painter, title.with_min_x(left.right()));
+            let line = Stroke::new(2.0, now.frame);
+            painter.hline(panel.x_range(), title.bottom(), line);
+        }
+        let on_cloth = |ui: &mut Ui, draw: &mut dyn FnMut(&mut Ui)| match god {
+            Some(_) => theme::on_cloth(|| draw(ui)),
+            None => draw(ui),
+        };
+        let shown = ScrollArea::vertical()
             .auto_shrink(false)
             .content_margin(Margin {
                 left: 16,
@@ -43,13 +52,15 @@ impl LodestoneApp {
             })
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                self.game_title(ui);
+                on_cloth(ui, &mut |ui| self.game_title(ui));
                 ui.add_space(28.0);
                 // Dragonwilds has no servers of Jagex; it keeps the space.
                 let size = vec2(ui.available_width(), 22.0);
                 let (line, _) = ui.allocate_exact_size(size, Sense::hover());
                 if self.prefs.game != Game::Dragonwilds {
-                    self.status(ui, self.prefs.game, line, Align::Center, false);
+                    on_cloth(ui, &mut |ui| {
+                        self.status(ui, self.prefs.game, line, Align::Center, false);
+                    });
                 }
                 ui.add_space(14.0);
                 egui::Frame::new()
@@ -59,9 +70,21 @@ impl LodestoneApp {
                     .inner_margin(15)
                     .show(ui, |ui| self.play_card(ui));
                 ui.add_space(12.0);
-                self.links(ui);
-                self.running_now(ui, panel.bottom() - 20.0);
+                on_cloth(ui, &mut |ui| self.links(ui));
+                let free = ui.cursor().top();
+                let mut until = panel.bottom();
+                on_cloth(ui, &mut |ui| {
+                    until = self.running_now(ui, panel.bottom() - 20.0);
+                });
+                free..=until
             });
+        if let Some(god) = god {
+            let side = panel.with_min_x(left.right());
+            let free = side
+                .with_min_y(*shown.inner.start())
+                .with_max_y(shown.inner.end().min(panel.bottom()));
+            self.hang_cloth(&ui.painter().clone(), cloth, side, free, god);
+        }
     }
 
     fn game_title(&self, ui: &mut Ui) {
@@ -332,13 +355,15 @@ impl LodestoneApp {
         }
     }
 
-    /// At the bottom when there is room, else after the rest.
-    fn running_now(&mut self, ui: &mut Ui, bottom: f32) {
+    /// At the bottom when there is room, else after the rest. Returns where it
+    /// starts.
+    fn running_now(&mut self, ui: &mut Ui, bottom: f32) -> f32 {
         if self.running.is_empty() {
-            return;
+            return bottom;
         }
         let height = 26.0 + 30.0 * self.running.len() as f32;
         ui.add_space((bottom - height - ui.cursor().top()).max(16.0));
+        let top = ui.cursor().top();
         let title = RichText::new("Running now")
             .font(theme::semibold(16.0))
             .color(theme::now().gold);
@@ -386,6 +411,7 @@ impl LodestoneApp {
         if let Some((client, front)) = clicked {
             self.show_game(client, &front);
         }
+        top
     }
 }
 
@@ -421,6 +447,7 @@ pub(super) fn choices(ui: &mut Ui, label: &str, all: &[(&str, &str)], now: usize
     let room = row.width() - GAP * (count - 1.0);
     let widest = texts.iter().map(|t| t.size().x).fold(0.0, f32::max);
     let together: f32 = texts.iter().map(|t| t.size().x).sum();
+    let works = widgets::is_available(ui);
     let mut left = row.left();
     let mut chosen = None;
     for (n, text) in texts.into_iter().enumerate() {
@@ -434,9 +461,13 @@ pub(super) fn choices(ui: &mut Ui, label: &str, all: &[(&str, &str)], now: usize
         left += width + GAP;
         let (name, short) = all[n];
         let spoken = format!("{label}: {name}");
-        let button = widgets::area(ui, part, (label, n), &spoken);
+        let button = widgets::area_when(ui, works, part, (label, n), &spoken);
         widgets::chosen(&button, Role::RadioButton, n == now);
-        let color = surface::choice(ui.painter(), part, n == now, button.hovered());
+        let color = if works {
+            surface::choice(ui.painter(), part, n == now, button.hovered())
+        } else {
+            surface::button(ui.painter(), part, surface::Kind::Unavailable, false)
+        };
         let at = part.center() - text.size() / 2.0;
         ui.painter()
             .galley_with_override_text_color(at, text, color);

@@ -68,6 +68,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P55 | Flatpak: install a newer file over it | the accounts and settings are still there | n/a | |
 | P56 | Settings, General, Play button: choose each look, then Wears with use and Quickly; start a few games from Home and from Quick launch; restart Lodestone | every change is smooth and the example shows it too; Play is as worn after the restart | | |
 | P57 | Set the system to show less movement, restart Lodestone and choose another look | it changes at once | | |
+| P58 | Settings, God banner: choose a few gods, with both styles and in both themes; look at Home and Quick launch; restart Lodestone | the banner, the wall and the stone below the top bar change at once and everything stays easy to read; the same banner hangs after the restart | | |
+| P59 | With a banner: make the window as small and as large as it goes, start a game, then choose None | the symbol is whole or left out, no button moves, and your own background is back | | |
 
 ## macOS: setup checks
 

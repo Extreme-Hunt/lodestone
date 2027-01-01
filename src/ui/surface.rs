@@ -7,7 +7,7 @@ use eframe::egui::epaint::{Mesh, StrokeKind};
 use eframe::egui::layers::ShapeIdx;
 use eframe::egui::{self, Color32, Painter, Rect, Shape, Stroke, Vec2, vec2};
 
-use super::theme::{self, hex};
+use super::theme::{self, Face, hex};
 use super::{wear, widgets};
 use crate::preferences::Theme;
 
@@ -17,12 +17,11 @@ fn is_old_school() -> bool {
 
 /// Behind the tabs and behind titles.
 pub fn bar(painter: &Painter, rect: Rect) {
+    let [top, bottom] = theme::now().bar;
+    widgets::gradient(painter, rect, top, bottom);
     if is_old_school() {
-        let now = theme::now();
-        widgets::gradient(painter, rect, now.card, now.plate);
         return;
     }
-    widgets::gradient(painter, rect, hex(0x36332D), hex(0x211F1B));
     let light = rect.with_max_y(rect.top() + 1.0);
     painter.rect_filled(light, 0.0, Color32::from_white_alpha(20));
 }
@@ -52,14 +51,14 @@ pub fn tab(painter: &Painter, rect: Rect, is_open: bool, is_hot: bool) {
     }
     if is_old_school() {
         if is_open {
-            painter.rect_filled(rect, 0.0, hex(0x30281E));
+            painter.rect_filled(rect, 0.0, now.open_tab);
             let line = rect.with_min_y(rect.bottom() - 4.0);
             painter.rect_filled(line, 0.0, now.gold);
         }
         return;
     }
     if is_open {
-        painter.rect_filled(rect, 0.0, now.card);
+        painter.rect_filled(rect, 0.0, now.open_tab);
         let line = rect.with_max_y(rect.top() + 3.0);
         painter.rect_filled(line, 0.0, now.gold);
     }
@@ -80,33 +79,31 @@ pub enum Kind {
 /// Returns the colour of its text.
 pub fn button(painter: &Painter, rect: Rect, kind: Kind, is_hot: bool) -> Color32 {
     let now = theme::now();
+    let Face {
+        top,
+        bottom,
+        edge,
+        text,
+    } = match (kind, is_hot) {
+        (Kind::Main, true) => now.main_hot,
+        (Kind::Main, false) => now.main,
+        (Kind::Other, true) => now.other_hot,
+        (Kind::Other, false) => now.other,
+        (Kind::Unavailable, _) => now.unavailable,
+    };
     if is_old_school() {
-        let (fill, edge, text) = match (kind, is_hot) {
-            (Kind::Main, true) => (hex(0x3E3828), now.frame_hover, now.title),
-            (Kind::Main, false) => (hex(0x30281E), now.frame_hover, now.title),
-            (Kind::Other, true) => (now.plate_hover, now.frame_hover, now.title),
-            (Kind::Other, false) => (now.card, now.field_stroke, now.soft_text),
-            (Kind::Unavailable, _) => (now.plate, now.fixed_stroke, now.soft_text),
-        };
         let edge = Stroke::new(1.0, edge);
-        painter.rect(rect, 3.0, fill, edge, StrokeKind::Inside);
+        painter.rect(rect, 3.0, top, edge, StrokeKind::Inside);
         return text;
     }
-    let (top, bottom, edge, text) = match (kind, is_hot) {
-        (Kind::Main, true) => (0x8A5E3C, 0x4A2F20, 0xF0C97F, 0xFFF3D8),
-        (Kind::Main, false) => (0x6B4730, 0x38241A, 0xB4935A, 0xFFDFA0),
-        (Kind::Other, true) => (0x46413A, 0x2C2823, 0xC9A766, 0xFFF3D8),
-        (Kind::Other, false) => (0x35312B, 0x211E1A, 0x7A6238, 0xE9BE78),
-        (Kind::Unavailable, _) => (0x2A2620, 0x211E1A, 0x40372A, 0xD0C8BA),
-    };
     painter.rect_filled(rect, 3.0, hex(0x0B0906));
     let face = rect.shrink(1.0);
-    painter.rect_filled(face, 2.0, hex(edge));
+    painter.rect_filled(face, 2.0, edge);
     let face = face.shrink(1.0);
-    widgets::gradient(painter, face, hex(top), hex(bottom));
+    widgets::gradient(painter, face, top, bottom);
     let light = face.with_max_y(face.top() + 1.0);
     painter.rect_filled(light, 0.0, Color32::from_white_alpha(38));
-    hex(text)
+    text
 }
 
 /// One of a row of choices.
@@ -132,37 +129,33 @@ pub fn play(
     text_width: f32,
 ) -> Color32 {
     let now = theme::now();
+    let face = if is_hot { now.play.hot } else { now.play.face };
     let left_over = |face: Rect| {
         progress.map(|done| face.with_min_x(face.left() + face.width() * done.clamp(0.0, 1.0)))
     };
     if is_old_school() {
-        let fill = hex(if is_hot { 0x3E3828 } else { 0x30281E });
-        let edge = if is_lit {
-            now.frame_hover
-        } else {
-            now.fixed_stroke
-        };
+        let edge = if is_lit { face.edge } else { now.fixed_stroke };
         let edge = Stroke::new(2.0, edge);
-        painter.rect(rect, 3.0, fill, edge, StrokeKind::Inside);
+        painter.rect(rect, 3.0, face.top, edge, StrokeKind::Inside);
         if let Some(left) = left_over(rect.shrink(2.0)) {
-            painter.rect_filled(left, 0.0, now.card);
+            painter.rect_filled(left, 0.0, now.play.left);
         }
-        return if is_lit { now.title } else { now.soft_text };
+        return if is_lit { face.text } else { now.soft_text };
     }
-    let (top, bottom, edge) = match (is_lit, is_hot) {
-        (false, _) => (0x9A8F78, 0x877C66, 0xB5AA92),
-        (true, true) => (0xFFE58A, 0xEDB23A, 0xFFF6CC),
-        (true, false) => (0xF9D25F, 0xD8962A, 0xFFF0B0),
+    let (top, bottom, edge) = if is_lit {
+        (face.top, face.bottom, face.edge)
+    } else {
+        (hex(0x9A8F78), hex(0x877C66), hex(0xB5AA92))
     };
-    let dull = |color| wear::dull(hex(color), wear);
-    painter.rect_filled(rect, 2.0, hex(0x5A3A0E));
+    let dull = |color| wear::dull(color, wear);
+    painter.rect_filled(rect, 2.0, now.play.outline);
     let face = rect.shrink(1.0);
     painter.rect_filled(face, 1.0, dull(edge));
     let face = face.shrink(wear::RIM);
     wear::on_rim(painter, face, wear);
     widgets::gradient(painter, face, dull(top), dull(bottom));
     if let Some(left) = left_over(face) {
-        painter.rect_filled(left, 0.0, dull(0xA98A50));
+        painter.rect_filled(left, 0.0, dull(now.play.left));
     }
     let strength = wear::strength(text_width, face.width());
     wear::on_face(painter, face, wear, strength);
@@ -192,7 +185,7 @@ pub fn field(painter: &Painter, rect: Rect, is_menu: bool, is_hot: bool) {
     let arrow = rect.with_min_x(rect.right() - ARROW);
     if !is_old_school() {
         let inside = arrow.shrink(1.0);
-        widgets::gradient(painter, inside, hex(0x3A2C22), hex(0x211813));
+        widgets::gradient(painter, inside, now.arrow[0], now.arrow[1]);
         painter.vline(arrow.left(), inside.y_range(), stroke);
     }
     widgets::chevron(painter, arrow.center(), now.gold);
@@ -214,7 +207,7 @@ pub fn close(painter: &Painter, rect: Rect, is_hot: bool) {
 /// The open page in the list of the settings.
 pub fn open_page(painter: &Painter, rect: Rect) {
     if is_old_school() {
-        painter.rect_filled(rect, 0.0, hex(0x30281E));
+        painter.rect_filled(rect, 0.0, theme::now().open_tab);
         let line = rect.with_max_x(rect.left() + 4.0);
         painter.rect_filled(line, 0.0, theme::now().link);
     } else {

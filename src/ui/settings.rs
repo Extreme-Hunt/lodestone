@@ -29,6 +29,7 @@ const CHECK_SECONDS: f64 = 1.0;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Page {
     General,
+    God,
     Characters,
     SimpleView,
     StartAndClose,
@@ -39,8 +40,9 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, &str); 9] = [
+const PAGES: [(Page, &str); 10] = [
     (Page::General, "General"),
+    (Page::God, "God banner"),
     (Page::Characters, "Characters"),
     (Page::SimpleView, "Quick launch"),
     (Page::StartAndClose, "Startup and closing"),
@@ -146,7 +148,7 @@ fn choose<T: Copy + PartialEq>(ui: &mut Ui, label: &str, all: &[(T, &str)], valu
 }
 
 /// An explanation.
-fn small(text: impl Into<String>) -> RichText {
+pub(super) fn small(text: impl Into<String>) -> RichText {
     let font = theme::regular(14.0);
     RichText::new(text).font(font).color(theme::now().weak_text)
 }
@@ -204,6 +206,7 @@ impl LodestoneApp {
             });
             pane(ui, right, PAGES[page as usize].1, |ui| match page {
                 Page::General => self.general(ui),
+                Page::God => self.god_page(ui),
                 Page::Characters => self.characters(ui),
                 Page::SimpleView => self.simple_view_page(ui),
                 Page::StartAndClose => self.start_and_close(ui),
@@ -392,7 +395,7 @@ impl LodestoneApp {
         ];
         choose(ui, "Theme", &themes, &mut self.prefs.theme);
         if self.prefs.theme != before.theme {
-            theme::apply(ui.ctx(), self.prefs.theme);
+            theme::apply(ui.ctx(), &self.prefs);
             ui.ctx().request_repaint();
         }
         ui.add_space(12.0);
@@ -484,6 +487,15 @@ impl LodestoneApp {
     }
 
     fn backgrounds(&mut self, ui: &mut Ui) {
+        if let Some(god) = self.prefs.god {
+            let text = format!(
+                "The banner of {} brings its own wall. Your background comes back when you choose \
+                 None under God banner.",
+                god.name()
+            );
+            ui.label(small(text));
+            ui.add_space(10.0);
+        }
         let width = (ui.available_width() - 24.0) / 3.0;
         for row in Background::ALL.chunks(3) {
             ui.horizontal(|ui| {
@@ -854,7 +866,8 @@ impl LodestoneApp {
         ui.add_space(8.0);
         let credits = "Castle wall and Torchlit ruin are made from free textures by Poly Haven. \
                        The lettering is Noto Sans and Cinzel, under the SIL Open Font License, and \
-                       the free RuneScape fonts by RuneStar.";
+                       the free RuneScape fonts by RuneStar. The symbols of the gods are Jagex’s \
+                       artwork, or drawn after it.";
         ui.label(small(credits));
     }
 

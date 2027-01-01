@@ -11,6 +11,9 @@ You choose the theme in **Settings**, under **General**. In the RuneScape theme 
 with every game you start, until it is new again next month. There you also choose how fast that goes, or one look that
 stays, from new to old.
 
+Under **God banner** you can hang the banner of your god next to Play, out of 38. With the style **Temple** the whole
+window takes its colours.
+
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
 a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.
 
@@ -289,6 +292,10 @@ need to include that of the loader.
   Bold 12 by [RuneStar](https://github.com/RuneStar/fonts) (CC0), with curly quotes, an en dash and an ellipsis added.
 - Castle wall, Torchlit ruin and its other colours: made from `japanese_stone_wall` and `broken_wall` by
   [Poly Haven](https://polyhaven.com), free for any use (CC0).
+- The god banners, in `assets/gods`: the cloth and the wall come from
+  [god-banners](https://github.com/Extreme-Hunt/god-banners). The symbols are Jagex's artwork, or drawn after it, and that
+  of Mah follows [a fan design](https://www.reddit.com/r/runescape/comments/lj5hsd/). The licence of Lodestone doesn't
+  cover the symbols.
 
 Lodestone is not made or endorsed by Jagex. News pictures and the official backgrounds
 belong to their makers and are loaded from their own sites, never shipped with Lodestone.

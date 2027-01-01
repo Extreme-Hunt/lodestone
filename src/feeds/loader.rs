@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use image::RgbImage;
+use image::{RgbImage, RgbaImage};
 use url::Url;
 
 use super::news::{self, Post};
@@ -18,6 +18,7 @@ use super::servers::{self, Servers};
 use super::update::{self, Version};
 use super::{Game, pictures};
 use crate::clients::download::{Reply, Web, sha256_hex};
+use crate::gods::God;
 use crate::preferences::Background;
 use crate::{files, log, platform};
 
@@ -36,6 +37,24 @@ const OFFICIAL_TORCHES: &str =
     "https://rs.runescape.com/community-app/images/rs/backgrounds/rs-bg.webp";
 const CASTLE: &[u8] = include_bytes!("../../assets/backgrounds/castle.jpg");
 const RUIN: &[u8] = include_bytes!("../../assets/backgrounds/ruin.jpg");
+/// Grey: each god gives them its colours when they are painted.
+const CLOTH: &[u8] = include_bytes!("../../assets/gods/cloth.webp");
+const STONE: &[u8] = include_bytes!("../../assets/gods/wall.webp");
+/// Twice as wide as a banner in the settings.
+const SMALL_CLOTH: u32 = 170;
+/// Twice as wide as a symbol there.
+const SMALL_SYMBOL: u32 = 112;
+
+/// What the banner of a god is made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Piece {
+    Wall,
+    Cloth,
+    Symbol(God),
+    /// For the settings. A large picture looks rough when it is made this small.
+    SmallCloth,
+    SmallSymbol(God),
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Want {
@@ -51,6 +70,7 @@ pub enum Want {
     Preview(Background),
     /// The user's own picture: copies it, then answers with the wall.
     NewWall(PathBuf),
+    God(Piece),
 }
 
 pub enum Got {
@@ -59,6 +79,8 @@ pub enum Got {
     Servers(Servers),
     Update(Version),
     Picture(RgbImage),
+    /// With a transparent background.
+    Symbol(RgbaImage),
     /// The user's own picture is fine, but there is no room for a copy.
     NotSaved,
 }
@@ -133,7 +155,7 @@ impl Loader {
         // Fails only when all threads are gone; then nothing can be loaded.
         let is_local = match &want {
             Want::Wall(wall) | Want::Preview(wall) => !wall.is_official(),
-            Want::NewWall(_) => true,
+            Want::NewWall(_) | Want::God(_) => true,
             Want::News(_)
             | Want::Notice(_)
             | Want::Servers(_)
@@ -225,6 +247,7 @@ impl Sources {
             Want::Wall(wall) => self.wall(*wall, WALL_WIDTH).map(Got::Picture),
             Want::Preview(wall) => self.wall(*wall, PREVIEW_WIDTH).map(Got::Picture),
             Want::NewWall(path) => self.copy_wall(path),
+            Want::God(piece) => god(*piece),
         }
     }
 
@@ -323,6 +346,27 @@ fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         platform::create_private_dir(dir)?;
     }
     files::replace(path, bytes)
+}
+
+fn god(piece: Piece) -> Option<Got> {
+    let symbol = |god: God, side: u32| {
+        let symbol = image::load_from_memory(god.symbol());
+        let symbol = symbol.inspect_err(|e| log::note("reading the symbol of a god", e));
+        let symbol = symbol.ok()?.into_rgba8();
+        if symbol.width().max(symbol.height()) <= side {
+            return Some(Got::Symbol(symbol));
+        }
+        let symbol = image::DynamicImage::from(symbol);
+        let small = symbol.resize(side, side, image::imageops::FilterType::Triangle);
+        Some(Got::Symbol(small.into_rgba8()))
+    };
+    match piece {
+        Piece::Wall => pictures::read(STONE, WALL_WIDTH).map(Got::Picture),
+        Piece::Cloth => pictures::read(CLOTH, WALL_WIDTH).map(Got::Picture),
+        Piece::SmallCloth => pictures::read(CLOTH, SMALL_CLOTH).map(Got::Picture),
+        Piece::Symbol(god) => symbol(god, u32::MAX),
+        Piece::SmallSymbol(god) => symbol(god, SMALL_SYMBOL),
+    }
 }
 
 /// The ruin with its colours turned by some degrees.
@@ -473,6 +517,25 @@ mod tests {
             assert!(sources.get(&Want::Wall(wall)).is_none());
         }
         assert_eq!(asked.load(Ordering::SeqCst), 2, "only the official ones");
+    }
+
+    #[test]
+    fn a_banner_needs_no_internet() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sources, asked) = sources(dir.path(), b"");
+        let size = |piece| match sources.get(&Want::God(piece)) {
+            Some(Got::Picture(picture)) => picture.dimensions(),
+            Some(Got::Symbol(symbol)) => symbol.dimensions(),
+            _ => panic!("{piece:?}"),
+        };
+        assert_eq!(size(Piece::Wall), (1600, 770));
+        assert_eq!(size(Piece::Cloth), (584, 1556));
+        assert_eq!(size(Piece::SmallCloth).0, SMALL_CLOTH);
+        let (width, height) = size(Piece::Symbol(God::Saradomin));
+        assert_eq!(width.max(height), 320);
+        let (width, height) = size(Piece::SmallSymbol(God::Saradomin));
+        assert_eq!(width.max(height), SMALL_SYMBOL);
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
     }
 
     #[test]

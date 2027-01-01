@@ -29,6 +29,7 @@ use crate::feeds::news::Post;
 use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
+use crate::gods::{God, GodStyle};
 use crate::play_button::{Look, PlayButton, Renewal, Speed};
 use crate::preferences::{Background, Chosen, Lost, Preferences, Theme};
 use crate::settings::AccountEntry;
@@ -1609,6 +1610,7 @@ fn nothing_in_the_settings_is_cut_off() {
             let before = cut_off(&w);
             for page in [
                 "General",
+                "God banner",
                 "Characters",
                 "Quick launch",
                 "Startup and closing",
@@ -2363,6 +2365,121 @@ fn a_scroll_bar_in_the_settings_moves_nothing() {
     }
 }
 
+#[test]
+fn the_banner_of_a_god_is_chosen_in_the_settings() {
+    let mut w = Window::new().with_accounts();
+    let bronze = theme::now().main.top;
+    open_settings(&mut w, "God banner");
+    assert!(is_chosen(&w, "God: None"));
+    // There is nothing to choose a style for.
+    w.click("Style: Temple");
+    assert_eq!(w.preferences().god_style, GodStyle::Banner);
+    w.click("God: Breach");
+    assert_eq!(w.preferences().god, Some(God::Breach));
+    assert!(is_chosen(&w, "God: Breach") && !is_chosen(&w, "God: None"));
+    assert_ne!(theme::now().main.top, bronze);
+    let frame = theme::now().frame;
+    w.click("Style: Temple");
+    assert_eq!(w.preferences().god_style, GodStyle::Temple);
+    assert_ne!(theme::now().frame, frame);
+    w.scroll_and_click("God: Zaros (RS3)");
+    assert_eq!(w.preferences().god, Some(God::ZarosRs3));
+
+    // The background is only covered.
+    w.click("Background");
+    assert!(w.sees("The banner of Zaros (RS3) brings its own wall"));
+    w.click("Castle wall");
+    w.settle();
+    assert_eq!(w.preferences().background, Background::Castle);
+    w.click("God banner");
+    w.scroll_and_click("God: None");
+    assert_eq!(w.preferences().god, None);
+    assert_eq!(theme::now().main.top, bronze);
+    w.click("Background");
+    assert!(!w.sees("brings its own wall"));
+    assert_eq!(w.harness.state().wall_shown(), Some(Background::Castle));
+}
+
+/// A window with the banner of a god.
+fn with_god(god: God, style: GodStyle, prefs: Preferences) -> Window {
+    let prefs = Preferences {
+        god: Some(god),
+        god_style: style,
+        ..prefs
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web, ExampleWeb, SIZE, &prefs).with_accounts();
+    w.settle();
+    w
+}
+
+#[test]
+fn a_banner_moves_nothing_on_home_and_in_quick_launch() {
+    let sizes = [SIZE, vec2(1240.0, 1100.0), vec2(720.0, 560.0)];
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for size in sizes {
+            let places = |god: Option<God>| {
+                let prefs = Preferences {
+                    theme,
+                    god,
+                    ..Default::default()
+                };
+                let web = FakeWeb::default();
+                let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+                w.tell([game_started(1), Event::Idle]);
+                let on_home = [
+                    "Play",
+                    "Character: Stonecutter, Main#1234",
+                    "Game client: RuneLite",
+                    "Community website",
+                    "Account and character settings",
+                ]
+                .map(|name| w.harness.get_by_label(name).rect());
+                let cut = cut_off(&w);
+                w.click("Quick launch");
+                let row = w.harness.get_by_label("Play RuneLite as Copperling").rect();
+                (on_home, cut, row)
+            };
+            let without = places(None);
+            assert_eq!(places(Some(God::Saradomin)), without, "{theme:?} {size}");
+        }
+    }
+}
+
+#[test]
+fn only_the_pictures_that_are_shown_are_kept() {
+    let pieces = |w: &Window| {
+        let pictures = &w.harness.state().god_pictures;
+        assert!(pictures.values().all(|p| matches!(p, Picture::Ready(_))));
+        pictures.len()
+    };
+    let mut w = Window::new().with_accounts();
+    w.settle();
+    assert_eq!(pieces(&w), 0);
+    open_settings(&mut w, "God banner");
+    w.settle();
+    w.click("God: Armadyl");
+    w.click("God: Breach");
+    w.settle();
+    assert!(pieces(&w) > 10);
+    w.press(Key::Escape);
+    w.settle();
+    // The wall, the cloth, and the symbol there and in the top bar.
+    assert_eq!(pieces(&w), 4);
+    w.harness.state_mut().prefs.god = None;
+    w.harness.run_steps(3);
+    assert_eq!(pieces(&w), 0);
+    // While nothing changes there is nothing to do.
+    let mut w = with_god(God::Xeric, GodStyle::Temple, Preferences::default());
+    assert!(rest(&w) > Duration::ZERO);
+    // The page opens at the banner that hangs.
+    open_settings(&mut w, "God banner");
+    w.harness.run_steps(60);
+    let (xeric, style) = (w.harness.get_by_label("God: Xeric").rect(), "Style: Temple");
+    assert!(xeric.bottom() < w.harness.get_by_label(style).rect().top());
+    assert!(rest(&w) > Duration::ZERO);
+}
+
 /// Whether this one of several choices is the chosen one.
 fn is_chosen(w: &Window, name: &str) -> bool {
     // Home behind the settings can have the same one.
@@ -3030,6 +3147,54 @@ fn pictures_of_the_play_button() {
     shoot(&mut w, "play-settings-small");
     w.click("Theme: Old School");
     shoot(&mut w, "play-settings-old-school");
+}
+
+/// `cargo test pictures_of_the_gods -- --ignored` with LODESTONE_PICTURES set
+/// to a folder: some gods in every view.
+#[test]
+#[ignore = "writes pictures to look at"]
+fn pictures_of_the_gods() {
+    let Ok(folder) = std::env::var("LODESTONE_PICTURES") else {
+        return;
+    };
+    let folder = PathBuf::from(folder);
+    let shoot = |w: &mut Window, name: &str| {
+        w.settle();
+        w.harness.run_steps(10);
+        let picture = w.harness.render().unwrap();
+        picture.save(folder.join(format!("{name}.png"))).unwrap();
+    };
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for god in [
+            God::Saradomin,
+            God::Zamorak,
+            God::KreathTakla,
+            God::Breach,
+            God::MenaphitePantheon,
+            God::ZarosRs3,
+        ] {
+            for style in [GodStyle::Banner, GodStyle::Temple] {
+                let prefs = Preferences {
+                    theme,
+                    ..Default::default()
+                };
+                let mut w = with_god(god, style, prefs);
+                w.tell([game_started(1), Event::Idle]);
+                shoot(&mut w, &format!("{theme:?}-{god:?}-{style:?}"));
+                if god == God::Saradomin {
+                    w.click("Settings");
+                    w.click("God banner");
+                    shoot(&mut w, &format!("{theme:?}-page-{style:?}"));
+                    w.press(Key::Escape);
+                    w.harness.set_size(vec2(720.0, 560.0));
+                    shoot(&mut w, &format!("{theme:?}-small-{style:?}"));
+                    w.harness.set_size(SIMPLE_SIZE);
+                    w.click("Quick launch");
+                    shoot(&mut w, &format!("{theme:?}-quick-{style:?}"));
+                }
+            }
+        }
+    }
 }
 
 /// Makes the pictures in README.md. Nothing in them was made by Jagex.

@@ -69,7 +69,8 @@
      when Steam then doesn't open
    - [x] Play button: second round, three reviewers, against the list of concerns. A start that fails no longer counts
    - [ ] Play button: tried by hand (smoke test P56 and P57)
-   - [ ] Plan for the gods
-   - [ ] Gods: pictures, page in Settings, Banner and Temple
+   - [x] [Plan](plans/2027-01-01-gods-plan.md) for the gods
+   - [x] Gods: pictures, page in Settings, Banner and Temple
+   - [ ] Gods: tried by hand (smoke test P58 and P59)
    - [ ] Unrolling
    - [ ] Review, and tried on macOS, Windows and Linux

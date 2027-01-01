@@ -204,12 +204,13 @@ fn a_shortcut_that_fails_brings_the_window() {
     let mut w = window();
     let failed = || [Event::Error("No luck".into()), Event::Idle];
     // Who clicked in the window has it open.
-    w.harness.state_mut().start(Start {
+    let start = || Start {
         client: Client::RuneLite,
         sub: "a".into(),
         character_id: "1".into(),
         world: Default::default(),
-    });
+    };
+    w.harness.state_mut().start(start());
     assert!(!comes(&mut w, failed()));
     for _ in 0..2 {
         ask(&mut w, &[wish(Client::RuneLite, "1")]);
@@ -217,12 +218,55 @@ fn a_shortcut_that_fails_brings_the_window() {
     }
     ask(&mut w, &[wish(Client::RuneLite, "1")]);
     assert!(!comes(&mut w, [Event::Idle]));
-    assert!(!comes(&mut w, failed()), "that is about something else");
+    w.harness.state_mut().start(start());
+    assert!(!comes(&mut w, failed()), "this one was clicked here");
     // It doesn't even get to the start.
     let commands = [(Client::RuneLite, "no command".into())];
     w.harness.state_mut().prefs.launch_commands = commands.into();
     asked(&w, &[wish(Client::RuneLite, "1")]);
     assert!(comes(&mut w, []) && w.sees("The launch command in Settings"));
+    w.harness.state_mut().prefs.launch_commands.clear();
+    w.harness.state_mut().start(start());
+    assert!(!comes(&mut w, failed()));
+}
+
+#[test]
+fn a_failed_game_isnt_hidden_by_the_next() {
+    let mut w = window();
+    w.harness.state_mut().prefs.minimise_on_launch = true;
+    let both = [wish(Client::RuneLite, "1"), wish(Client::RuneLite, "2")];
+    ask(&mut w, &both);
+    w.tell([Event::Error("No luck".into()), Event::Idle]);
+    let hides = |w: &mut Window| {
+        w.events.send(running("2")).unwrap();
+        w.harness.step();
+        let output = &w.harness.output().viewport_output[&ViewportId::ROOT];
+        let hide = ViewportCommand::Minimized(true);
+        output.commands.contains(&hide)
+    };
+    assert!(!hides(&mut w) && w.sees("No luck"));
+    w.tell([closed(1)]);
+    w.harness.state_mut().message = None;
+    assert!(hides(&mut w));
+}
+
+#[test]
+fn nothing_else_replaces_an_error() {
+    let mut w = window();
+    w.tell([Event::Error("No luck".into()), running("1")]);
+    asked(&w, &vec![wish(Client::RuneLite, "1"); 2]);
+    assert!(comes(&mut w, []) && w.sees("No luck"));
+    w.harness.state_mut().task = Some(Task::Other);
+    asked(&w, &[wish(Client::RuneLite, "2")]);
+    assert!(comes(&mut w, []) && w.sees("No luck"));
+}
+
+#[test]
+fn a_worker_that_stops_during_a_start_brings_the_window() {
+    let mut w = window();
+    ask(&mut w, &[wish(Client::RuneLite, "1")]);
+    w.events = std::sync::mpsc::channel().0;
+    assert!(comes(&mut w, []) && w.sees("Something stopped working"));
 }
 
 #[test]

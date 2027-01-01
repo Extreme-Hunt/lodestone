@@ -32,6 +32,9 @@ const ASKED: &str = "asked";
 const OPEN: &str = "open";
 /// Before it is clear that the other one doesn't hear it.
 const HEARD_WITHIN: Duration = Duration::from_secs(2);
+/// Who asked and was ended can't take it back. Anybody else is done by then,
+/// also with a slow disk.
+const LEFT_AFTER: Duration = Duration::from_secs(20);
 /// What belongs in there is far shorter.
 const LONGEST: u64 = 200;
 
@@ -194,7 +197,7 @@ fn remove_old(folder: &Path) {
         let path = entry.path();
         let changed = entry.metadata().and_then(|about| about.modified());
         let age = changed.ok().and_then(|at| at.elapsed().ok());
-        if age.is_some_and(|age| age < HEARD_WITHIN) {
+        if age.is_some_and(|age| age < LEFT_AFTER) {
             continue;
         }
         if let Err(e) = files::remove(&path) {
@@ -264,7 +267,8 @@ pub fn summon(dir: &Path, wish: Option<&Wish>) -> bool {
         std::thread::sleep(Duration::from_millis(10));
     }
     // Only one of the two can have it.
-    files::patiently(|| std::fs::remove_file(&file)).is_err()
+    let taken_back = files::patiently(|| std::fs::remove_file(&file));
+    taken_back.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
 #[cfg(test)]

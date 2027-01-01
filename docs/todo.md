@@ -117,5 +117,5 @@
    - [x] Shortcuts on Windows, macOS and Linux, and the menus in the tray and the Dock
    - [x] README, CHANGELOG and smoke test
    - [x] Review: one reviewer, 2 important and 16 small points, all fixed but one that only the user's own programs could cause
-   - [ ] Second round
+   - [x] Second round: 1 important and 7 small points, all fixed
    - [ ] Tried by hand (smoke test P75 to P77, D13 and D14)

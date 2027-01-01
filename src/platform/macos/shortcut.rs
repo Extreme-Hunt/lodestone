@@ -143,7 +143,15 @@ mod tests {
         let wish = Wish::new(Client::RuneLite, "1").unwrap();
         let name = make_in(dir.path(), "/Lodestone.app", "A", &wish).unwrap();
         assert_eq!(name, "A 2");
-        assert_eq!(fs::read_dir(theirs).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&theirs).unwrap().count(), 0);
         assert!(INFO.contains(IDENTIFIER));
+        // With the same script, but not one of ours.
+        fill(&theirs, "/Lodestone.app", &wish).unwrap();
+        assert!(is_same(&theirs, &wish));
+        fs::write(theirs.join("Contents/Info.plist"), "another").unwrap();
+        assert!(!is_same(&theirs, &wish));
+        // A desktop that can't be read isn't an empty one.
+        assert!(make_in(&dir.path().join("gone"), "/Lodestone.app", "A", &wish).is_err());
+        assert!(!dir.path().join("gone").exists());
     }
 }

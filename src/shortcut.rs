@@ -96,7 +96,7 @@ pub fn place(
     // Also when it is a link to something that is gone.
     let is_free = |path: &Path| path.symlink_metadata().is_err();
     let found = places.find(|(path, _)| is_free(path) || is_same(path));
-    found.ok_or_else(|| IoError::other(format!("“{title}” is there too often")))
+    found.ok_or_else(|| IoError::other("there are too many with that name"))
 }
 
 #[cfg(test)]
@@ -114,6 +114,30 @@ mod tests {
         std::fs::write(dir.path().join("A.lnk"), "1").unwrap();
         assert_eq!(name("1"), "A");
         assert_eq!(name("2"), "A 2");
+    }
+
+    /// The name is in the log otherwise.
+    #[test]
+    fn too_many_with_one_name_is_an_error_without_it() {
+        let dir = tempfile::tempdir().unwrap();
+        for number in 1..=50 {
+            let name = match number {
+                1 => "Lone Pine.lnk".to_owned(),
+                _ => format!("Lone Pine {number}.lnk"),
+            };
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        let error = place(dir.path(), "Lone Pine", "lnk", |_| false).unwrap_err();
+        assert!(!error.to_string().contains("Lone Pine"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_something_that_is_gone_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("gone", dir.path().join("A.lnk")).unwrap();
+        let (_, name) = place(dir.path(), "A", "lnk", |_| false).unwrap();
+        assert_eq!(name, "A 2");
     }
 
     fn args(all: &[&str]) -> Option<Wish> {

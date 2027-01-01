@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::{self, Rect, Ui, UiBuilder, vec2};
 
-use super::app::LodestoneApp;
+use super::app::{LodestoneApp, STOPPED};
 use super::settings::small;
 use super::widgets;
 use crate::auth::api::Character;
@@ -24,6 +24,10 @@ pub type MakeShortcut = dyn Fn(&str, &Wish) -> std::io::Result<String> + Send + 
 pub(super) struct Outside {
     /// What was asked and not started yet.
     pub wishes: VecDeque<Vec<Wish>>,
+    /// What was asked and hasn't started yet, or is just starting.
+    pub started: Vec<Start>,
+    /// Something went wrong that nobody would see now.
+    pub must_show: bool,
     /// What the menu has.
     offered: Vec<Offer>,
     make: Option<Arc<MakeShortcut>>,
@@ -108,14 +112,24 @@ impl LodestoneApp {
         if self.outside.wishes.is_empty() {
             return;
         }
+        if self.worker_gone {
+            self.outside.wishes.clear();
+            self.add_error(STOPPED);
+            return self.open_again(ctx);
+        }
         if !self.can_start() {
             // Such as for a sign-in, which can take minutes.
-            if !self.outside.may_wait && !self.worker_gone {
+            if !self.outside.may_wait {
                 self.outside.may_wait = true;
                 self.say("Your game starts when Lodestone is done with this");
                 self.open_again(ctx);
             }
             return;
+        }
+        if !self.has_accounts_list {
+            self.outside.wishes.clear();
+            self.add_error("Your game didn’t start: Lodestone couldn’t read its accounts");
+            return self.open_again(ctx);
         }
         let mut problems = vec![];
         while let Some(wishes) = self.outside.wishes.pop_front() {
@@ -169,12 +183,21 @@ impl LodestoneApp {
             }
         }
         if !starts.is_empty() {
-            self.start_all(starts);
+            // An error stays: maybe nobody has read it yet.
+            self.message.take_if(|message| !message.is_error);
+            self.outside.started.extend(starts.iter().cloned());
+            self.queue(starts);
         } else if problem.is_none() {
             self.say("Everyone in that group is playing already");
             self.open_again(ctx);
         }
         problem
+    }
+
+    /// For a game that was asked for somewhere else: the window may be anywhere.
+    pub(super) fn show_if_from_outside(&mut self) {
+        let now = self.starts.front();
+        self.outside.must_show |= now.is_some_and(|now| self.outside.started.contains(now));
     }
 
     fn make_shortcut(&mut self, ctx: &egui::Context, name: &str, wish: Wish) {

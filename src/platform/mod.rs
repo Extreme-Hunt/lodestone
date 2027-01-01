@@ -18,7 +18,7 @@ use windows as system;
 pub use system::{
     CAN_SHOW, CHOOSES_RUNELITE, Family, HAS_TRAY, JAVA_PROGRAM, LOGIN_START_MESSAGE, OLD_SCHOOL,
     QUITS_AT_ONCE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, STARTUP_HINT, STORE_MESSAGE, app_id, cache_dir,
-    create_file, create_private_dir, create_private_file, data_dir, detach, games_home, is_crash,
+    create_file, create_private_dir, create_private_file, data_dir, games_home, is_crash,
     is_injection_var, is_locked, is_updated_by_system, java_can_read, local_day, login,
     old_school_installer, open_address, open_store, rs3_installer, run_helper, settings_dir, show,
     startup, summon, system_launcher, tray, update, wants_less_motion,
@@ -220,10 +220,18 @@ mod unix {
         }
     }
 
-    /// A program and everything it starts, when `detach` was used on it.
+    /// A program and everything it starts.
     pub struct Family(Option<Pid>);
 
     impl Family {
+        /// Starts it on its own, so that it goes on when Lodestone closes.
+        pub fn start(cmd: &mut Command) -> io::Result<(Child, Self)> {
+            super::system::detach(cmd);
+            let child = cmd.spawn()?;
+            let family = Self::of(&child);
+            Ok((child, family))
+        }
+
         pub fn of(child: &Child) -> Self {
             Self(Some(Pid::from_child(child)))
         }

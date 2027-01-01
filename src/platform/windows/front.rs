@@ -111,14 +111,27 @@ mod tests {
     fn finds_the_programs_of_a_game_and_that_it_has_no_window() {
         let mut command = Command::new("ping");
         command.args(["-n", "30", "127.0.0.1"]);
-        super::super::detach(&mut command);
-        let mut child = command.spawn().unwrap();
-        let family = Family::of(&child);
+        let (mut child, family) = Family::start(&mut command).unwrap();
         let found = programs(family.job.as_ref().unwrap());
         let shown = show(&family);
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(found.contains(&child.id()), "{found:?}");
         assert!(!shown);
+    }
+
+    /// Also when the launcher is done before Lodestone can look.
+    #[test]
+    fn what_a_quick_launcher_starts_belongs_to_the_game() {
+        let missed = (0..20).filter(|_| {
+            let mut command = Command::new("cmd");
+            command.args(["/c", "start /b ping -n 20 127.0.0.1"]);
+            let (mut child, family) = Family::start(&mut command).unwrap();
+            child.wait().unwrap();
+            let is_missed = !family.is_running();
+            family.end_all();
+            is_missed
+        });
+        assert_eq!(missed.count(), 0);
     }
 }

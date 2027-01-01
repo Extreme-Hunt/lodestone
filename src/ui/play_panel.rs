@@ -553,10 +553,10 @@ pub(super) fn paint_play(
     // A download keeps the size that also fits its end.
     let longest = progress.map_or(text, |_| "Downloading 100%");
     let mut fonts = theme::carved_or_smaller((rect.height() * 0.4).clamp(14.0, 22.0));
-    let font = fonts.find(|font| {
-        let line = line(longest, font.clone(), theme::DARK_TEXT);
-        !line.elided && line.size().y <= rect.height()
-    });
+    // Old School has only two sizes, and the large one is for a large button.
+    let largest = (rect.height() * 0.55).max(16.0);
+    let font = fonts
+        .find(|font| font.size <= largest && !line(longest, font.clone(), theme::DARK_TEXT).elided);
     let font = font.unwrap_or_else(|| theme::semibold(14.0));
     let text_width = line(longest, font.clone(), theme::DARK_TEXT).size().x;
     let color = surface::play(painter, rect, lit, hot, progress, wear, text_width);

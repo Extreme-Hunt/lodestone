@@ -18,6 +18,7 @@ the same picture, and two of them depend on each other, so you went back and for
   In a window too low for both, such as one that is zoomed in far, it is left out and the buttons do its work.
 - **No setting for the wall.** With a god, its three walls (smooth, stone, rough) are the first backgrounds. Without one,
   "Plain" is there instead. So one click says what is behind everything, and nothing needs to explain what goes first.
+  Each says whose wall it is; those of Kreath Takla have a sentence of their own instead.
 - The part that was open last opens again, like the page itself, until Lodestone is closed.
 - Nothing moves when you go from one part to another, also in the smallest window.
 

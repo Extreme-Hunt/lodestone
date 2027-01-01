@@ -3128,6 +3128,53 @@ fn a_background_says_that_it_is_loading() {
 }
 
 #[test]
+fn play_is_small_in_the_small_lodestone() {
+    for size in [SIZE, vec2(720.0, 560.0)] {
+        let prefs = Preferences {
+            theme: Theme::OldSchool,
+            ..Default::default()
+        };
+        let web = FakeWeb::default();
+        let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+        let height = |w: &Window| {
+            let mut all = painted(w).into_iter();
+            let play = all.rfind(|text| text.text == "Play");
+            play.expect("Play").place.height()
+        };
+        let real = height(&w);
+        open_settings(&mut w, "Theme");
+        let small = height(&w);
+        assert!(small < real * 0.6, "{size}: {small} of {real}");
+    }
+}
+
+#[test]
+fn the_walls_of_kreath_takla_have_words_of_their_own() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        for size in [SIZE, vec2(720.0, 560.0)] {
+            let prefs = Preferences {
+                theme,
+                ..Default::default()
+            };
+            let mut w = with_god(God::KreathTakla, GodStyle::Banner, prefs);
+            w.harness.set_size(size);
+            w.settle();
+            open_settings(&mut w, "Background");
+            for tile in [
+                "Smooth wall It spreads...",
+                "Stone wall from beyond...",
+                "Rough wall It consumes... all...",
+            ] {
+                assert!(w.sees(tile), "{theme:?}, {size}: {tile}");
+            }
+            assert!(!w.sees("Of Kreath Takla"));
+            let cut = cut_off(&w);
+            assert!(!cut.iter().any(|text| text.starts_with("It ")), "{cut:?}");
+        }
+    }
+}
+
+#[test]
 fn the_settings_open_where_you_left_them() {
     let mut w = Window::new().with_accounts();
     let open = |w: &mut Window| {
@@ -3932,6 +3979,18 @@ fn pictures_of_the_makeover() {
             Theme::OldSchool,
             vec2(720.0, 560.0),
             Some(God::Guthix),
+            GodStyle::Banner,
+        ),
+        (
+            Theme::RuneScape,
+            vec2(720.0, 560.0),
+            Some(God::KreathTakla),
+            GodStyle::Banner,
+        ),
+        (
+            Theme::OldSchool,
+            SIZE,
+            Some(God::KreathTakla),
             GodStyle::Banner,
         ),
     ]

@@ -282,7 +282,13 @@ impl LodestoneApp {
 
     fn god_wall_tile(&mut self, ui: &mut Ui, god: God, wall: GodWall, width: f32) {
         let is_chosen = self.prefs.background == Background::Plain && self.prefs.god_wall == wall;
-        let detail = format!("Of {}", god.name());
+        let detail = match (god, wall) {
+            // One sentence over its three walls.
+            (God::KreathTakla, GodWall::Smooth) => "It spreads...".into(),
+            (God::KreathTakla, GodWall::Stone) => "from beyond...".into(),
+            (God::KreathTakla, GodWall::Rough) => "It consumes... all...".into(),
+            _ => format!("Of {}", god.name()),
+        };
         let (tile, picture) = tile_frame(ui, wall.name(), &detail, is_chosen, width);
         let painted = self.god_piece(Piece::Wall(wall));
         super::gods::paint_wall(ui.painter(), picture, painted.as_ref(), god);

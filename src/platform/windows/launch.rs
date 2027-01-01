@@ -3,12 +3,12 @@ use std::process::Command;
 
 use super::DISCORD_LIBRARY;
 use super::verify::{open_discord, open_jagex};
-use crate::auth::consts::RS3_CONFIG_URI;
 use crate::clients::launch::{LaunchError, LaunchIdentity, Running, Way, base_command};
+use crate::clients::rs3::World;
 
-fn rs3_command(exe: &Path, id: &LaunchIdentity) -> Command {
+fn rs3_command(exe: &Path, id: &LaunchIdentity, world: World) -> Command {
     let mut cmd = base_command(exe, id);
-    cmd.args(["--configURI", RS3_CONFIG_URI]);
+    cmd.args(["--configURI", world.config_uri()]);
     // Not Lodestone's own folder, which couldn't be removed while the game runs.
     if let Some(dir) = exe.parent() {
         cmd.current_dir(dir);
@@ -21,7 +21,7 @@ pub fn start_rs3(exe: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, L
         return Err(LaunchError::Rs3NotInstalled);
     }
     let _held = open_jagex(exe)?;
-    way.start(rs3_command(exe, id))
+    way.start(rs3_command(exe, id, way.world))
 }
 
 /// It knows where its game is, so it gets nothing but the login.
@@ -50,8 +50,16 @@ mod tests {
     use crate::clients::launch::tests::{env_of, id};
 
     #[test]
+    fn the_test_world_has_an_address_of_its_own() {
+        let exe = Path::new("C:\\g\\RuneScape.exe");
+        let cmd = rs3_command(exe, &id(), World::PluginTest);
+        let address = "https://www.runescape.com/k=5/l=0/jav_config_beta.ws";
+        assert!(cmd.get_args().eq(["--configURI", address]));
+    }
+
+    #[test]
     fn session_is_in_the_environment_and_not_in_the_arguments() {
-        let cmd = rs3_command(Path::new("C:\\g\\RuneScape.exe"), &id());
+        let cmd = rs3_command(Path::new("C:\\g\\RuneScape.exe"), &id(), World::Live);
         let args: Vec<_> = cmd.get_args().collect();
         assert_eq!(
             args,

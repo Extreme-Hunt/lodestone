@@ -12,6 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::clients::Client;
+use crate::clients::rs3::World;
 use crate::feeds::Game;
 use crate::gods::{God, GodStyle, GodWall};
 use crate::graphics::{Graphics, Kind};
@@ -81,6 +82,9 @@ pub struct Start {
     pub client: Client,
     pub sub: String,
     pub character_id: String,
+    /// Never kept: a test world is chosen where the user sees it.
+    #[serde(skip)]
+    pub world: World,
 }
 
 /// Characters that start together.
@@ -467,6 +471,7 @@ mod tests {
                     client: Client::Hdos,
                     sub: "u1".into(),
                     character_id: "2".into(),
+                    world: World::Live,
                 }],
             }],
             ..Default::default()
@@ -517,6 +522,7 @@ mod tests {
             client: Client::Hdos,
             sub: "u1".into(),
             character_id: "2".into(),
+            world: World::Live,
         };
         assert_eq!(
             (group.name.as_str(), group.starts),

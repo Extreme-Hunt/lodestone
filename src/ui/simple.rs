@@ -15,6 +15,7 @@ use super::surface::{self, Kind};
 use super::{theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
+use crate::clients::rs3::World;
 use crate::controller::Command;
 use crate::feeds::Game;
 use crate::preferences::Start;
@@ -177,6 +178,7 @@ impl LodestoneApp {
                         client,
                         sub: account.sub.clone(),
                         character_id: character.account_id.clone(),
+                        world: World::Live,
                     };
                     self.start_button(ui, start, button, name);
                 }

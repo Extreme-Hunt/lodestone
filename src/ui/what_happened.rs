@@ -16,6 +16,7 @@ use super::settings::{dialog, small};
 use super::{surface, theme, widgets};
 use crate::clients::Client;
 use crate::clients::game_log::{self, Cause, End, Ending};
+use crate::clients::rs3::World;
 use crate::controller::Command;
 use crate::feeds::loader::{Got, Want};
 use crate::preferences::Start;
@@ -310,6 +311,7 @@ impl LodestoneApp {
             client,
             sub: account.sub.clone(),
             character_id: character_id.to_owned(),
+            world: World::Live,
         })
     }
 

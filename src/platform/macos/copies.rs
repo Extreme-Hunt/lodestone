@@ -194,6 +194,12 @@ pub fn programs_in(folder: &Path) -> Option<Vec<c_int>> {
     Some(running)
 }
 
+/// Whether RuneScape runs, also when something else started it.
+pub fn has_rs3_open(_files: &[PathBuf]) -> bool {
+    let mut all = running().into_iter().filter_map(program_of);
+    all.any(|program| program.file_name() == Some(OsStr::new("rs2client")))
+}
+
 fn running() -> Vec<c_int> {
     // SAFETY: without a buffer it only counts.
     let count = unsafe { proc_listallpids(std::ptr::null_mut(), 0) };

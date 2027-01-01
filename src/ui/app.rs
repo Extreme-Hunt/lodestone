@@ -19,6 +19,7 @@ use image::RgbImage;
 use url::Url;
 
 use super::banner::Unrolling;
+use super::game_files::GameFiles;
 use super::graphics::Checked;
 use super::groups::{self, GroupDraft};
 use super::makeover::Part;
@@ -36,6 +37,7 @@ use crate::clients::Client;
 use crate::clients::ahead::Stopper;
 use crate::clients::game_log::{End, Ending};
 use crate::clients::launch::{Front, Stop};
+use crate::clients::rs3::World;
 use crate::clients::wrapper::{Wrapper, WrapperError};
 use crate::controller::{Command, Event, Finish};
 use crate::feeds::loader::{Got, Loader, Piece, Want};
@@ -327,6 +329,9 @@ pub struct LodestoneApp {
     /// The space that their message takes.
     pub(super) crash_height: f32,
     pub(super) history: History,
+    pub(super) game_files: GameFiles,
+    /// Where Play on Home goes to for RuneScape, until Lodestone closes.
+    pub(super) world: World,
     /// Those of `settings::folders` that are there.
     pub(super) folders: Vec<PathBuf>,
     /// Settings has a page about graphics cards.
@@ -441,6 +446,8 @@ impl LodestoneApp {
             crashes: vec![],
             crash_height: 0.0,
             history: History::default(),
+            game_files: GameFiles::default(),
+            world: World::default(),
             folders: vec![],
             has_graphics: parts.has_graphics,
             graphics: Checked::default(),
@@ -814,6 +821,7 @@ impl LodestoneApp {
                         self.folders = there;
                     }
                 }
+                Want::GameFiles | Want::ClearGameFiles => self.take_game_files(got),
                 Want::Graphics => self.graphics.take(got),
                 Want::Wall(wall) => self.take_wall(wall, picture(got, "wall")),
                 Want::NewWall(path) => {
@@ -1243,6 +1251,7 @@ impl LodestoneApp {
                 client: self.prefs.client(game),
                 sub,
                 character_id,
+                world: self.world,
             }),
         }
     }
@@ -1311,7 +1320,7 @@ impl LodestoneApp {
             return;
         };
         let (sub, character_id) = (start.sub.clone(), start.character_id.clone());
-        let client = start.client;
+        let (client, world) = (start.client, start.world);
         // Only checked ones are saved, but the file can be changed by hand.
         let wrapper = match Wrapper::parse_for(client, self.launch_command(client)) {
             Ok(wrapper) => wrapper.on(self.prefs.graphics(client)),
@@ -1342,6 +1351,7 @@ impl LodestoneApp {
             Client::RuneScape => Command::LaunchRs3 {
                 sub,
                 character_id,
+                world,
                 wrapper,
             },
         };
@@ -1666,6 +1676,7 @@ impl LodestoneApp {
         match dialog {
             Dialog::Settings(_) => {
                 self.loader.ask(Want::Folders(settings::folders()));
+                self.loader.ask(Want::GameFiles);
                 self.graphics.is_old = true;
             }
             Dialog::WhatHappened => self.history.is_old = true,

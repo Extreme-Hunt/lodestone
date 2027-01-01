@@ -85,6 +85,11 @@ pub fn games_home() -> PathBuf {
     }
 }
 
+/// Where Jagex's games keep their files.
+pub fn jagex_dir() -> PathBuf {
+    games_home().join("Jagex")
+}
+
 /// Without an icon or a menu: only shortcuts come in here.
 struct Shortcuts {
     asked: Receiver<Asked>,
@@ -271,6 +276,13 @@ fn before(program: PathBuf) -> PathBuf {
     path.map(PathBuf::from).unwrap_or(program)
 }
 
+/// Whether RuneScape runs, also when something else started it.
+pub fn has_rs3_open(_files: &[PathBuf]) -> bool {
+    let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    all.filter_map(|process| std::fs::read_link(process.path().join("exe")).ok())
+        .any(|program| before(program).file_name() == Some("rs2client".as_ref()))
+}
+
 /// The process group in a line of `/proc/<pid>/stat`, unless it has ended.
 fn running_in(stat: &str) -> Option<i32> {
     // The name of the program comes first, and can have anything in it.
@@ -316,6 +328,18 @@ fn is_utf8_locale(var: impl Fn(&str) -> Option<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runescape_is_found_whoever_started_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("rs2client");
+        std::fs::copy("/bin/sleep", &game).unwrap();
+        let mut game = std::process::Command::new(game).arg("60").spawn().unwrap();
+        assert!(has_rs3_open(&[]));
+        game.kill().unwrap();
+        game.wait().unwrap();
+        assert!(!has_rs3_open(&[]));
+    }
 
     #[test]
     fn first_locale_variable_that_is_set_decides() {

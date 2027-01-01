@@ -12,6 +12,7 @@ use super::settings::small;
 use super::widgets;
 use crate::auth::api::Character;
 use crate::clients::Client;
+use crate::clients::rs3::World;
 use crate::platform;
 use crate::preferences::Start;
 use crate::shortcut::{Wish, title};
@@ -165,6 +166,7 @@ impl LodestoneApp {
                     client,
                     sub: account.sub.clone(),
                     character_id: wish.character_id().to_owned(),
+                    world: World::Live,
                 }),
             }
         }

@@ -9,6 +9,7 @@ fn of(client: Client, sub: &str, character: &str) -> Start {
         client,
         sub: sub.into(),
         character_id: format!("{sub}-{character}"),
+        world: World::Live,
     }
 }
 

@@ -162,6 +162,7 @@ fn the_menu_has_the_groups_and_who_can_play() {
                     client: Client::Hdos,
                     sub: sub.into(),
                     character_id: id.into(),
+                    world: World::Live,
                 })
                 .into(),
         }],

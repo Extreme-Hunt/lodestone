@@ -32,6 +32,7 @@ use crate::clients::ahead::{State, Stopper, Why};
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
 use crate::clients::game_log::{Cause, End, Ending, Logs};
 use crate::clients::launch::{Front, Stop};
+use crate::clients::rs3::World;
 use crate::clients::wrapper::Wrapper;
 use crate::controller::{Command, Event};
 use crate::feeds::loader::{Got, Loader, Piece, Sources};
@@ -122,6 +123,7 @@ mod graphics;
 mod groups;
 mod outside;
 mod ready;
+mod runescape;
 mod running;
 
 const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";
@@ -149,6 +151,8 @@ struct Window {
     updater: Arc<FakeUpdater>,
     reopen: Reopen,
     stopper: Stopper,
+    /// Started by something else.
+    has_rs3_open: Arc<AtomicBool>,
     /// What the calendar says.
     today: Rc<Cell<i64>>,
     dir: TempDir,
@@ -273,6 +277,7 @@ impl Window {
         let (events, event_receiver) = channel();
         let opened: Arc<Mutex<Vec<String>>> = Arc::default();
         let graphics: Arc<Mutex<Found>> = Arc::default();
+        let has_rs3_open = Arc::new(AtomicBool::new(false));
         let sources = Sources {
             web: Box::new(source),
             answers: {
@@ -283,6 +288,11 @@ impl Window {
             walls: dir.path().join("walls"),
             logs: Logs::new(dir.path().join("logs"), dir.path()),
             failing: Default::default(),
+            game_files: dir.path().join("RuneScape"),
+            has_rs3_open: {
+                let is_open = has_rs3_open.clone();
+                Box::new(move |_| is_open.load(Ordering::Relaxed))
+            },
             graphics: {
                 let graphics = graphics.clone();
                 Box::new(move || graphics.lock().unwrap().clone())
@@ -355,6 +365,7 @@ impl Window {
             updater,
             reopen,
             stopper,
+            has_rs3_open,
             today,
             dir,
         };
@@ -523,6 +534,7 @@ fn play_starts_the_chosen_character_and_remembers_it() {
     let rs3 = Command::LaunchRs3 {
         sub: "a".into(),
         character_id: "a-Stonecutter".into(),
+        world: World::Live,
         wrapper: Wrapper::default(),
     };
     assert_eq!(w.commands.try_recv(), Ok(rs3));
@@ -729,6 +741,7 @@ fn several_games_can_be_started_in_a_row() {
     let rs3 = Command::LaunchRs3 {
         sub: "a".into(),
         character_id: "a-Copperling".into(),
+        world: World::Live,
         wrapper: Wrapper::default(),
     };
     assert_eq!(w.commands.try_recv(), Ok(rs3));

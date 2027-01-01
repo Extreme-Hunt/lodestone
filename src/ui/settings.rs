@@ -269,6 +269,7 @@ impl LodestoneApp {
         self.starts_by_itself = None;
         self.forget_update();
         self.outside.close();
+        self.game_files.close();
         // They get another chance the next time.
         self.previews
             .retain(|_, preview| !matches!(preview, Picture::Failed));
@@ -675,6 +676,7 @@ impl LodestoneApp {
         let update = (Task::UpdateRs3, Command::UpdateRs3);
         self.official_client(ui, "RuneScape client", "RuneScape", version, update);
         self.logs_entry(ui);
+        self.game_files_entry(ui);
         advanced(ui, |ui| {
             self.launch_command_field(ui, Client::RuneScape, "RuneScape");
         });

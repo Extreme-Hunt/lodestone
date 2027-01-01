@@ -126,3 +126,9 @@
    - [x] Review: one reviewer, 4 important and 9 small points, all fixed
    - [ ] Second round
    - [ ] Tried by hand (smoke test P78 to P80)
+17. **RuneScape: the plugin test world and its files**: [design](plans/2027-01-02-runescape-extras-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] The world, and clearing the files
+   - [x] README, CHANGELOG and smoke test
+   - [ ] Review
+   - [ ] Tried by hand (smoke test P81 and P82)

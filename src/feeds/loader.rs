@@ -19,6 +19,7 @@ use super::update::{self, Version};
 use super::{Game, pictures};
 use crate::clients::download::{Reply, Web, sha256_hex};
 use crate::clients::game_log::{Logs, Start};
+use crate::clients::rs3;
 use crate::gods::{God, GodWall};
 use crate::graphics::Found;
 use crate::preferences::Background;
@@ -81,6 +82,9 @@ pub enum Want {
     GameLog(String),
     /// Which of these are there.
     Folders(Vec<PathBuf>),
+    /// How much RuneScape has downloaded.
+    GameFiles,
+    ClearGameFiles,
     Graphics,
 }
 
@@ -97,6 +101,13 @@ pub enum Got {
     Starts(Vec<Start>),
     GameLog(String),
     Folders(Vec<PathBuf>),
+    /// In bytes.
+    GameFiles(u64),
+    Cleared {
+        left: u64,
+        /// See `rs3::files::clear`.
+        result: std::io::Result<bool>,
+    },
     Graphics {
         found: Found,
         /// On which card RuneLite ran the last time.
@@ -184,7 +195,9 @@ impl Loader {
             | Want::God(_)
             | Want::Starts
             | Want::GameLog(_)
-            | Want::Folders(_) => &self.local,
+            | Want::Folders(_)
+            | Want::GameFiles
+            | Want::ClearGameFiles => &self.local,
             Want::Graphics => &self.cards,
             Want::News(_)
             | Want::Notice(_)
@@ -215,6 +228,9 @@ impl Loader {
     }
 }
 
+/// Whether somebody uses these files.
+pub type IsOpen = Box<dyn Fn(&[PathBuf]) -> bool + Send + Sync>;
+
 /// Where everything comes from.
 pub struct Sources {
     pub web: Box<dyn Web>,
@@ -226,6 +242,10 @@ pub struct Sources {
     pub walls: PathBuf,
     pub failing: Failing,
     pub logs: Logs,
+    /// Where RuneScape keeps what it downloads.
+    pub game_files: PathBuf,
+    /// Whether the game runs, and may use these files of it.
+    pub has_rs3_open: IsOpen,
     /// Looks for the graphics cards.
     pub graphics: Box<dyn Fn() -> Found + Send + Sync>,
 }
@@ -290,6 +310,12 @@ impl Sources {
             Want::Folders(all) => {
                 let there = all.iter().filter(|folder| folder.is_dir());
                 Some(Got::Folders(there.cloned().collect()))
+            }
+            Want::GameFiles => Some(Got::GameFiles(rs3::files::size(&self.game_files))),
+            Want::ClearGameFiles => {
+                let result = rs3::files::clear(&self.game_files, &self.has_rs3_open);
+                let left = rs3::files::size(&self.game_files);
+                Some(Got::Cleared { left, result })
             }
             Want::Graphics => Some(Got::Graphics {
                 found: (self.graphics)(),
@@ -467,6 +493,8 @@ mod tests {
             cache: dir.join("cache"),
             walls: dir.join("walls"),
             logs: Logs::new(dir.join("logs"), dir),
+            game_files: dir.join("none"),
+            has_rs3_open: Box::new(|_| false),
             failing: Failing::default(),
         };
         (sources, asked)

@@ -4,6 +4,7 @@
 mod account;
 mod app;
 mod banner;
+mod game_files;
 mod gods;
 mod graphics;
 mod groups;
@@ -230,6 +231,8 @@ fn sources(logs: Logs) -> Sources {
         walls: platform::settings_dir().join("backgrounds"),
         failing: Default::default(),
         logs,
+        game_files: platform::jagex_dir().join("RuneScape"),
+        has_rs3_open: Box::new(platform::has_rs3_open),
         graphics: Box::new(crate::graphics::look),
     }
 }

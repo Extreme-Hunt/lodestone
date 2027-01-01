@@ -159,6 +159,10 @@ You can also start a game without Lodestone's window:
 - Right-click Lodestone's icon: in the Dock on a Mac while Lodestone is open, or next to the clock on Windows when it stays
   in the system tray. Your groups and characters are in that menu.
 
+On the tab **RuneScape**, **World** has Jagex's worlds for trying plugins that aren't finished. They have a save of their
+own. Only Play next to that choice goes there, until you close Lodestone; everything else starts the live game.
+**Settings**, **RuneScape** shows how much room the files take that RuneScape downloaded, and can clear them.
+
 On macOS and Windows, a click on a running game brings its window to the front: under **Running now**, or below the
 character in Quick launch.
 

@@ -10,6 +10,7 @@ use super::settings::{dialog, line_above, small};
 use super::simple::{plate, row_with_detail};
 use super::{surface, theme, widgets};
 use crate::clients::Client;
+use crate::clients::rs3::World;
 use crate::preferences::{Group, Start};
 
 /// Who of a group does what.
@@ -329,6 +330,7 @@ impl LodestoneApp {
                             client: self.prefs.client(crate::feeds::Game::OldSchool),
                             sub: account.sub.clone(),
                             character_id: character.account_id.clone(),
+                            world: World::Live,
                         }),
                     }
                     continue;
@@ -487,6 +489,7 @@ mod tests {
             client: Client::RuneLite,
             sub: "u1".into(),
             character_id: "a".into(),
+            world: World::Live,
         };
         let now = |ready, starting, playing, stopping| Now {
             ready: vec![start.clone(); ready],

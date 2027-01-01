@@ -20,7 +20,7 @@ use url::Url;
 
 use super::banner::Unrolling;
 use super::graphics::Checked;
-use super::groups::GroupDraft;
+use super::groups::{self, GroupDraft};
 use super::makeover::Part;
 use super::running::{AskedToStop, Turned};
 use super::settings::{self, Page};
@@ -358,6 +358,8 @@ pub struct LodestoneApp {
     pub(super) dialog: Option<Dialog>,
     /// The group that is being made or changed.
     pub(super) group_draft: GroupDraft,
+    /// For the button that makes a group.
+    pub(super) keyboard_to_groups: bool,
     /// Launch commands that are being written, or can't be used as they are.
     pub(super) drafts: BTreeMap<Client, Draft>,
     /// What gets the keyboard back when the dialog closes, if it came from there.
@@ -452,6 +454,7 @@ impl LodestoneApp {
             previews: BTreeMap::new(),
             dialog: None,
             group_draft: GroupDraft::default(),
+            keyboard_to_groups: false,
             drafts: BTreeMap::new(),
             opened_from: None,
             focus_dialog: false,
@@ -842,10 +845,7 @@ impl LodestoneApp {
         prefs.account_order.retain(|sub| stays(sub));
         prefs.character_order.retain(|sub, _| stays(sub));
         prefs.hidden_characters.retain(|sub, _| stays(sub));
-        prefs.groups.retain_mut(|group| {
-            group.starts.retain(|start| stays(&start.sub));
-            !group.starts.is_empty()
-        });
+        groups::forget(&mut prefs.groups, &mut self.group_draft, stays);
         if count(prefs) < before {
             // It can be in the line of a group that is gone.
             self.asked_to_stop = None;
@@ -1261,11 +1261,20 @@ impl LodestoneApp {
     }
 
     pub(super) fn start(&mut self, start: Start) {
-        if !self.can_start() || self.starts.contains(&start) {
+        self.start_all([start]);
+    }
+
+    /// One after the other.
+    pub(super) fn start_all(&mut self, starts: impl IntoIterator<Item = Start>) {
+        if !self.can_start() {
             return;
         }
         self.message = None;
-        self.starts.push_back(start);
+        for start in starts {
+            if !self.starts.contains(&start) {
+                self.starts.push_back(start);
+            }
+        }
         if self.task.is_none() {
             self.start_next();
         }

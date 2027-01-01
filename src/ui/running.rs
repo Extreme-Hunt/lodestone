@@ -180,7 +180,7 @@ impl LodestoneApp {
         if self.is_second_click(ui) {
             return;
         }
-        self.remember_click(ui);
+        self.remember_click(ui.ctx());
         let button = ui.make_persistent_id(("stop", key));
         let by_keyboard = ui.memory(|memory| memory.has_focus(button));
         self.asked_to_stop = Some(AskedToStop {
@@ -199,7 +199,7 @@ impl LodestoneApp {
         games: Vec<u64>,
         button: &Response,
     ) {
-        self.remember_click(ui);
+        self.remember_click(ui.ctx());
         self.asked_to_stop = Some(AskedToStop {
             games,
             group: Some(at),
@@ -208,8 +208,9 @@ impl LodestoneApp {
         });
     }
 
-    fn remember_click(&mut self, ui: &Ui) {
-        self.turned = ui.input(|i| {
+    /// What is under the mouse changes: see `is_second_click`.
+    pub(super) fn remember_click(&mut self, ctx: &Context) {
+        self.turned = ctx.input(|i| {
             let place = i.pointer.interact_pos().filter(|_| i.pointer.any_click())?;
             Some(Turned { at: i.time, place })
         });
@@ -227,7 +228,7 @@ impl LodestoneApp {
         });
         if is_second {
             // There can be a third.
-            self.remember_click(ui);
+            self.remember_click(ui.ctx());
         }
         is_second
     }
@@ -299,7 +300,7 @@ impl LodestoneApp {
         let Some(asked) = self.asked_to_stop.take() else {
             return;
         };
-        self.remember_click(ui);
+        self.remember_click(ui.ctx());
         // After Stop, that is where it says "Stopping".
         if let Some(back) = asked.back {
             ui.memory_mut(|memory| memory.request_focus(back));

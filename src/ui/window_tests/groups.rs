@@ -1,6 +1,6 @@
 //! Groups in Quick launch.
 
-use super::running::Game as Running;
+use super::running::{Game as Running, click_twice};
 use super::*;
 use crate::preferences::{Group, Start};
 
@@ -190,6 +190,140 @@ fn who_leaves_also_leaves_the_group() {
     let groups = w.preferences().groups;
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].starts, evening().starts[..2]);
+}
+
+/// Alone in front of the group whose window is open.
+fn with_open_window() -> Window {
+    let alone = Group {
+        name: "Alone".into(),
+        starts: vec![of(Client::Hdos, "b", "Lone Pine")],
+    };
+    let third = Group {
+        name: "Third".into(),
+        starts: vec![of(Client::RuneScape, "a", "Copperling")],
+    };
+    let mut w = with(vec![alone, evening(), third], accounts());
+    w.click("Change Evening");
+    let mut fewer = accounts();
+    fewer.retain(|account| account.sub != "b");
+    w.tell([Event::AccountsChanged(fewer)]);
+    w
+}
+
+#[test]
+fn an_account_can_leave_while_a_group_is_open() {
+    let names = |w: &Window| -> Vec<_> {
+        let groups = w.preferences().groups.into_iter();
+        groups.map(|g| (g.name, g.starts.len())).collect()
+    };
+    let mut w = with_open_window();
+    w.click("Save, with 2 characters");
+    assert_eq!(names(&w), [("Evening".into(), 2), ("Third".into(), 1)]);
+    let mut w = with_open_window();
+    w.click("Delete group");
+    w.click("Delete");
+    assert_eq!(names(&w), [("Third".into(), 1)]);
+
+    // And when its own group is gone with it.
+    let mut w = with(vec![evening()], accounts());
+    w.click("Change Evening");
+    w.tell([Event::AccountsChanged(vec![])]);
+    assert!(names(&w).is_empty());
+    w.click("Cancel");
+    assert!(names(&w).is_empty());
+}
+
+#[test]
+fn a_double_click_on_save_starts_nothing() {
+    for height in [560.0, 656.0, 760.0, 900.0] {
+        for width in [720.0, 1180.0] {
+            let prefs = Preferences {
+                simple_view: true,
+                groups: vec![evening()],
+                ..Default::default()
+            };
+            let web = FakeWeb::default();
+            let mut w = Window::remembering(web.clone(), web, vec2(width, height), &prefs);
+            w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
+            w.click("Change Evening");
+            let save = w.harness.get_by_label("Save, with 3 characters");
+            let at = save.rect().center();
+            click_twice(&mut w, at, 0.2);
+            assert!(!w.sees("Save, with"));
+            assert!(started(&w).is_empty(), "{width} x {height}");
+        }
+    }
+}
+
+#[test]
+fn who_plays_twice_stops_twice() {
+    let mut w = with(vec![evening()], accounts());
+    let games = [1, 2].map(|id| Running::new(id, "b", "Lone Pine", Client::Hdos));
+    w.tell(games.iter().map(Running::started));
+    assert!(w.sees("1 of 3 running"));
+    w.click("Evening: Start 2 more");
+    w.tell([
+        Running::new(3, "a", "Stonecutter", Client::RuneLite).started(),
+        Event::Idle,
+        Running::new(4, "a", "Copperling", Client::RuneLite).started(),
+        Event::Idle,
+    ]);
+    w.click("Evening: Stop all 3");
+    w.click("Stop all");
+    assert_eq!(games.each_ref().map(Running::stops), [1, 1]);
+}
+
+#[test]
+fn the_keyboard_finds_its_way_back_from_the_window() {
+    let mut w = with(vec![], accounts());
+    let use_key = |w: &mut Window, name: &str| {
+        w.harness.get_by_label(name).focus();
+        w.harness.run_steps(2);
+        w.press(Key::Enter);
+    };
+    use_key(&mut w, "Make a group");
+    use_key(&mut w, "Stonecutter (Main#1234)");
+    use_key(&mut w, "Save, with 1 character");
+    let is_focused = |w: &Window, name| w.harness.get_by_label(name).is_focused();
+    assert!(is_focused(&w, "Make another group"));
+    use_key(&mut w, "Change Group 1");
+    use_key(&mut w, "Save, with 1 character");
+    assert!(is_focused(&w, "Change Group 1"));
+    use_key(&mut w, "Change Group 1");
+    use_key(&mut w, "Delete group");
+    use_key(&mut w, "Delete");
+    assert!(is_focused(&w, "Make a group"));
+}
+
+#[test]
+fn who_isnt_there_is_said_and_kept() {
+    let mut group = evening();
+    group.starts.push(of(Client::RuneLite, "a", "Gone"));
+    let mut w = with(vec![group.clone()], accounts());
+    w.click("Evening: Start all 3");
+    w.tell([Event::Idle, Event::Idle, Event::Idle]);
+    w.scroll_and_click("Change Evening");
+    assert!(w.sees("A character that isn’t in your list now"));
+    w.click("Save, with 4 characters");
+    assert_eq!(w.preferences().groups[0].starts.len(), 4);
+    group.starts.drain(..3);
+    let w = with(vec![group], accounts());
+    assert!(w.sees("Nobody in it can start here"));
+}
+
+#[test]
+fn a_group_follows_the_order_of_the_list() {
+    let prefs = Preferences {
+        simple_view: true,
+        groups: vec![evening()],
+        account_order: vec!["b".into(), "a".into()],
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web.clone(), web, SIMPLE_SIZE, &prefs).with_accounts();
+    assert!(w.sees("Lone Pine, Stonecutter and Copperling"));
+    w.click("Evening: Start all 3");
+    assert_eq!(started(&w), ["b-Lone Pine"]);
 }
 
 #[test]

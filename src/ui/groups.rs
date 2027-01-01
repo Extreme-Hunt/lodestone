@@ -19,11 +19,13 @@ struct Now {
     ready: Vec<Start>,
     /// In the line to start, or the first of it.
     starting: usize,
-    /// By the numbers of their games. One that stops isn't among them.
-    playing: Vec<u64>,
+    playing: usize,
+    /// The numbers of their games. Somebody can play twice.
+    games: Vec<u64>,
+    /// Without any other game.
     stopping: usize,
-    /// The accounts that have to sign in again.
-    signed_out: Vec<String>,
+    /// The accounts that have to sign in again, and how many characters that is.
+    signed_out: (Vec<String>, usize),
 }
 
 /// The one button of a group.
@@ -36,23 +38,26 @@ enum Action {
 
 impl Now {
     fn action(&self) -> (Action, String) {
-        let (ready, playing) = (self.ready.len(), self.playing.len());
+        let (ready, playing) = (self.ready.len(), self.playing);
         let all = ready + self.starting + playing + self.stopping;
-        if self.starting > 0 {
-            let text = format!("Starting {} of {all}…", all - self.starting - ready + 1);
-            return (Action::Nothing, text);
-        }
-        if self.stopping > 0 {
-            return (Action::Nothing, "Stopping…".into());
-        }
         match (ready, playing) {
+            (0, _) if self.starting > 0 => {
+                let text = format!("Starting {} of {all}…", all - self.starting + 1);
+                (Action::Nothing, text)
+            }
+            (0, 0) if self.stopping > 0 => (Action::Nothing, "Stopping…".into()),
             (0, 0) => (Action::Nothing, "Start".into()),
-            (1, 0) => (Action::Start, "Start".into()),
-            (_, 0) => (Action::Start, format!("Start all {ready}")),
             (0, 1) => (Action::Stop, "Stop game".into()),
             (0, _) => (Action::Stop, format!("Stop all {playing}")),
-            _ => (Action::Start, format!("Start {ready} more")),
+            _ if ready < all => (Action::Start, format!("Start {ready} more")),
+            (1, _) => (Action::Start, "Start".into()),
+            _ => (Action::Start, format!("Start all {ready}")),
         }
+    }
+
+    /// Without those that can't start here at all.
+    fn all(&self) -> usize {
+        self.ready.len() + self.starting + self.playing + self.stopping + self.signed_out.1
     }
 }
 
@@ -69,6 +74,26 @@ pub(super) struct GroupDraft {
     gives_keyboard: bool,
 }
 
+/// Takes out who is on an account that doesn't stay, also in the window that is
+/// open.
+pub(super) fn forget(
+    groups: &mut Vec<Group>,
+    draft: &mut GroupDraft,
+    stays: impl Fn(&str) -> bool,
+) {
+    draft.group.starts.retain(|start| stays(&start.sub));
+    for group in groups.iter_mut() {
+        group.starts.retain(|start| stays(&start.sub));
+    }
+    let is_empty = |group: &Group| group.starts.is_empty();
+    draft.at = draft.at.filter(|at| *at < groups.len()).and_then(|at| {
+        let gone = groups[..at].iter().filter(|group| is_empty(group)).count();
+        // Without its own group, saving makes a new one.
+        (!is_empty(&groups[at])).then_some(at - gone)
+    });
+    groups.retain(|group| !is_empty(group));
+}
+
 const SIZE: egui::Vec2 = vec2(720.0, 600.0);
 const BOTTOM: f32 = 64.0;
 const NAME_LENGTH: usize = 40;
@@ -76,61 +101,75 @@ const NAME_LENGTH: usize = 40;
 impl LodestoneApp {
     fn group_now(&self, group: &Group) -> Now {
         let mut now = Now::default();
-        for start in &group.starts {
+        for start in self.in_order(&group.starts) {
             let account = self.accounts.iter().find(|a| a.sub == start.sub);
             let Some(account) = account.filter(|_| start.client.exists()) else {
                 continue;
             };
             let client = start.client.name();
-            let game = self
-                .running
-                .iter()
-                .find(|g| g.character_id == start.character_id && g.client == client);
+            let all = self.running.iter();
+            let games = all.filter(|g| g.character_id == start.character_id && g.client == client);
+            let (stopping, playing): (Vec<_>, Vec<_>) = games.partition(|game| game.stopping);
             let is_known = |id: &str| account.characters.iter().any(|c| c.account_id == id);
-            if let Some(game) = game {
-                match game.stopping {
-                    true => now.stopping += 1,
-                    false => now.playing.push(game.id),
-                }
-            } else if self.start_state(start) != StartState::Ready {
+            if !playing.is_empty() {
+                now.playing += 1;
+                now.games.extend(playing.iter().map(|game| game.id));
+            } else if !stopping.is_empty() {
+                now.stopping += 1;
+            } else if self.start_state(&start) != StartState::Ready {
                 now.starting += 1;
             } else if account.needs_sign_in {
-                if !now.signed_out.contains(&account.nickname) {
-                    now.signed_out.push(account.nickname.clone());
+                let (names, count) = &mut now.signed_out;
+                *count += 1;
+                if !names.contains(&account.nickname) {
+                    names.push(account.nickname.clone());
                 }
             } else if is_known(&start.character_id) {
-                now.ready.push(start.clone());
+                now.ready.push(start);
             }
         }
         now
     }
 
-    /// Below the name of a group.
-    fn group_detail(&self, group: &Group, now: &Now) -> (String, egui::Color32) {
-        if now.starting > 0 {
-            return ("One after the other".into(), theme::now().weak_text);
+    /// As in the list that the user sees, which can have changed since.
+    fn in_order(&self, starts: &[Start]) -> Vec<Start> {
+        let all = self.accounts.iter().flat_map(|a| &a.characters);
+        let all: Vec<_> = all.map(|c| c.account_id.as_str()).collect();
+        let place = |start: &Start| all.iter().position(|id| *id == start.character_id);
+        let mut starts = starts.to_vec();
+        starts.sort_by_key(|start| place(start).unwrap_or(usize::MAX));
+        starts
+    }
+
+    /// Below the name of a group: the first of these that fits.
+    fn group_detail(&self, group: &Group, now: &Now) -> (Vec<String>, egui::Color32) {
+        let (weak, warn) = (theme::now().weak_text, theme::now().warn);
+        if now.all() == 0 {
+            return (vec!["Nobody in it can start here".into()], warn);
         }
-        match now.signed_out.as_slice() {
+        if now.starting > 0 {
+            return (vec!["One after the other".into()], weak);
+        }
+        match now.signed_out.0.as_slice() {
             [] => {}
-            [one] => return (format!("{one} has to sign in again"), theme::now().warn),
+            [one] => return (vec![format!("{one} has to sign in again")], warn),
             several => {
                 let text = format!("{} accounts have to sign in again", several.len());
-                return (text, theme::now().warn);
+                return (vec![text], warn);
             }
         }
-        let count = now.playing.len();
-        if count > 0 {
-            let text = format!("{count} of {} running", group.starts.len());
-            return (text, theme::now().good);
+        if now.playing > 0 {
+            let text = format!("{} of {} running", now.playing, now.all());
+            return (vec![text], theme::now().good);
         }
-        let all = self.accounts.iter().flat_map(|a| &a.characters);
-        let all: Vec<_> = all.collect();
-        let names = group.starts.iter().filter_map(|start| {
+        let all: Vec<_> = self.accounts.iter().flat_map(|a| &a.characters).collect();
+        let starts = self.in_order(&group.starts);
+        let names = starts.iter().filter_map(|start| {
             let who = all.iter().find(|c| c.account_id == start.character_id)?;
             Some(who.name())
         });
-        let text = listed(&names.collect::<Vec<_>>());
-        (text, theme::now().weak_text)
+        let names = listed(&names.collect::<Vec<_>>());
+        (vec![names, format!("{} characters", now.all())], weak)
     }
 
     /// The lines at the top of Quick launch.
@@ -148,7 +187,6 @@ impl LodestoneApp {
         let (action, text) = now.action();
         let (detail, color) = self.group_detail(group, &now);
         let name = &group.name;
-        let detail = [detail];
         let detail = Some((&detail[..], color, 0.0));
         row_with_detail(ui, name, theme::now().gold, detail, |ui| {
             let works = match action {
@@ -163,30 +201,15 @@ impl LodestoneApp {
             });
             if works && main.clicked() && !self.is_second_click(ui) {
                 match action {
-                    Action::Stop => self.ask_to_stop_group(ui, at, now.playing.clone(), &main),
-                    _ => now
-                        .ready
-                        .iter()
-                        .cloned()
-                        .for_each(|start| self.start(start)),
+                    Action::Stop => self.ask_to_stop_group(ui, at, now.games.clone(), &main),
+                    _ => self.start_all(now.ready),
                 }
             }
             let change = widgets::quiet_button(ui, "Change", &format!("Change {name}"));
             if change.clicked() {
-                let mut group = group.clone();
-                // Only what the window shows.
-                let all = self.accounts.iter();
-                let all: Vec<_> = all.map(|a| (&a.sub, &a.characters)).collect();
-                group.starts.retain(|start| {
-                    let mut of_account = all.iter().filter(|(sub, _)| **sub == start.sub);
-                    of_account.any(|(_, all)| {
-                        let mut ids = all.iter().map(|c| &c.account_id);
-                        ids.any(|id| *id == start.character_id)
-                    })
-                });
                 self.group_draft = GroupDraft {
                     at: Some(at),
-                    group,
+                    group: group.clone(),
                     otherwise: name.clone(),
                     ..Default::default()
                 };
@@ -207,6 +230,10 @@ impl LodestoneApp {
         };
         ui.with_layout(Layout::top_down(Align::Center), |ui| {
             let make = widgets::quiet_button(ui, text, text);
+            if self.keyboard_to_groups && ui.memory(|m| m.top_modal_layer()).is_none() {
+                self.keyboard_to_groups = false;
+                make.request_focus();
+            }
             let about = "Starts several characters with one click";
             if make.clone().on_hover_text(about).clicked() {
                 let names = self.prefs.groups.iter().map(|group| &group.name);
@@ -234,6 +261,7 @@ impl LodestoneApp {
             None => "Make a group",
         };
         let take_keyboard = std::mem::take(&mut self.focus_dialog);
+        let before = self.prefs.groups.len();
         let mut done = false;
         let close = dialog(ctx, title, SIZE, take_keyboard, |ui, rect| {
             let (above, below) = rect.split_top_bottom_at_y(rect.bottom() - BOTTOM);
@@ -249,6 +277,14 @@ impl LodestoneApp {
         });
         if !close && !done {
             self.dialog = Some(Dialog::Group);
+            return;
+        }
+        // The second click of two would start what is behind the window.
+        self.remember_click(ctx);
+        // With another number of lines, the button that opened it is gone or
+        // somewhere else.
+        if self.prefs.groups.len() != before && self.opened_from.take().is_some() {
+            self.keyboard_to_groups = true;
         }
     }
 
@@ -291,6 +327,23 @@ impl LodestoneApp {
                 }
             }
         }
+        let is_shown = |start: &Start| {
+            let mut all = self.accounts.iter().filter(|a| a.sub == start.sub);
+            all.any(|a| {
+                a.characters
+                    .iter()
+                    .any(|c| c.account_id == start.character_id)
+            })
+        };
+        let starts = &self.group_draft.group.starts;
+        // They can come back, such as when Jagex's list is complete again.
+        let gone: Vec<_> = starts.iter().filter(|s| !is_shown(s)).cloned().collect();
+        for start in gone {
+            line_above(ui);
+            if widgets::checkbox(ui, true, "A character that isn’t in your list now").clicked() {
+                self.group_draft.group.starts.retain(|one| *one != start);
+            }
+        }
     }
 
     /// Returns whether the window is done.
@@ -303,7 +356,8 @@ impl LodestoneApp {
             if self.group_draft.asks_to_delete {
                 let (delete, keep) = widgets::two_buttons(ui, "Delete", "Keep it");
                 if delete.clicked() {
-                    if let Some(at) = self.group_draft.at {
+                    let at = self.group_draft.at;
+                    if let Some(at) = at.filter(|at| *at < self.prefs.groups.len()) {
                         self.prefs.groups.remove(at);
                         self.groups_changed();
                     }
@@ -357,13 +411,7 @@ impl LodestoneApp {
         if group.name.is_empty() {
             group.name = draft.otherwise;
         }
-        // In the order of the list that the user sees.
-        let all = self.accounts.iter().flat_map(|a| &a.characters);
-        let all: Vec<_> = all.map(|c| c.account_id.as_str()).collect();
-        let place = |start: &Start| all.iter().position(|id| *id == start.character_id);
-        group
-            .starts
-            .sort_by_key(|start| place(start).unwrap_or(usize::MAX));
+        group.starts = self.in_order(&group.starts);
         match draft.at.and_then(|at| self.prefs.groups.get_mut(at)) {
             Some(before) => *before = group,
             None => self.prefs.groups.push(group),
@@ -426,12 +474,12 @@ mod tests {
             sub: "u1".into(),
             character_id: "a".into(),
         };
-        let now = |ready, starting, playing: u64, stopping| Now {
+        let now = |ready, starting, playing, stopping| Now {
             ready: vec![start.clone(); ready],
             starting,
-            playing: (0..playing).collect(),
+            playing,
             stopping,
-            signed_out: vec![],
+            ..Now::default()
         };
         for (now, action, text) in [
             (now(3, 0, 0, 0), Action::Start, "Start all 3"),
@@ -441,7 +489,10 @@ mod tests {
             (now(0, 2, 1, 0), Action::Nothing, "Starting 2 of 3…"),
             (now(0, 0, 3, 0), Action::Stop, "Stop all 3"),
             (now(0, 0, 1, 0), Action::Stop, "Stop game"),
-            (now(0, 0, 1, 2), Action::Nothing, "Stopping…"),
+            (now(0, 0, 1, 2), Action::Stop, "Stop game"),
+            (now(0, 0, 0, 2), Action::Nothing, "Stopping…"),
+            // One was started alone.
+            (now(2, 1, 0, 0), Action::Start, "Start 2 more"),
             (now(0, 0, 0, 0), Action::Nothing, "Start"),
         ] {
             assert_eq!(now.action(), (action, text.to_owned()));

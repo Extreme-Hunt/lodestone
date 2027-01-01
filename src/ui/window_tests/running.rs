@@ -116,7 +116,7 @@ fn all_games_can_be_stopped_at_once() {
 }
 
 /// Clicks twice at the same place, with this many seconds between them.
-fn click_twice(w: &mut Window, at: egui::Pos2, gap: f64) {
+pub(super) fn click_twice(w: &mut Window, at: egui::Pos2, gap: f64) {
     for _ in 0..2 {
         for (pressed, after) in [(true, 0.05), (false, gap - 0.05)] {
             w.harness.hover_at(at);

@@ -109,5 +109,6 @@
    - [x] Pictures looked at, and approved
    - [x] The group, its line in Quick launch, and the window for it
    - [x] README, CHANGELOG and smoke test
-   - [ ] Review
+   - [x] Review: one reviewer, 4 important and 9 small points, all fixed
+   - [ ] Second round
    - [ ] Tried by hand (smoke test P74)

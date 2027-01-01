@@ -84,3 +84,6 @@
    - [x] Second round, three reviewers, against the list of concerns: 9 small points, all fixed
    - [x] Third round: one reviewer, 2 small points, both fixed
    - [ ] Tried by hand (smoke test P56 and P58)
+12. **Running games**: [design](plans/2027-01-01-running-games-design.md)
+   - [x] Pictures looked at
+   - [ ] Design approved

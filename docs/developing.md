@@ -111,6 +111,7 @@ Those on a Mac only run for a release, with `[mac]` in the commit message, or wi
 | Running RS3 from an app per character (macOS) | `src/platform/macos/rs3_game.rs` |
 | Download of Jagex's own clients: RS3 and Old School (Windows, macOS) | `src/clients/rs3/` |
 | RS3 download and Jagex's key (Linux) | `src/platform/linux/rs3.rs`, `appimage.rs` |
+| Graphics cards: finding and choosing them | `src/graphics.rs`, and `graphics.rs` per system |
 | The Flatpak | `packaging/linux/flatpak.sh`, with `test-flatpak.sh` and the recipe in `flatpak/`; `src/platform/linux/flatpak.rs`, `portal.rs` |
 | What is removed from the game's environment | `src/clients/launch.rs`, `is_injection_var` per system |
 | Allow another host in the sign-in window (the error names it) | `LOGIN_ALLOWED_HOSTS` in `src/auth/consts.rs`. First check what the named host is: the first blocked host may be an unrelated frame, not the cause. Only add hosts the Jagex sign-in genuinely needs |

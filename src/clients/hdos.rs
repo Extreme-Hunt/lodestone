@@ -30,7 +30,7 @@ use crate::secret::Secret;
 /// It is the same one since 2022. A newer one needs a newer Lodestone.
 const LAUNCHER_URL: &str = "https://cdn.hdos.dev/launcher/v8/hdos-launcher.jar";
 const LAUNCHER_SHA256: &str = "d3475d791fa8bfa4e3ae7fa9b1c5e86a8e02d1e93f88ff4776582af78ea92fc0";
-const LAUNCHER: &str = "hdos-launcher.jar";
+pub const LAUNCHER: &str = "hdos-launcher.jar";
 const MAX_LAUNCHER: u64 = 10 * 1024 * 1024;
 /// Where the private files go.
 const LOGINS: &str = "hdos-logins";

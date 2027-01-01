@@ -173,13 +173,13 @@ impl LodestoneApp {
         asked.is_some_and(|asked| asked.games.len() > 1)
     }
 
-    /// `salt` is that of the button for it, in the same `ui`.
-    pub(super) fn ask_to_stop(&mut self, ui: &Ui, games: Vec<u64>, salt: impl Hash + Debug) {
+    /// `key` is that of the button for it, in the same `ui`.
+    pub(super) fn ask_to_stop(&mut self, ui: &Ui, games: Vec<u64>, key: impl Hash + Debug) {
         if self.is_second_click(ui) {
             return;
         }
         self.remember_click(ui);
-        let button = ui.make_persistent_id(("stop", salt));
+        let button = ui.make_persistent_id(("stop", key));
         let by_keyboard = ui.memory(|memory| memory.has_focus(button));
         self.asked_to_stop = Some(AskedToStop {
             games,
@@ -436,23 +436,23 @@ fn running_row(ui: &mut Ui, game: &RunningGame) -> (bool, bool) {
 }
 
 /// In the place of what was clicked, so that the keyboard stays there.
-pub(super) fn stopping(ui: &Ui, place: Rect, salt: impl Hash + Debug, name: &str) {
-    let id = ui.make_persistent_id(("stop", salt));
+pub(super) fn stopping(ui: &Ui, place: Rect, key: impl Hash + Debug, name: &str) {
+    let id = ui.make_persistent_id(("stop", key));
     let status = ui.interact(place, id, Sense::focusable_noninteractive());
     status.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
     widgets::focus_ring(ui, &status);
 }
 
-/// Text to click at a fixed place. `ask_to_stop` gets the same `salt`.
+/// Text to click at a fixed place. `ask_to_stop` gets the same `key`.
 pub(super) fn stop_text(
     ui: &mut Ui,
     place: Rect,
     align: Align,
     text: &str,
     name: &str,
-    salt: impl Hash + Debug,
+    key: impl Hash + Debug,
 ) -> bool {
-    let stop = widgets::area(ui, place, ("stop", salt), name);
+    let stop = widgets::area(ui, place, ("stop", key), name);
     let color = if stop.hovered() {
         theme::now().text
     } else {

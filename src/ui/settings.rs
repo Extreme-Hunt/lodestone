@@ -31,18 +31,20 @@ pub enum Page {
     Characters,
     SimpleView,
     StartAndClose,
+    Graphics,
     OldSchool,
     RuneScape,
     Dragonwilds,
     About,
 }
 
-const PAGES: [(Page, &str); 9] = [
+const PAGES: [(Page, &str); 10] = [
     (Page::Makeover, "Makeover Mage"),
     (Page::General, "General"),
     (Page::Characters, "Characters"),
     (Page::SimpleView, "Quick launch"),
     (Page::StartAndClose, "Startup and closing"),
+    (Page::Graphics, "Graphics"),
     (Page::OldSchool, "Old School"),
     (Page::RuneScape, "RuneScape"),
     (Page::Dragonwilds, "Dragonwilds"),
@@ -168,8 +170,15 @@ pub(super) fn small(text: impl Into<String>) -> RichText {
     RichText::new(text).font(font).color(theme::now().weak_text)
 }
 
+/// Above a group of settings.
+pub(super) fn heading(ui: &mut Ui, text: &str) {
+    let shown = RichText::new(text).font(theme::semibold(16.0));
+    let response = ui.label(shown.color(theme::now().gold));
+    response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
+}
+
 /// A line between what comes next and what is above it, if anything is.
-fn line_above(ui: &mut Ui) {
+pub(super) fn line_above(ui: &mut Ui) {
     if ui.min_rect().height() > 0.0 {
         let line = ui.available_rect_before_wrap();
         let stroke = Stroke::new(1.0, theme::HAIRLINE);
@@ -218,8 +227,11 @@ impl LodestoneApp {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(12.0);
                 // All of them fit in the smallest window too.
-                let height = (ui.available_height() / PAGES.len() as f32).min(44.0);
-                for (this, name) in PAGES {
+                let is_here = |page| page != Page::Graphics || self.has_graphics;
+                let pages = PAGES.into_iter().filter(|(page, _)| is_here(*page));
+                let count = pages.clone().count() as f32;
+                let height = (ui.available_height() / count).min(44.0);
+                for (this, name) in pages {
                     if section(ui, name, height, this == page) {
                         page = this;
                     }
@@ -236,6 +248,7 @@ impl LodestoneApp {
                 Page::Characters => self.characters(ui),
                 Page::SimpleView => self.simple_view_page(ui),
                 Page::StartAndClose => self.start_and_close(ui),
+                Page::Graphics => self.graphics_page(ui),
                 Page::OldSchool => self.old_school(ui),
                 Page::RuneScape => self.runescape(ui),
                 Page::Dragonwilds => {

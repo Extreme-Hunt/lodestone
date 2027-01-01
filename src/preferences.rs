@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 use crate::clients::Client;
 use crate::feeds::Game;
 use crate::gods::{God, GodStyle, GodWall};
+use crate::graphics::{Graphics, Kind};
 use crate::play_button::PlayButton;
 use crate::{files, log, platform};
 
@@ -121,6 +122,10 @@ pub struct Preferences {
     pub runelite_jar: Option<PathBuf>,
     /// What the user wants around a game, as they wrote it (`clients::wrapper`).
     pub launch_commands: BTreeMap<Client, String>,
+    /// The kind of graphics card for games. `None`: the system chooses.
+    pub graphics_card: Option<Kind>,
+    /// Jagex's fix for RuneScape with NVIDIA on Wayland.
+    pub nvidia_fix: bool,
 }
 
 impl Default for Preferences {
@@ -153,11 +158,24 @@ impl Default for Preferences {
             old_school_client: Client::RuneLite,
             runelite_jar: None,
             launch_commands: BTreeMap::new(),
+            graphics_card: None,
+            nvidia_fix: false,
         }
     }
 }
 
 impl Preferences {
+    pub fn graphics(&self, client: Client) -> Graphics {
+        match self.graphics_card {
+            // Both set the driver.
+            _ if self.nvidia_fix && client == Client::RuneScape => {
+                Graphics::NvidiaFix(self.graphics_card)
+            }
+            Some(kind) => Graphics::Card(kind),
+            None => Graphics::Any,
+        }
+    }
+
     /// What starts for a game. Dragonwilds is Steam's.
     pub fn client(&self, game: Game) -> Client {
         match game {

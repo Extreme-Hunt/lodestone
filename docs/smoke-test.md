@@ -79,6 +79,11 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P66 | Set RuneLite's memory to 128 MB in its options and play | it stops; the message says that it ran out of memory | | |
 | P67 | Play each client, close it, and search the files in `logs` in the settings folder for the session and the character id | not there, also not when Lodestone was closed first and opened again after the game | | |
 | P68 | Flatpak: P62, P64, and Open folder for screenshots and logs | the same, and the file manager opens | n/a | |
+| P69 | On a laptop with two graphics cards: Settings, Graphics; choose each card in turn and start RuneLite (GPU plugin on), HDOS, RuneScape and the official client | both cards are named. The task manager, or `nvidia-smi` on Linux, shows each game on the chosen card, and the page names it for RuneLite | | |
+| P70 | Windows: set RuneLite's `java.exe` to another card under Settings, Display, Graphics in Windows itself; choose a card in Lodestone and play; then let the system choose and play | the choice in Windows stays; all others that Lodestone made are gone after the last start | | n/a |
+| P71 | Linux with NVIDIA on Wayland: start RuneScape without and with the fix | record both: whether it starts, how fast it is, and whether `zink` is in the name of the card that it says it uses. If not, try `__GLX_VENDOR_LIBRARY_NAME=mesa` in front of the launch command | n/a | |
+| P72 | Flatpak with NVIDIA: remove the package `org.freedesktop.Platform.GL.nvidia-…`, open Settings, Graphics, and run the command that it shows | the page warns, and after the command and a restart it says that the driver fits | n/a | |
+| P73 | Windows with the screen at 150%: start RuneLite | its text is sharp | | n/a |
 
 ## macOS: setup checks
 

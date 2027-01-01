@@ -139,7 +139,7 @@ impl LodestoneApp {
 }
 
 /// Each has its own shape too, for who can't tell the colours apart.
-fn paint(ui: &Ui, center: Pos2, light: Light) {
+pub(super) fn paint(ui: &Ui, center: Pos2, light: Light) {
     let painter = ui.painter();
     let color = light.color();
     let mark = Stroke::new(2.0, theme::now().plate);

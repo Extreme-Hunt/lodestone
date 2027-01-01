@@ -19,6 +19,7 @@ use image::RgbImage;
 use url::Url;
 
 use super::banner::Unrolling;
+use super::graphics::Checked;
 use super::makeover::Part;
 use super::running::{AskedToStop, Turned};
 use super::settings::{self, Page};
@@ -107,6 +108,8 @@ pub struct Parts {
     pub today: Today,
     /// The system is set to show less movement. Its answer may come later.
     pub less_motion: Arc<AtomicBool>,
+    /// Programs can be given a graphics card on this system.
+    pub has_graphics: bool,
     pub startup: Box<dyn Startup>,
     pub tray: Option<Box<dyn Tray>>,
     /// `None` when this Lodestone can't replace itself.
@@ -313,6 +316,9 @@ pub struct LodestoneApp {
     pub(super) history: History,
     /// Those of `settings::folders` that are there.
     pub(super) folders: Vec<PathBuf>,
+    /// Settings has a page about graphics cards.
+    pub(super) has_graphics: bool,
+    pub(super) graphics: Checked,
 
     /// What the worker is busy with, until it reports `Idle`.
     pub(super) task: Option<Task>,
@@ -417,6 +423,8 @@ impl LodestoneApp {
             crash_height: 0.0,
             history: History::default(),
             folders: vec![],
+            has_graphics: parts.has_graphics,
+            graphics: Checked::default(),
             // The worker reports the accounts, then `Idle`.
             task: Some(Task::Other),
             starts: VecDeque::new(),
@@ -781,6 +789,7 @@ impl LodestoneApp {
                         self.folders = there;
                     }
                 }
+                Want::Graphics => self.graphics.take(got),
                 Want::Wall(wall) => self.take_wall(wall, picture(got, "wall")),
                 Want::NewWall(path) => {
                     self.copying_wall = false;
@@ -1266,7 +1275,7 @@ impl LodestoneApp {
         let client = start.client;
         // Only checked ones are saved, but the file can be changed by hand.
         let wrapper = match Wrapper::parse_for(client, self.launch_command(client)) {
-            Ok(wrapper) => wrapper,
+            Ok(wrapper) => wrapper.on(self.prefs.graphics(client)),
             Err(e) => {
                 self.starts.pop_front();
                 self.error(format!("The launch command in Settings can’t be used: {e}"));
@@ -1609,7 +1618,10 @@ impl LodestoneApp {
         self.focus_dialog = clicked.has_focus();
         self.opened_from = self.focus_dialog.then_some(back);
         match dialog {
-            Dialog::Settings(_) => self.loader.ask(Want::Folders(settings::folders())),
+            Dialog::Settings(_) => {
+                self.loader.ask(Want::Folders(settings::folders()));
+                self.graphics.is_old = true;
+            }
             Dialog::WhatHappened => self.history.is_old = true,
             Dialog::Account { .. } => {}
         }

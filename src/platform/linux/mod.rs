@@ -4,6 +4,7 @@
 mod appdir;
 mod appimage;
 mod flatpak;
+mod graphics;
 pub mod login;
 mod motion;
 mod portal;
@@ -25,6 +26,7 @@ use crate::clients::{Launcher, Program, Rs3Installer};
 use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
 use crate::update::IS_PACKAGED;
+pub use graphics::{graphics, use_graphics};
 pub use motion::wants_less_motion;
 
 pub const STORE_MESSAGE: &str = "Your password store couldn't read or save this login — unlock it (GNOME Keyring or KDE Wallet) and try again";
@@ -36,6 +38,9 @@ pub const QUITS_AT_ONCE: bool = false;
 pub const STARTUP_HINT: Option<&str> = None;
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again";
 pub const CHOOSES_RUNELITE: bool = false;
+pub const HAS_GRAPHICS: bool = true;
+/// Below the choice of a graphics card.
+pub const GRAPHICS_HINT: &str = "For games that you start from now on.";
 pub const RS3_ENTRY: &str = "RuneScape.AppImage";
 pub const RS3_DOWNLOAD_SIZE: &str = "~8 MB";
 /// Jagex has no client for it on Linux.

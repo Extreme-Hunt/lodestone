@@ -82,7 +82,7 @@ jobs:
       - run: cargo test --locked
       - run: packaging/signing/test-sign.sh
       # Starting by itself in a Flatpak, with a desktop that only plays one.
-      - run: dbus-run-session -- cargo test --locked --lib portal -- --ignored
+      - run: dbus-run-session -- cargo test --locked --lib -- --ignored platform::linux::portal platform::linux::graphics
       # What app stores show. The pictures are looked at too.
       # In a newer system: this one's checker doesn't know all of it yet.
       - run: |

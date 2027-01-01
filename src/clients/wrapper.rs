@@ -4,6 +4,7 @@
 use std::process::Command;
 
 use super::Client;
+use crate::graphics::Graphics;
 use crate::platform;
 
 /// Stands for the game, as in Steam.
@@ -12,6 +13,8 @@ pub const GAME: &str = "%command%";
 /// Without anything in it, the game starts as it is.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Wrapper {
+    /// Not from the text: a choice of its own in the settings.
+    graphics: Graphics,
     vars: Vec<(String, String)>,
     before: Vec<String>,
     after: Vec<String>,
@@ -33,6 +36,7 @@ pub enum WrapperError {
 
 impl Wrapper {
     pub const NONE: Self = Self {
+        graphics: Graphics::Any,
         vars: vec![],
         before: vec![],
         after: vec![],
@@ -60,6 +64,7 @@ impl Wrapper {
         match vars.iter().find(|(name, _)| is_reserved(name)) {
             Some((name, _)) => Err(WrapperError::Reserved(name.clone())),
             None => Ok(Self {
+                graphics: Graphics::Any,
                 vars,
                 before,
                 after,
@@ -67,13 +72,22 @@ impl Wrapper {
         }
     }
 
-    /// The same for the launch command of this client. Lodestone sets Java's
-    /// options itself for HDOS, and on macOS for RuneLite.
+    /// The same with a choice of graphics card.
+    pub fn on(self, graphics: Graphics) -> Self {
+        Self { graphics, ..self }
+    }
+
+    pub fn graphics(&self) -> Graphics {
+        self.graphics
+    }
+
     /// Whether another program than the game starts first.
     pub fn has_program(&self) -> bool {
         !self.before.is_empty()
     }
 
+    /// The same for the launch command of this client. Lodestone sets Java's
+    /// options itself for HDOS, and on macOS for RuneLite.
     pub fn parse_for(client: Client, text: &str) -> Result<Self, WrapperError> {
         let parsed = Self::parse(text)?;
         let is_set = match client {

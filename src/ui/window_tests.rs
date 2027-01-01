@@ -39,6 +39,7 @@ use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
 use crate::gods::{God, GodStyle, GodWall};
+use crate::graphics::Found;
 use crate::play_button::{Look, PlayButton, Renewal, Speed};
 use crate::preferences::{Background, Chosen, Lost, Preferences, Theme};
 use crate::settings::AccountEntry;
@@ -115,6 +116,7 @@ impl Web for FakeWeb {
     }
 }
 
+mod graphics;
 mod running;
 
 const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";
@@ -134,6 +136,8 @@ struct Window {
     commands: Receiver<Command>,
     opened: Arc<Mutex<Vec<String>>>,
     web: FakeWeb,
+    /// What a look at the graphics cards finds.
+    graphics: Arc<Mutex<Found>>,
     startup: FakeStartup,
     tray: FakeTray,
     updater: Arc<FakeUpdater>,
@@ -246,6 +250,7 @@ impl Window {
         let (command_sender, commands) = channel();
         let (events, event_receiver) = channel();
         let opened: Arc<Mutex<Vec<String>>> = Arc::default();
+        let graphics: Arc<Mutex<Found>> = Arc::default();
         let sources = Sources {
             web: Box::new(source),
             answers: {
@@ -256,6 +261,10 @@ impl Window {
             walls: dir.path().join("walls"),
             logs: Logs::new(dir.path().join("logs"), dir.path()),
             failing: Default::default(),
+            graphics: {
+                let graphics = graphics.clone();
+                Box::new(move || graphics.lock().unwrap().clone())
+            },
         };
         let startup = FakeStartup::default();
         let tray = FakeTray::default();
@@ -273,6 +282,7 @@ impl Window {
             updated_by_system: false,
             reopen: reopen.clone(),
             updated: None,
+            has_graphics: true,
             startup: Box::new(startup.clone()),
             tray: Some(Box::new(tray.clone())),
             commands: command_sender,
@@ -302,6 +312,7 @@ impl Window {
             commands,
             opened,
             web,
+            graphics,
             startup,
             tray,
             updater,
@@ -1697,6 +1708,7 @@ fn nothing_in_the_settings_is_cut_off() {
                 "Characters",
                 "Quick launch",
                 "Startup and closing",
+                "Graphics",
                 "Old School",
                 "RuneScape",
                 "Dragonwilds",
@@ -4314,6 +4326,7 @@ fn pictures_of_every_state() {
     w.harness.state_mut().prefs.close_to_tray = true;
     for page in [
         "Startup and closing",
+        "Graphics",
         "Old School",
         "RuneScape",
         "Dragonwilds",

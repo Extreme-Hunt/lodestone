@@ -18,8 +18,8 @@ use super::theme;
 pub const ROW: f32 = 40.0;
 
 /// Something to click at a fixed place.
-pub fn area(ui: &mut Ui, rect: Rect, salt: impl egui::AsIdSalt, name: &str) -> Response {
-    area_when(ui, true, rect, salt, name)
+pub fn area(ui: &mut Ui, rect: Rect, key: impl egui::AsIdSalt, name: &str) -> Response {
+    area_when(ui, true, rect, key, name)
 }
 
 /// The same, but maybe not now.
@@ -27,10 +27,10 @@ pub fn area_when(
     ui: &mut Ui,
     works: bool,
     rect: Rect,
-    salt: impl egui::AsIdSalt,
+    key: impl egui::AsIdSalt,
     name: &str,
 ) -> Response {
-    let id = ui.make_persistent_id(salt);
+    let id = ui.make_persistent_id(key);
     let response = ui.interact(rect, id, clicks(works));
     describe(&response, Role::Button, works, name);
     if works {
@@ -391,6 +391,38 @@ pub fn menu_choice(ui: &mut Ui, text: &str, is_running: bool, is_chosen: bool) -
         tick(ui.painter(), at, theme::now().gold);
     }
     response
+}
+
+/// One of several choices below each other, each with what it means.
+pub fn radio(ui: &mut Ui, on: bool, text: &str, detail: &str) -> Response {
+    let width = ui.available_width();
+    let now = theme::now();
+    let room = width - 35.0;
+    let name = lines(ui, text, theme::regular(16.0), now.text, room, 2);
+    let detail = lines(ui, detail, theme::regular(14.0), now.weak_text, room, 2);
+    let height = name.size().y + detail.size().y;
+    let size = vec2(width, height + 14.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let spoken = format!("{text}. {}", detail.text());
+    response.widget_info(|| WidgetInfo::labeled(Role::RadioButton, true, &spoken));
+    chosen(&response, Role::RadioButton, on);
+    let edge = if response.hovered() {
+        now.frame_hover
+    } else {
+        now.field_stroke
+    };
+    let center = rect.left_center() + vec2(12.0, 0.0);
+    let edge = Stroke::new(1.5, edge);
+    ui.painter().circle(center, 10.0, now.card, edge);
+    if on {
+        ui.painter().circle_filled(center, 5.0, now.gold);
+    }
+    let at = pos2(rect.left() + 35.0, rect.center().y - height / 2.0);
+    let below = at + vec2(0.0, name.size().y);
+    ui.painter().galley(at, name, now.text);
+    ui.painter().galley(below, detail, now.weak_text);
+    focus_ring(ui, &response);
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 pub fn checkbox(ui: &mut Ui, on: bool, text: &str) -> Response {

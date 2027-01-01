@@ -150,6 +150,16 @@ In **Settings**, **Startup and closing**, you can let Lodestone open by itself w
 Windows it can also stay in the system tray when you close it: its icon is then always next to the clock. Click it to
 open Lodestone again, or right-click it to quit.
 
+## Graphics cards
+
+On Windows and Linux, **Settings**, **Graphics** shows which graphics cards your computer has, and on which one RuneLite ran
+the last time if its GPU plugin is on. With both a fast and an economical card, such as in many laptops, you choose there which
+one your games use. Until you choose, that is up to your system. On Linux this needs `switcheroo-control`, which most desktops
+have; without it the page says so.
+
+With an NVIDIA card on Wayland there is also Jagex's own fix for a RuneScape that is very slow or finds no graphics card.
+In the Flatpak the page tells you when NVIDIA's driver for it is missing, with the command to install it.
+
 ## Settings for RuneLite and launch commands
 
 In **Settings**, under **Old School** and **RuneScape**:
@@ -253,6 +263,9 @@ launch options. For other plugins per character, link a RuneLite profile to that
 Up to version 0.5.0 every account after the first had its own folder, in `Games/Jagex-Profiles` in your home folder.
 Lodestone doesn't use those any more, but they are still there. To take a profile along, import it in RuneLite: its file
 is in `.runelite/profiles2` of the old folder.
+
+On Windows, the graphics card that you chose for games is in Windows' own list, under Settings, Display, Graphics. To clear it,
+choose **Let the system choose** in Lodestone and start a game once.
 
 Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first, with
 an internet connection: Lodestone tells you when Jagex couldn't be told. KeePassXC moves removed logins to its

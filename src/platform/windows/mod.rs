@@ -2,8 +2,10 @@
 //! own copy of RuneLite.
 
 mod front;
+mod graphics;
 mod launch;
 pub mod login;
+mod registry;
 mod startup;
 mod store;
 mod tray;
@@ -12,6 +14,7 @@ mod verify;
 
 pub use front::show;
 use front::{close_windows, programs};
+pub use graphics::{graphics, use_graphics};
 pub use tray::summon;
 
 use std::ffi::OsString;
@@ -66,6 +69,9 @@ pub const QUITS_AT_ONCE: bool = false;
 pub const STARTUP_HINT: Option<&str> = None;
 pub const LOGIN_START_MESSAGE: &str = "The sign-in window couldn't start — try again. If it keeps failing, install Microsoft's WebView2 Runtime";
 pub const CAN_SHOW: bool = true;
+pub const HAS_GRAPHICS: bool = true;
+/// Below the choice of a graphics card.
+pub const GRAPHICS_HINT: &str = "For games that you start from now on. A choice that you made for a game in Windows itself stays as it is.";
 pub const CHOOSES_RUNELITE: bool = false;
 pub const RS3_ENTRY: &str = "RuneScape.exe";
 pub const RS3_DOWNLOAD_SIZE: &str = "~6 MB";

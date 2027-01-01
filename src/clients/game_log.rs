@@ -313,6 +313,26 @@ impl Logs {
         Some(clean(&text, &self.logins(&known, &text)))
     }
 
+    /// On which graphics card the last RuneLite drew. It only tells when its
+    /// plugin for that is on.
+    pub fn card_of_runelite(&self) -> Option<String> {
+        let all = self.list().into_iter();
+        let last = all
+            .filter(|s| s.client == Client::RuneLite)
+            .max_by_key(|s| s.at)?;
+        let named = |text: &str| {
+            let (_, rest) = text.rsplit_once("Using device: ")?;
+            rest.lines().next().map(|name| name.trim().to_owned())
+        };
+        // It says so when it starts, which a long evening leaves far behind.
+        named(&self.read(&last.file)?).or_else(|| {
+            let mut first = vec![];
+            let file = File::open(self.0.dir.join(&last.file)).ok()?;
+            file.take(SHOWN_BYTES).read_to_end(&mut first).ok()?;
+            named(&String::from_utf8_lossy(&first))
+        })
+    }
+
     fn client_log(&self) -> PathBuf {
         self.0.runelite.join("client.log")
     }
@@ -639,6 +659,23 @@ pub(crate) mod tests {
         let [start] = setup.again().starts().try_into().unwrap();
         assert_eq!(start.end, Some(normal(None)));
         assert_eq!(setup.again().read(&start.file).unwrap(), "hello\n");
+    }
+
+    #[test]
+    fn runelite_tells_which_graphics_card_it_used() {
+        let setup = Setup::new();
+        assert_eq!(setup.logs.card_of_runelite(), None);
+        print(&setup.begin(Client::Hdos), "Using device: Another\n");
+        let log = setup.begin(Client::RuneLite);
+        assert_eq!(setup.logs.card_of_runelite(), None);
+        print(
+            &log,
+            "INFO GpuPlugin - Using device: NVIDIA GeForce RTX 4060/PCIe/SSE2\nmore\n",
+        );
+        let card = setup.logs.card_of_runelite();
+        assert_eq!(card.as_deref(), Some("NVIDIA GeForce RTX 4060/PCIe/SSE2"));
+        print(&log, &"more\n".repeat(SHOWN_BYTES as usize / 4));
+        assert_eq!(setup.logs.card_of_runelite(), card);
     }
 
     #[test]

@@ -20,6 +20,7 @@ use super::{Game, pictures};
 use crate::clients::download::{Reply, Web, sha256_hex};
 use crate::clients::game_log::{Logs, Start};
 use crate::gods::{God, GodWall};
+use crate::graphics::Found;
 use crate::preferences::Background;
 use crate::{files, log, platform};
 
@@ -80,6 +81,7 @@ pub enum Want {
     GameLog(String),
     /// Which of these are there.
     Folders(Vec<PathBuf>),
+    Graphics,
 }
 
 pub enum Got {
@@ -95,6 +97,11 @@ pub enum Got {
     Starts(Vec<Start>),
     GameLog(String),
     Folders(Vec<PathBuf>),
+    Graphics {
+        found: Found,
+        /// On which card RuneLite ran the last time.
+        runelite: Option<String>,
+    },
 }
 
 /// What was asked, and what came of it. `None` when it failed.
@@ -105,6 +112,8 @@ pub struct Loader {
     wants: Sender<Want>,
     /// For what is on this computer, so it never waits for that.
     local: Sender<Want>,
+    /// For graphics cards: a driver can hang.
+    cards: Sender<Want>,
     answers: Receiver<Answer>,
     /// Asked for and not answered yet.
     waiting: RefCell<Vec<Want>>,
@@ -115,12 +124,13 @@ impl Loader {
     pub fn new(sources: Sources, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let (wants, todo) = channel::<Want>();
         let (local, local_todo) = channel::<Want>();
+        let (cards, cards_todo) = channel::<Want>();
         let (done, answers) = channel::<Answer>();
-        let todo = Arc::new(Mutex::new(todo));
-        let local_todo = Arc::new(Mutex::new(local_todo));
+        let [todo, local_todo, cards_todo] =
+            [todo, local_todo, cards_todo].map(|todo| Arc::new(Mutex::new(todo)));
         let shared = Arc::new((sources, wake));
-        for n in 0..=THREADS {
-            let todo = if n == THREADS { &local_todo } else { &todo };
+        let threads = std::iter::repeat_n(&todo, THREADS).chain([&local_todo, &cards_todo]);
+        for (n, todo) in threads.enumerate() {
             let (todo, done, shared) = (todo.clone(), done.clone(), shared.clone());
             let work = move || {
                 if n == 0 {
@@ -146,6 +156,7 @@ impl Loader {
         Self {
             wants,
             local,
+            cards,
             answers,
             waiting: RefCell::default(),
         }
@@ -165,20 +176,22 @@ impl Loader {
         }
         waiting.push(want.clone());
         // Fails only when all threads are gone; then nothing can be loaded.
-        let is_local = match &want {
-            Want::Wall(wall) | Want::Preview(wall) => !wall.is_official(),
-            Want::NewWall(_)
+        let to = match &want {
+            Want::Wall(wall) | Want::Preview(wall) if wall.is_official() => &self.wants,
+            Want::Wall(_)
+            | Want::Preview(_)
+            | Want::NewWall(_)
             | Want::God(_)
             | Want::Starts
             | Want::GameLog(_)
-            | Want::Folders(_) => true,
+            | Want::Folders(_) => &self.local,
+            Want::Graphics => &self.cards,
             Want::News(_)
             | Want::Notice(_)
             | Want::Servers(_)
             | Want::Update
-            | Want::Picture(_) => false,
+            | Want::Picture(_) => &self.wants,
         };
-        let to = if is_local { &self.local } else { &self.wants };
         let _ = to.send(want);
     }
 
@@ -189,6 +202,11 @@ impl Loader {
             waiting.swap_remove(at);
         }
         Some(answer)
+    }
+
+    #[cfg(test)]
+    pub fn waits_for(&self, want: &Want) -> bool {
+        self.waiting.borrow().contains(want)
     }
 
     #[cfg(test)]
@@ -208,6 +226,8 @@ pub struct Sources {
     pub walls: PathBuf,
     pub failing: Failing,
     pub logs: Logs,
+    /// Looks for the graphics cards.
+    pub graphics: Box<dyn Fn() -> Found + Send + Sync>,
 }
 
 /// Which addresses fail, and why. Only something new goes to the log: without
@@ -271,6 +291,10 @@ impl Sources {
                 let there = all.iter().filter(|folder| folder.is_dir());
                 Some(Got::Folders(there.cloned().collect()))
             }
+            Want::Graphics => Some(Got::Graphics {
+                found: (self.graphics)(),
+                runelite: self.logs.card_of_runelite(),
+            }),
         }
     }
 
@@ -439,6 +463,7 @@ mod tests {
         let sources = Sources {
             web: Box::new(FakeWeb(body.to_vec(), asked.clone())),
             answers: Box::new(|_| true),
+            graphics: Box::new(Found::default),
             cache: dir.join("cache"),
             walls: dir.join("walls"),
             logs: Logs::new(dir.join("logs"), dir),

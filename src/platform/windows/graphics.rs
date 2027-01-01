@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{game_folders, games_home, registry, settings_dir};
+use super::{RS3_ENTRY, game_folders, games_home, registry, settings_dir};
 use crate::files;
 use crate::graphics::{Card, Found, Graphics, Kind};
 
@@ -34,22 +34,28 @@ pub fn use_graphics(game: &mut Command, graphics: Graphics) {
     };
     let kind = match graphics {
         Graphics::Card(kind) => Some(kind),
-        Graphics::Any | Graphics::NvidiaFix => None,
+        Graphics::NvidiaFix(kind) => kind,
+        Graphics::Any => None,
     };
-    let mut programs = started_by_games();
-    programs.push(game.get_program().into());
+    let programs = programs(game, &games_home().join("hdos"), &game_folders());
     if let Err(e) = list.choose(kind, &programs) {
         crate::log::note("choosing a graphics card", &e);
     }
 }
 
-/// Some games start another program, which then draws.
-fn started_by_games() -> Vec<PathBuf> {
-    let shared = game_folders().into_iter();
-    let runescape = shared.map(|jagex| jagex.join(r"launcher\rs2client.exe"));
-    let java = games_home().join(r"hdos\jre\bin");
-    let hdos = ["java.exe", "javaw.exe"].map(|name| java.join(name));
-    runescape.chain(hdos).filter(|p| p.is_file()).collect()
+/// The game, and what it starts to draw with. That may not be there yet: both
+/// download it the first time.
+fn programs(game: &Command, hdos: &Path, jagex: &[PathBuf]) -> Vec<PathBuf> {
+    let program = Path::new(game.get_program());
+    let mut all = vec![program.to_owned()];
+    if program.file_name() == Some(OsStr::new(RS3_ENTRY)) {
+        all.extend(jagex.iter().map(|dir| dir.join(r"launcher\rs2client.exe")));
+    }
+    if game.get_args().any(|arg| Path::new(arg).starts_with(hdos)) {
+        all.extend(["java.exe", "javaw.exe"].map(|name| hdos.join(r"jre\bin").join(name)));
+    }
+    // Windows compares the text, and only writes `\`.
+    all.iter().map(|path| path.components().collect()).collect()
 }
 
 struct List {
@@ -71,7 +77,8 @@ impl List {
         });
         let mut gone = vec![];
         ours.retain(|program, _| {
-            let stays = wanted.is_some() && Path::new(program).is_file();
+            let path = Path::new(program);
+            let stays = wanted.is_some() && (path.is_file() || programs.iter().any(|p| p == path));
             if !stays {
                 gone.push(program.clone());
             }
@@ -84,7 +91,11 @@ impl List {
         for program in programs.iter().filter_map(|program| program.to_str()) {
             if let Some(wanted) = wanted
                 && (ours.contains_key(program) || now(program).is_none())
+                && ours.get(program).is_none_or(|text| text != wanted)
             {
+                // With the old text it would count as the user's when Lodestone
+                // stops before the new one is there.
+                registry::delete(&self.key, OsStr::new(program))?;
                 ours.insert(program.to_owned(), wanted.to_owned());
                 new.push((program, wanted));
             }
@@ -100,8 +111,15 @@ impl List {
     }
 
     fn ours(&self) -> BTreeMap<String, String> {
-        let file = std::fs::read(&self.ours).unwrap_or_default();
-        serde_json::from_slice(&file).unwrap_or_default()
+        let read = match std::fs::read(&self.ours) {
+            Ok(file) => serde_json::from_slice(&file).map_err(io::Error::from),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return BTreeMap::new(),
+            Err(e) => Err(e),
+        };
+        read.unwrap_or_else(|e| {
+            crate::log::note("reading graphics.json", &e);
+            BTreeMap::new()
+        })
     }
 }
 
@@ -110,6 +128,31 @@ mod tests {
     use super::*;
 
     const FAST: Option<&str> = Some("GpuPreference=2;");
+
+    #[test]
+    fn the_programs_that_draw_are_named_as_windows_does() {
+        let hdos = Path::new(r"C:\games\hdos");
+        let jagex = [PathBuf::from(r"C:\ProgramData\Jagex")];
+        let all = |game: &Command| -> Vec<String> {
+            let all = programs(game, hdos, &jagex).into_iter();
+            all.map(|p| p.into_os_string().into_string().unwrap())
+                .collect()
+        };
+        let mut java = Command::new(Path::new(r"C:\games\java").join("bin/java.exe"));
+        assert_eq!(all(&java), [r"C:\games\java\bin\java.exe"]);
+        java.arg("-jar").arg(hdos.join("launcher.jar"));
+        let hdos = [
+            r"C:\games\java\bin\java.exe",
+            r"C:\games\hdos\jre\bin\java.exe",
+            r"C:\games\hdos\jre\bin\javaw.exe",
+        ];
+        assert_eq!(all(&java), hdos);
+        let runescape = [
+            r"C:\games\RuneScape.exe",
+            r"C:\ProgramData\Jagex\launcher\rs2client.exe",
+        ];
+        assert_eq!(all(&Command::new(runescape[0])), runescape);
+    }
 
     #[test]
     fn only_what_lodestone_wrote_is_changed() {
@@ -152,14 +195,16 @@ mod tests {
 
         // An older Java goes with its choice.
         let old = program("old.exe");
-        list.choose(Some(Kind::Fast), &[old.clone()]).unwrap();
+        list.choose(Some(Kind::Fast), std::slice::from_ref(&old))
+            .unwrap();
         assert_eq!(now(&old).as_deref(), FAST);
         std::fs::remove_file(&old).unwrap();
         list.choose(Some(Kind::Fast), &[]).unwrap();
         assert_eq!(now(&old), None);
         // And so does every choice when the system chooses again.
         let other = program("other.exe");
-        list.choose(Some(Kind::Fast), &[other.clone()]).unwrap();
+        list.choose(Some(Kind::Fast), std::slice::from_ref(&other))
+            .unwrap();
         list.choose(None, &[]).unwrap();
         assert_eq!(now(&other), None);
         assert_eq!(now(&users).as_deref(), Some("GpuPreference=1;"));

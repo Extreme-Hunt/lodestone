@@ -168,7 +168,9 @@ impl Preferences {
     pub fn graphics(&self, client: Client) -> Graphics {
         match self.graphics_card {
             // Both set the driver.
-            _ if self.nvidia_fix && client == Client::RuneScape => Graphics::NvidiaFix,
+            _ if self.nvidia_fix && client == Client::RuneScape => {
+                Graphics::NvidiaFix(self.graphics_card)
+            }
             Some(kind) => Graphics::Card(kind),
             None => Graphics::Any,
         }

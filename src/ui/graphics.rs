@@ -137,6 +137,8 @@ impl LodestoneApp {
                 let again = widgets::quiet_button(ui, "Check again", "Check graphics again");
                 if again.clicked() && found.is_some() {
                     self.graphics.clicked_at = Some(now);
+                    // What was known may not be so any more.
+                    self.graphics.found = None;
                     self.loader.ask(Want::Graphics);
                 }
             },
@@ -155,8 +157,16 @@ impl LodestoneApp {
             self.graphics_line(ui, &line, now);
         }
         let before = self.prefs.clone();
-        if found.can_choose {
+        let has_both = [Kind::Fast, Kind::Economical].map(|kind| found.card(kind).is_some());
+        if found.can_choose || before.graphics_card.is_some() {
             self.card_choice(ui, &found);
+        } else if has_both == [true, true] {
+            ui.add_space(14.0);
+            heading(ui, "Graphics card for games");
+            // Only on Linux. Windows can always do it.
+            ui.label(small(
+                "To choose one here, install “switcheroo-control” with your system’s own software, and restart your computer.",
+            ));
         }
         if found.needs_fix {
             ui.add_space(14.0);

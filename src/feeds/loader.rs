@@ -112,6 +112,8 @@ pub struct Loader {
     wants: Sender<Want>,
     /// For what is on this computer, so it never waits for that.
     local: Sender<Want>,
+    /// For graphics cards: a driver can hang.
+    cards: Sender<Want>,
     answers: Receiver<Answer>,
     /// Asked for and not answered yet.
     waiting: RefCell<Vec<Want>>,
@@ -122,12 +124,13 @@ impl Loader {
     pub fn new(sources: Sources, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let (wants, todo) = channel::<Want>();
         let (local, local_todo) = channel::<Want>();
+        let (cards, cards_todo) = channel::<Want>();
         let (done, answers) = channel::<Answer>();
-        let todo = Arc::new(Mutex::new(todo));
-        let local_todo = Arc::new(Mutex::new(local_todo));
+        let [todo, local_todo, cards_todo] =
+            [todo, local_todo, cards_todo].map(|todo| Arc::new(Mutex::new(todo)));
         let shared = Arc::new((sources, wake));
-        for n in 0..=THREADS {
-            let todo = if n == THREADS { &local_todo } else { &todo };
+        let threads = std::iter::repeat_n(&todo, THREADS).chain([&local_todo, &cards_todo]);
+        for (n, todo) in threads.enumerate() {
             let (todo, done, shared) = (todo.clone(), done.clone(), shared.clone());
             let work = move || {
                 if n == 0 {
@@ -153,6 +156,7 @@ impl Loader {
         Self {
             wants,
             local,
+            cards,
             answers,
             waiting: RefCell::default(),
         }
@@ -172,21 +176,22 @@ impl Loader {
         }
         waiting.push(want.clone());
         // Fails only when all threads are gone; then nothing can be loaded.
-        let is_local = match &want {
-            Want::Wall(wall) | Want::Preview(wall) => !wall.is_official(),
-            Want::NewWall(_)
+        let to = match &want {
+            Want::Wall(wall) | Want::Preview(wall) if wall.is_official() => &self.wants,
+            Want::Wall(_)
+            | Want::Preview(_)
+            | Want::NewWall(_)
             | Want::God(_)
             | Want::Starts
             | Want::GameLog(_)
-            | Want::Folders(_)
-            | Want::Graphics => true,
+            | Want::Folders(_) => &self.local,
+            Want::Graphics => &self.cards,
             Want::News(_)
             | Want::Notice(_)
             | Want::Servers(_)
             | Want::Update
-            | Want::Picture(_) => false,
+            | Want::Picture(_) => &self.wants,
         };
-        let to = if is_local { &self.local } else { &self.wants };
         let _ = to.send(want);
     }
 

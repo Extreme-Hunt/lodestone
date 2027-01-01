@@ -96,12 +96,29 @@ fn with_one_card_there_is_nothing_to_choose() {
 }
 
 #[test]
+fn a_choice_that_isnt_possible_is_explained() {
+    let mut w = open(Found {
+        can_choose: false,
+        ..laptop()
+    });
+    assert!(w.sees("Graphics card for games"));
+    assert!(w.sees("switcheroo-control"));
+    assert!(!w.sees(FAST));
+    // Such as after a card was taken out. It can still be undone.
+    w.harness.state_mut().prefs.graphics_card = Some(Kind::Fast);
+    w.harness.run_steps(2);
+    w.scroll_and_click("Let the system choose. As it goes without Lodestone");
+    assert_eq!(w.preferences().graphics_card, None);
+}
+
+#[test]
 fn the_fix_is_only_for_runescape() {
     let mut w = open(flatpak());
     w.scroll_and_click(FAST);
     w.scroll_and_click("Use the fix for NVIDIA on Wayland");
     assert!(w.preferences().nvidia_fix);
-    assert_eq!(starts(&mut w, Client::RuneScape), Graphics::NvidiaFix);
+    let fix = Graphics::NvidiaFix(Some(Kind::Fast));
+    assert_eq!(starts(&mut w, Client::RuneScape), fix);
     let other = starts(&mut w, Client::RuneLite);
     assert_eq!(other, Graphics::Card(Kind::Fast));
 }

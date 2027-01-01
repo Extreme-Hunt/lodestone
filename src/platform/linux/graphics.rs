@@ -56,23 +56,31 @@ pub fn graphics(cards: Vec<Card>) -> Found {
 }
 
 pub fn use_graphics(game: &mut Command, graphics: Graphics) {
-    match graphics {
-        Graphics::Any => {}
-        Graphics::Card(kind) => match ways().into_iter().find(|way| way.kind == kind) {
-            Some(way) => {
-                game.envs(way.variables);
-            }
-            None => crate::log::note(
-                "choosing a graphics card",
-                &"the system no longer offers it",
-            ),
-        },
-        // The same settings can be used on another computer or desktop.
-        Graphics::NvidiaFix if needs_fix(nvidia_version().as_deref()) => {
+    let kind = match graphics {
+        Graphics::NvidiaFix(_) if needs_fix(nvidia_version().as_deref()) => {
             game.envs(FIX);
+            return;
         }
-        Graphics::NvidiaFix => {}
+        // The same settings can be used on another computer or desktop.
+        Graphics::NvidiaFix(kind) => kind,
+        Graphics::Card(kind) => Some(kind),
+        Graphics::Any => None,
+    };
+    if let Some(kind) = kind {
+        put_on(game, kind, ways());
     }
+}
+
+fn put_on(game: &mut Command, kind: Kind, ways: Vec<Way>) {
+    let Some(way) = ways.into_iter().find(|way| way.kind == kind) else {
+        let why = "the system doesn't offer it";
+        return crate::log::note("choosing a graphics card", &why);
+    };
+    // Lodestone itself may have been started on the other card.
+    for name in KNOWN {
+        game.env_remove(name);
+    }
+    game.envs(way.variables);
 }
 
 fn needs_fix(nvidia: Option<&str>) -> bool {
@@ -114,9 +122,15 @@ fn ways() -> Vec<Way> {
     let (tell, told) = channel();
     std::thread::spawn(move || {
         let answer = zbus::block_on(async { ask(&Connection::system().await?).await });
-        let _ = tell.send(answer.unwrap_or_default());
+        let _ = tell.send(answer);
     });
-    told.recv_timeout(AT_MOST).unwrap_or_default()
+    let why: &dyn std::fmt::Display = match &told.recv_timeout(AT_MOST) {
+        Ok(Ok(ways)) => return ways.clone(),
+        Ok(Err(e)) => &e.to_string(),
+        Err(e) => &e.to_string(),
+    };
+    crate::log::note("asking which graphics cards can be chosen", why);
+    vec![]
 }
 
 type Properties = std::collections::HashMap<String, OwnedVariant>;
@@ -129,12 +143,15 @@ async fn ask(bus: &Connection) -> zbus::Result<Vec<Way>> {
 
 fn way(card: &Properties) -> Option<Way> {
     let is = |name: &str| card.get(name).and_then(|value| bool::try_from(value).ok());
-    // Older versions only tell which one the desktop uses.
-    let is_fast = is("Discrete").or(is("Default").map(|is_default| !is_default))?;
     let words = card.get("Environment")?.try_clone().ok()?;
     let words = Vec::<String>::try_from(words).ok()?;
     let pairs = words.as_chunks::<2>().0.iter();
     let known = pairs.filter(|[name, _]| KNOWN.contains(&name.as_str()));
+    // Older versions only tell which one the desktop uses. That can be the fast
+    // one, and NVIDIA's has a variable of its own.
+    let is_nvidia = words.iter().any(|word| word == "__NV_PRIME_RENDER_OFFLOAD");
+    let otherwise = || is("Default").map(|is_default| is_nvidia || !is_default);
+    let is_fast = is("Discrete").or_else(otherwise)?;
     Some(Way {
         kind: if is_fast {
             Kind::Fast
@@ -187,6 +204,32 @@ mod tests {
         assert_eq!(kind(true), Kind::Economical);
         assert_eq!(kind(false), Kind::Fast);
         assert_eq!(way(&card(&[], &[])), None);
+        let nvidia = card(&[("Default", true)], &["__NV_PRIME_RENDER_OFFLOAD", "1"]);
+        assert_eq!(way(&nvidia).unwrap().kind, Kind::Fast);
+    }
+
+    #[test]
+    fn a_game_only_gets_the_variables_of_its_card() {
+        let way = |kind, name: &str| Way {
+            kind,
+            variables: vec![(name.into(), "1".into())],
+        };
+        let ways = vec![
+            way(Kind::Fast, "__NV_PRIME_RENDER_OFFLOAD"),
+            way(Kind::Economical, "DRI_PRIME"),
+        ];
+        let mut game = Command::new("game");
+        put_on(&mut game, Kind::Economical, ways.clone());
+        let value = |name: &str| {
+            let (_, value) = game.get_envs().find(|(set, _)| *set == name).unwrap();
+            value.map(|value| value.to_str().unwrap().to_owned())
+        };
+        assert_eq!(value("DRI_PRIME").as_deref(), Some("1"));
+        // Not the one that Lodestone may have itself.
+        assert_eq!(value("__NV_PRIME_RENDER_OFFLOAD"), None);
+        let mut game = Command::new("game");
+        put_on(&mut game, Kind::Economical, ways[..1].to_vec());
+        assert_eq!(game.get_envs().count(), 0);
     }
 
     #[test]

@@ -53,8 +53,9 @@ pub enum Graphics {
     #[default]
     Any,
     Card(Kind),
-    /// Jagex's own advice for RuneScape with NVIDIA on Wayland.
-    NvidiaFix,
+    /// Jagex's own advice for RuneScape with NVIDIA on Wayland. Where it isn't
+    /// needed, the chosen card counts.
+    NvidiaFix(Option<Kind>),
 }
 
 /// Takes a moment: a card may have to wake up.

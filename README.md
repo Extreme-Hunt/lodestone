@@ -155,7 +155,7 @@ open Lodestone again, or right-click it to quit.
 On Windows and Linux, **Settings**, **Graphics** shows which graphics cards your computer has, and on which one RuneLite ran
 the last time if its GPU plugin is on. With both a fast and an economical card, such as in many laptops, you choose there which
 one your games use. Until you choose, that is up to your system. On Linux this needs `switcheroo-control`, which most desktops
-have.
+have; without it the page says so.
 
 With an NVIDIA card on Wayland there is also Jagex's own fix for a RuneScape that is very slow or finds no graphics card.
 In the Flatpak the page tells you when NVIDIA's driver for it is missing, with the command to install it.

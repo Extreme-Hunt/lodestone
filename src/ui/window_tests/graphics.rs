@@ -158,6 +158,7 @@ fn a_driver_that_hangs_doesnt_take_the_page_along() {
     assert!(w.sees("Checking…") && !w.sees("Two graphics cards found"));
     w.harness.run_steps(30);
     assert!(w.sees("Two graphics cards found"), "what was known");
+    assert!(w.sees("Warning: Your graphics driver doesn’t answer"));
     // And everything else still loads.
     let folders = crate::feeds::loader::Want::Folders(vec![]);
     w.harness.state().loader.ask(folders.clone());
@@ -166,6 +167,28 @@ fn a_driver_that_hangs_doesnt_take_the_page_along() {
         assert!(Instant::now() < end, "the folders wait for the driver");
         w.harness.run_steps(1);
     }
+    drop(hangs);
+    w.settle();
+    assert!(!w.sees("doesn’t answer"));
+}
+
+#[test]
+fn a_choice_stays_possible_when_the_first_check_hangs() {
+    let prefs = Preferences {
+        graphics_card: Some(Kind::Fast),
+        ..Default::default()
+    };
+    let web = FakeWeb::default();
+    let mut w = Window::remembering(web.clone(), web, SIZE, &prefs).with_accounts();
+    let cards = w.graphics.clone();
+    let hangs = cards.lock().unwrap();
+    w.click("Settings");
+    w.harness.run_steps(4);
+    w.click("Graphics");
+    w.harness.run_steps(50);
+    assert!(w.sees("Warning: Your graphics driver doesn’t answer"));
+    assert!(!w.sees("can’t be used now") && !w.sees("can’t see which"));
+    assert!(w.sees("The economical graphics card"));
     drop(hangs);
     w.settle();
 }

@@ -29,12 +29,15 @@ pub(super) struct Checked {
     clicked_at: Option<f64>,
     /// The question that isn't answered yet.
     asked_at: Option<f64>,
+    /// And won't be soon.
+    has_no_answer: bool,
     copied_at: Option<f64>,
 }
 
 impl Checked {
     pub fn take(&mut self, got: Option<Got>) {
         self.asked_at = None;
+        self.has_no_answer = false;
         (self.found, self.runelite) = match got {
             Some(Got::Graphics { found, runelite }) => (Some(found), runelite),
             _ => (Some(Found::default()), None),
@@ -151,7 +154,19 @@ impl LodestoneApp {
             return;
         };
         let runelite = self.graphics.runelite.as_deref();
-        for line in check(&found, runelite, self.prefs.graphics_card) {
+        let mut lines = check(&found, runelite, self.prefs.graphics_card);
+        if self.graphics.has_no_answer {
+            let no_answer = line(
+                BAD,
+                "Your graphics driver doesn’t answer",
+                "What you see here can be old. Restarting your computer may help.",
+            );
+            if found.cards.is_empty() {
+                lines.remove(0);
+            }
+            lines.insert(0, no_answer);
+        }
+        for line in lines {
             self.graphics_line(ui, &line, now);
         }
         let before = self.prefs.clone();
@@ -181,7 +196,7 @@ impl LodestoneApp {
     }
 
     /// What is known, or nothing while it still checks.
-    fn graphics_found(&self, ui: &Ui, now: f64) -> Option<Found> {
+    fn graphics_found(&mut self, ui: &Ui, now: f64) -> Option<Found> {
         let Checked {
             found,
             clicked_at,
@@ -197,7 +212,16 @@ impl LodestoneApp {
             return found.clone();
         };
         if now - asked_at > PATIENCE {
-            return Some(found.clone().unwrap_or_default());
+            if !self.graphics.has_no_answer {
+                let why = "the graphics driver doesn't answer";
+                crate::log::note("looking for graphics cards", &why);
+                self.graphics.has_no_answer = true;
+            }
+            // Games don't need this answer, so a choice may work all the same.
+            return Some(self.graphics.found.clone().unwrap_or(Found {
+                can_choose: self.prefs.graphics_card.is_some(),
+                ..Found::default()
+            }));
         }
         // After a click, what was known may not be so any more.
         found.clone().filter(|_| *clicked_at != Some(asked_at))

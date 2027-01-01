@@ -56,7 +56,7 @@ const FAST: &str = "NVIDIA GeForce RTX 4060 Laptop GPU. Faster. Uses more batter
 
 /// How the next game of this client starts.
 fn starts(w: &mut Window, client: Client) -> Graphics {
-    w.harness.state_mut().start(crate::ui::app::Start {
+    w.harness.state_mut().start(crate::preferences::Start {
         client,
         sub: "u1".into(),
         character_id: "u1-a".into(),

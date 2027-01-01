@@ -10,7 +10,7 @@ use eframe::egui::{
     UiBuilder, Vec2, WidgetInfo, style::ScrollAnimation, vec2,
 };
 
-use super::app::{Crash, Dialog, LodestoneApp, Start, Task};
+use super::app::{Crash, Dialog, LodestoneApp, Task};
 use super::play_panel::choices;
 use super::settings::{dialog, small};
 use super::{surface, theme, widgets};
@@ -18,6 +18,7 @@ use crate::clients::Client;
 use crate::clients::game_log::{self, Cause, End, Ending};
 use crate::controller::Command;
 use crate::feeds::loader::{Got, Want};
+use crate::preferences::Start;
 
 const SIZE: egui::Vec2 = vec2(900.0, 690.0);
 const STARTS: f32 = 236.0;

@@ -102,5 +102,13 @@
    - [x] The cards, the choice on Windows and Linux, the fix for RuneScape, and the page
    - [x] Sharp text in RuneLite on Windows: already there, so no setting (see the design)
    - [x] README, CHANGELOG and smoke test
-   - [ ] Review
+   - [x] Review: one reviewer, 3 important and 11 small points, all fixed
+   - [ ] Second round
    - [ ] Tried by hand (smoke test P69 to P73)
+14. **Groups**: [design](plans/2027-01-01-groups-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] The group, its line in Quick launch, and the window for it
+   - [x] README, CHANGELOG and smoke test
+   - [x] Review: one reviewer, 4 important and 9 small points, all fixed
+   - [x] Second round: nothing important, 4 small points fixed
+   - [ ] Tried by hand (smoke test P74)

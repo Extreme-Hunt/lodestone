@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::clients::Client;
@@ -74,6 +75,34 @@ pub struct Chosen {
     pub character_id: String,
 }
 
+/// A game to start with a character.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Start {
+    pub client: Client,
+    pub sub: String,
+    pub character_id: String,
+}
+
+/// Characters that start together.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub name: String,
+    /// One for each character.
+    #[serde(deserialize_with = "those_that_fit")]
+    pub starts: Vec<Start>,
+}
+
+/// A newer Lodestone may have clients that this one doesn't know. Only those
+/// are lost, not the whole list.
+fn those_that_fit<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    from: D,
+) -> Result<Vec<T>, D::Error> {
+    let all = Vec::<serde_json::Value>::deserialize(from)?.into_iter();
+    Ok(all
+        .filter_map(|one| serde_json::from_value(one).ok())
+        .collect())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -88,6 +117,9 @@ pub struct Preferences {
     pub hidden_characters: BTreeMap<String, BTreeSet<String>>,
     /// Only a list of characters with buttons.
     pub simple_view: bool,
+    /// Each has a line in Quick launch.
+    #[serde(deserialize_with = "those_that_fit")]
+    pub groups: Vec<Group>,
     pub minimise_on_launch: bool,
     /// Closing the window leaves Lodestone in the system tray.
     pub close_to_tray: bool,
@@ -137,6 +169,7 @@ impl Default for Preferences {
             character_order: BTreeMap::new(),
             hidden_characters: BTreeMap::new(),
             simple_view: false,
+            groups: vec![],
             minimise_on_launch: false,
             close_to_tray: false,
             show_notices: true,
@@ -425,6 +458,14 @@ mod tests {
             hidden_characters: [("u1".into(), ["2".into()].into())].into(),
             launch_commands: Client::ALL.map(|c| (c, "run %command%".into())).into(),
             account_order: vec!["u2".into(), "u1".into()],
+            groups: vec![Group {
+                name: "Evening".into(),
+                starts: vec![Start {
+                    client: Client::Hdos,
+                    sub: "u1".into(),
+                    character_id: "2".into(),
+                }],
+            }],
             ..Default::default()
         };
         let chosen = Chosen {
@@ -458,6 +499,26 @@ mod tests {
 
     fn load(path: &Path) -> Preferences {
         Preferences::load(path).0
+    }
+
+    #[test]
+    fn a_group_survives_a_client_that_isnt_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("window.json");
+        let text = r#"{"groups":[7,{"name":"Evening","starts":[
+            {"client":"from_the_future","sub":"u1","character_id":"1"},
+            {"client":"hdos","sub":"u1","character_id":"2"}]}]}"#;
+        std::fs::write(&path, text).unwrap();
+        let [group] = load(&path).groups.try_into().unwrap();
+        let known = Start {
+            client: Client::Hdos,
+            sub: "u1".into(),
+            character_id: "2".into(),
+        };
+        assert_eq!(
+            (group.name.as_str(), group.starts),
+            ("Evening", vec![known])
+        );
     }
 
     #[test]

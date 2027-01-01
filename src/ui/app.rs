@@ -20,6 +20,7 @@ use url::Url;
 
 use super::banner::Unrolling;
 use super::graphics::Checked;
+use super::groups::{self, GroupDraft};
 use super::makeover::Part;
 use super::running::{AskedToStop, Turned};
 use super::settings::{self, Page};
@@ -42,7 +43,7 @@ use crate::feeds::update::Version;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
 use crate::gods::GodWall;
 use crate::platform;
-use crate::preferences::{Background, Chosen, Lost, Preferences, Saver, Theme};
+use crate::preferences::{Background, Chosen, Lost, Preferences, Saver, Start, Theme};
 use crate::settings::AccountEntry;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
@@ -166,6 +167,8 @@ pub(super) enum Dialog {
     },
     /// The last starts of games, and their logs.
     WhatHappened,
+    /// Makes or changes a group: `group_draft`.
+    Group,
 }
 
 /// A launch command that isn't saved.
@@ -192,14 +195,6 @@ pub(super) enum Play {
     SignInAgain(String),
     Start { sub: String, character_id: String },
     NoCharacter,
-}
-
-/// A game to start with a character.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Start {
-    pub client: Client,
-    pub sub: String,
-    pub character_id: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -361,6 +356,10 @@ pub struct LodestoneApp {
     pub(super) previews: BTreeMap<Background, Picture>,
 
     pub(super) dialog: Option<Dialog>,
+    /// The group that is being made or changed.
+    pub(super) group_draft: GroupDraft,
+    /// For the button that makes a group.
+    pub(super) keyboard_to_groups: bool,
     /// Launch commands that are being written, or can't be used as they are.
     pub(super) drafts: BTreeMap<Client, Draft>,
     /// What gets the keyboard back when the dialog closes, if it came from there.
@@ -454,6 +453,8 @@ impl LodestoneApp {
             copying_wall: false,
             previews: BTreeMap::new(),
             dialog: None,
+            group_draft: GroupDraft::default(),
+            keyboard_to_groups: false,
             drafts: BTreeMap::new(),
             opened_from: None,
             focus_dialog: false,
@@ -836,14 +837,18 @@ impl LodestoneApp {
         let prefs = &mut self.prefs;
         let count = |prefs: &Preferences| {
             let lists = prefs.character_order.len() + prefs.hidden_characters.len();
-            prefs.chosen.len() + prefs.account_order.len() + lists
+            let in_groups = prefs.groups.iter().map(|g| g.starts.len()).sum::<usize>();
+            prefs.chosen.len() + prefs.account_order.len() + lists + in_groups
         };
         let before = count(prefs);
         prefs.chosen.retain(|_, c| stays(&c.sub));
         prefs.account_order.retain(|sub| stays(sub));
         prefs.character_order.retain(|sub, _| stays(sub));
         prefs.hidden_characters.retain(|sub, _| stays(sub));
+        groups::forget(&mut prefs.groups, &mut self.group_draft, stays);
         if count(prefs) < before {
+            // It can be in the line of a group that is gone.
+            self.asked_to_stop = None;
             self.save_preferences();
         }
     }
@@ -1256,11 +1261,20 @@ impl LodestoneApp {
     }
 
     pub(super) fn start(&mut self, start: Start) {
-        if !self.can_start() || self.starts.contains(&start) {
+        self.start_all([start]);
+    }
+
+    /// One after the other.
+    pub(super) fn start_all(&mut self, starts: impl IntoIterator<Item = Start>) {
+        if !self.can_start() {
             return;
         }
         self.message = None;
-        self.starts.push_back(start);
+        for start in starts {
+            if !self.starts.contains(&start) {
+                self.starts.push_back(start);
+            }
+        }
         if self.task.is_none() {
             self.start_next();
         }
@@ -1597,6 +1611,7 @@ impl LodestoneApp {
         match self.dialog.take() {
             Some(Dialog::Settings(page)) => self.settings_dialog(ctx, page),
             Some(Dialog::WhatHappened) => self.what_happened(ctx),
+            Some(Dialog::Group) => self.group_dialog(ctx),
             Some(Dialog::Account { sub, removing }) => self.account_dialog(ctx, sub, removing),
             None => {
                 if ctx.memory(|m| m.top_modal_layer()).is_none()
@@ -1623,7 +1638,7 @@ impl LodestoneApp {
                 self.graphics.is_old = true;
             }
             Dialog::WhatHappened => self.history.is_old = true,
-            Dialog::Account { .. } => {}
+            Dialog::Account { .. } | Dialog::Group => {}
         }
         self.dialog = Some(dialog);
     }

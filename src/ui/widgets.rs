@@ -460,6 +460,15 @@ pub fn checkbox(ui: &mut Ui, on: bool, text: &str) -> Response {
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// Around text that the user writes.
+pub fn field_frame(edge: Color32) -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::now().menu)
+        .stroke(Stroke::new(1.0, edge))
+        .corner_radius(2)
+        .inner_margin(egui::Margin::symmetric(12, 10))
+}
+
 /// A plate with a frame, for text on the wall.
 pub fn plate() -> egui::Frame {
     egui::Frame::new()

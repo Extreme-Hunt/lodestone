@@ -7,8 +7,8 @@ use std::sync::Arc;
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::RectShape;
 use eframe::egui::{
-    Align, Align2, Color32, Context, Galley, Id, Layout, Pos2, Rect, ScrollArea, Sense, Shape,
-    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
+    Align, Align2, Color32, Context, Galley, Id, Layout, Pos2, Rect, Response, ScrollArea, Sense,
+    Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use super::app::{LodestoneApp, RunningGame};
@@ -40,6 +40,8 @@ const INSET: f32 = 8.0;
 /// The question whether to stop these games.
 pub(super) struct AskedToStop {
     pub games: Vec<u64>,
+    /// Asked in the line of this group, not in those of its characters.
+    pub group: Option<usize>,
     /// Gets the keyboard back when the answer is no.
     back: Option<Id>,
     /// In how many frames it was shown, up to `SETTLED`.
@@ -158,7 +160,7 @@ impl LodestoneApp {
             }
         }
         if let Some((client, front)) = shown
-            && !self.is_second_click(ui)
+            && !self.is_second_click(ui.ctx())
         {
             self.show_game(client, &front);
         }
@@ -175,39 +177,58 @@ impl LodestoneApp {
 
     /// `key` is that of the button for it, in the same `ui`.
     pub(super) fn ask_to_stop(&mut self, ui: &Ui, games: Vec<u64>, key: impl Hash + Debug) {
-        if self.is_second_click(ui) {
+        if self.is_second_click(ui.ctx()) {
             return;
         }
-        self.remember_click(ui);
+        self.remember_click(ui.ctx());
         let button = ui.make_persistent_id(("stop", key));
         let by_keyboard = ui.memory(|memory| memory.has_focus(button));
         self.asked_to_stop = Some(AskedToStop {
             games,
+            group: None,
             back: by_keyboard.then_some(button),
             frames: 0,
         });
     }
 
-    fn remember_click(&mut self, ui: &Ui) {
-        self.turned = ui.input(|i| {
+    /// The question comes in the line of the group.
+    pub(super) fn ask_to_stop_group(
+        &mut self,
+        ui: &Ui,
+        at: usize,
+        games: Vec<u64>,
+        button: &Response,
+    ) {
+        self.remember_click(ui.ctx());
+        self.asked_to_stop = Some(AskedToStop {
+            games,
+            group: Some(at),
+            back: button.has_focus().then_some(button.id),
+            frames: 0,
+        });
+    }
+
+    /// What is under the mouse changes: see `is_second_click`.
+    pub(super) fn remember_click(&mut self, ctx: &Context) {
+        self.turned = ctx.input(|i| {
             let place = i.pointer.interact_pos().filter(|_| i.pointer.any_click())?;
             Some(Turned { at: i.time, place })
         });
     }
 
     /// Whether this click was meant for what was here before.
-    pub(super) fn is_second_click(&mut self, ui: &Ui) -> bool {
+    pub(super) fn is_second_click(&mut self, ctx: &Context) -> bool {
         let Some(turned) = &self.turned else {
             return false;
         };
-        let is_second = ui.input(|i| {
+        let is_second = ctx.input(|i| {
             let here = i.pointer.interact_pos().filter(|_| i.pointer.any_click());
             i.time - turned.at < SECOND_CLICK
                 && here.is_some_and(|here| here.distance(turned.place) < SAME_PLACE)
         });
         if is_second {
             // There can be a third.
-            self.remember_click(ui);
+            self.remember_click(ctx);
         }
         is_second
     }
@@ -271,7 +292,7 @@ impl LodestoneApp {
             _ => return None,
         };
         // The second click of two on the cross lands here.
-        (!self.is_second_click(ui)).then_some(answer)
+        (!self.is_second_click(ui.ctx())).then_some(answer)
     }
 
     pub(super) fn answer_stop(&mut self, ui: &Ui, answer: Option<Answer>) {
@@ -279,7 +300,7 @@ impl LodestoneApp {
         let Some(asked) = self.asked_to_stop.take() else {
             return;
         };
-        self.remember_click(ui);
+        self.remember_click(ui.ctx());
         // After Stop, that is where it says "Stopping".
         if let Some(back) = asked.back {
             ui.memory_mut(|memory| memory.request_focus(back));

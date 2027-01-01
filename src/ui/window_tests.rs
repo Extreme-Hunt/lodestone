@@ -2732,17 +2732,18 @@ fn another_banner_drops_when_it_is_chosen() {
     assert_eq!(cloth_down(&w), 1.0);
 }
 
+/// The place of the symbol and its shadow in the Play panel.
+fn symbol_on_cloth(w: &Window) -> Option<Rect> {
+    let shapes = w.harness.output().shapes.iter();
+    let mut found = shapes.filter_map(|clipped| match &clipped.shape {
+        Shape::Vec(both) => both.last().map(Shape::visual_bounding_rect),
+        _ => None,
+    });
+    found.find(|place| place.left() > 940.0 && place.height() > 90.0)
+}
+
 #[test]
 fn running_games_are_on_top_of_a_symbol_that_stays() {
-    // The symbol and its shadow.
-    let symbol = |w: &Window| {
-        let shapes = w.harness.output().shapes.iter();
-        let mut found = shapes.filter_map(|clipped| match &clipped.shape {
-            Shape::Vec(both) => both.last().map(Shape::visual_bounding_rect),
-            _ => None,
-        });
-        found.find(|place| place.left() > 940.0 && place.height() > 90.0)
-    };
     for (theme, style) in [
         (Theme::RuneScape, GodStyle::Banner),
         (Theme::OldSchool, GodStyle::Temple),
@@ -2752,10 +2753,10 @@ fn running_games_are_on_top_of_a_symbol_that_stays() {
             ..Default::default()
         };
         let mut w = with_god(God::Saradomin, style, prefs);
-        let before = symbol(&w).expect("no symbol");
+        let before = symbol_on_cloth(&w).expect("no symbol");
         for id in 1..=5 {
             w.tell([game_started(id), Event::Idle]);
-            assert_eq!(symbol(&w), Some(before), "{theme:?}, {id}");
+            assert_eq!(symbol_on_cloth(&w), Some(before), "{theme:?}, {id}");
         }
         // Every line is on the backdrop, and nothing of the rest of the panel is.
         let shapes = &w.harness.output().shapes;
@@ -2772,7 +2773,7 @@ fn running_games_are_on_top_of_a_symbol_that_stays() {
             _ => None,
         });
         let (backdrop, fill) = backdrop.expect("no backdrop");
-        assert!(backdrop.top() > place("Community website").bottom());
+        assert!(backdrop.top() > place("Account and character settings").bottom());
         assert!(backdrop.contains_rect(place("RuneLite")));
         let white = Color32::WHITE.blend(fill);
         for text in painted(&w) {
@@ -2781,6 +2782,38 @@ fn running_games_are_on_top_of_a_symbol_that_stays() {
                 assert!(found >= 4.5, "{theme:?}, {}: {found}", text.text);
             }
         }
+    }
+}
+
+#[test]
+fn the_symbol_stays_while_the_play_panel_scrolls() {
+    // With room for the symbol, and without.
+    for (height, has_room) in [(850.0, true), (700.0, false)] {
+        let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
+        w.harness.set_size(vec2(1240.0, height));
+        w.settle();
+        let before = symbol_on_cloth(&w);
+        assert_eq!(before.is_some(), has_room, "{height}");
+        w.tell((1..=8).map(game_started).chain([Event::Idle]));
+        let link = |w: &Window| {
+            let texts = painted(w);
+            let link = texts.iter().find(|text| text.text == "Community website");
+            link.map(|text| text.place.top())
+        };
+        let top = link(&w);
+        w.harness.hover_at(egui::pos2(1090.0, 400.0));
+        for _ in 0..10 {
+            w.harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -30.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            });
+            w.harness.run_steps(3);
+            assert_eq!(symbol_on_cloth(&w), before, "{height}");
+        }
+        assert_ne!(link(&w), top, "{height}: it didn't scroll");
     }
 }
 

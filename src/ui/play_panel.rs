@@ -17,6 +17,8 @@ use crate::controller::Command;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 
 const FIELD: f32 = 58.0;
+/// The space above the title.
+const TOP: i8 = 15;
 /// The height of the bar with the name of the game.
 const TITLE: f32 = 98.0;
 const OFFICIAL: &str = "Official client";
@@ -48,11 +50,12 @@ impl LodestoneApp {
             .content_margin(Margin {
                 left: 16,
                 right: 16,
-                top: 15,
+                top: TOP,
                 bottom: 20,
             })
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                let top = ui.cursor().top();
                 on_cloth(ui, &mut |ui| self.game_title(ui));
                 ui.add_space(28.0);
                 // Dragonwilds has no servers of Jagex; it keeps the space.
@@ -72,7 +75,8 @@ impl LodestoneApp {
                     .show(ui, |ui| self.play_card(ui));
                 ui.add_space(12.0);
                 on_cloth(ui, &mut |ui| self.links(ui));
-                let free = ui.cursor().top();
+                // The cloth doesn't scroll, so neither does the symbol on it.
+                let free = panel.top() + f32::from(TOP) + ui.cursor().top() - top;
                 let bottom = panel.bottom() - 20.0;
                 on_cloth(ui, &mut |ui| self.running_now(ui, bottom));
                 free..=bottom

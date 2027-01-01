@@ -78,6 +78,7 @@ impl Rs3Installer for AppImageInstaller {
         let reply = self.web.get(&url, MAX_SIZE, &|n| {
             progress((n as f32 / 8_200_000.0).min(1.0));
         })?;
+        progress(1.0);
         platform::create_private_dir(dir)?;
         let staging = dir.join(STAGING);
         let result = self.install(&reply, &staging, &current);
@@ -232,6 +233,15 @@ mod tests {
             },
         };
         (web, installer, tempfile::tempdir().unwrap())
+    }
+
+    #[test]
+    fn the_download_ends_at_all_of_it() {
+        let (_web, installer, tmp) = setup();
+        let last = std::cell::Cell::new(0.0);
+        let tell = |part| last.set(part);
+        installer.ensure(tmp.path(), None, &tell).unwrap();
+        assert_eq!(last.get(), 1.0);
     }
 
     fn publish(web: &FakeWeb, body: &str, etag: Option<&str>) {

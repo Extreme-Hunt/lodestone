@@ -207,9 +207,11 @@ pub(super) struct RunningGame {
 pub(super) struct Download {
     /// From 0 to 1.
     pub(super) part: f32,
-    began: f64,
-    /// When data came in.
-    latest: f64,
+    /// Both are filled in when the window is drawn: the clock stands still while
+    /// it is hidden.
+    began: Option<f64>,
+    /// When data last came in.
+    latest: Option<f64>,
 }
 
 impl Download {
@@ -218,17 +220,20 @@ impl Download {
     const SILENT: f64 = 5.0;
 
     fn is_long(&self, now: f64) -> bool {
-        now - self.began >= Self::LONG
+        self.began.is_some_and(|began| now - began >= Self::LONG)
     }
 
     /// Nothing comes in, while there is more to come.
     pub(super) fn is_silent(&self, now: f64) -> bool {
-        self.part < 1.0 && now - self.latest >= Self::SILENT
+        let is_late = self.latest.is_some_and(|at| now - at >= Self::SILENT);
+        self.part < 1.0 && is_late
     }
 
-    /// When one of the above changes, if nothing else happens.
-    fn next_change(&self, now: f64) -> Option<Duration> {
-        let changes = [self.began + Self::LONG, self.latest + Self::SILENT];
+    /// Returns when one of the above changes, if nothing else happens.
+    fn look(&mut self, now: f64) -> Option<Duration> {
+        let began = *self.began.get_or_insert(now);
+        let latest = *self.latest.get_or_insert(now);
+        let changes = [began + Self::LONG, latest + Self::SILENT];
         let next = changes.into_iter().filter(|at| *at > now);
         next.reduce(f64::min)
             .map(|at| Duration::from_secs_f64(at - now))
@@ -578,12 +583,10 @@ impl LodestoneApp {
                 self.busy_text = text;
             }
             Event::Progress(part) => {
-                let now = ctx.input(|i| i.time);
-                let began = self.download.as_ref().map_or(now, |d| d.began);
                 self.download = Some(Download {
                     part: part.clamp(0.0, 1.0),
-                    began,
-                    latest: now,
+                    began: self.download.as_ref().and_then(|d| d.began),
+                    latest: None,
                 });
             }
             // With several starts in a row, what went wrong with one stays
@@ -1506,8 +1509,8 @@ impl LodestoneApp {
     fn follow_download(&mut self, ctx: &egui::Context) {
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.1)));
         let is_start = matches!(self.task, Some(Task::Launch(_)));
-        let download = self.download.as_ref().filter(|_| is_start);
-        if let Some(next) = download.and_then(|d| d.next_change(now)) {
+        let mut download = self.download.as_mut().filter(|_| is_start);
+        if let Some(next) = download.as_mut().and_then(|d| d.look(now)) {
             ctx.request_repaint_after(next);
         }
         let part = download.filter(|d| d.is_long(now)).map(|d| d.part);

@@ -74,5 +74,6 @@
    - [ ] Gods: tried by hand (smoke test P58 and P59)
    - [x] [Plan](plans/2027-01-01-unrolling-plan.md) for the unrolling
    - [x] Unrolling: with a download and when another god is chosen
+   - [x] Unrolling: one reviewer, 2 medium and 3 small points, all fixed
    - [ ] Unrolling: tried by hand (smoke test P60 and P61)
    - [ ] Review, and tried on macOS, Windows and Linux

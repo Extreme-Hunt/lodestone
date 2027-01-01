@@ -19,7 +19,9 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use tempfile::TempDir;
 use url::Url;
 
-use super::app::{Feed, LodestoneApp, Parts, Picture, Reopen, SIMPLE_SIZE, START_SIZE as SIZE};
+use super::app::{
+    Feed, LodestoneApp, Parts, Picture, Reopen, SIMPLE_SIZE, START_SIZE as SIZE, Task,
+};
 use super::{surface, theme};
 use crate::auth::api::Character;
 use crate::clients::Client;
@@ -2652,6 +2654,48 @@ fn play_says_when_no_data_comes_in() {
 }
 
 #[test]
+fn a_hidden_window_still_knows_that_data_came_in() {
+    let mut w = Window::new().with_accounts();
+    w.click("Play");
+    w.tell([Event::Progress(0.1)]);
+    // The clock of egui stands still while nothing is drawn.
+    let ctx = w.harness.ctx.clone();
+    w.events.send(Event::Progress(0.7)).unwrap();
+    let mut frame = eframe::Frame::_new_kittest();
+    eframe::App::logic(w.harness.state_mut(), &ctx, &mut frame);
+    let time = ctx.input(|i| i.time);
+    w.harness.input_mut().time = Some(time + 60.0);
+    w.harness.step();
+    assert!(w.sees("Downloading 70%"));
+}
+
+#[test]
+fn the_banner_only_follows_a_game_that_starts() {
+    let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
+    w.harness
+        .state_mut()
+        .send(Task::UpdateRs3, Command::UpdateRs3);
+    w.tell([Event::Progress(0.3)]);
+    pass(&mut w, 3.0);
+    assert_eq!(cloth_down(&w), 1.0);
+    w.tell([Event::Idle]);
+
+    // From Quick launch to Home it is at once where it has to be.
+    w.click("Quick launch");
+    w.click("Play RuneLite as Stonecutter");
+    w.tell([Event::Progress(0.3)]);
+    pass(&mut w, 3.0);
+    // Nothing is painted there for a banner that nobody sees.
+    w.tell([Event::Progress(0.6)]);
+    assert!(!rest(&w).is_zero());
+    w.harness.get_by_label("Home").click();
+    w.harness.step();
+    w.harness.step();
+    let down = cloth_down(&w);
+    assert!((0.59..0.63).contains(&down), "{down}");
+}
+
+#[test]
 fn another_banner_drops_when_it_is_chosen() {
     let mut w = with_god(God::Saradomin, GodStyle::Banner, Preferences::default());
     open_settings(&mut w, "God banner");
@@ -3425,8 +3469,8 @@ fn pictures_of_the_play_button() {
     shoot(&mut w, "play-settings-old-school");
 }
 
-/// `cargo test pictures_of_the_gods -- --ignored` with LODESTONE_PICTURES set
-/// to a folder: some gods in every view.
+/// `cargo test pictures_of_a_banner -- --ignored` with LODESTONE_PICTURES set
+/// to a folder.
 #[test]
 #[ignore = "writes pictures to look at"]
 fn pictures_of_a_banner_that_comes_down() {
@@ -3456,6 +3500,8 @@ fn pictures_of_a_banner_that_comes_down() {
     }
 }
 
+/// `cargo test pictures_of_the_gods -- --ignored` with LODESTONE_PICTURES set
+/// to a folder: some gods in every view.
 #[test]
 #[ignore = "writes pictures to look at"]
 fn pictures_of_the_gods() {

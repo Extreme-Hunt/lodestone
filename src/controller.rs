@@ -989,7 +989,7 @@ mod tests {
 
     struct FailFetch;
     impl Fetch for FailFetch {
-        fn get(&self, _url: &Url) -> Result<Vec<u8>, Rs3Error> {
+        fn get(&self, _: &Url, _: &dyn Fn()) -> Result<Vec<u8>, Rs3Error> {
             Err(Rs3Error::Http("no network in tests".into()))
         }
     }

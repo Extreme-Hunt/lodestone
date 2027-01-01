@@ -56,8 +56,18 @@ pub fn graphics(cards: Vec<Card>) -> Found {
 }
 
 pub fn use_graphics(game: &mut Command, graphics: Graphics) {
+    let needs_fix = || needs_fix(nvidia_version().as_deref());
+    use_with(game, graphics, needs_fix, ways);
+}
+
+fn use_with(
+    game: &mut Command,
+    graphics: Graphics,
+    needs_fix: impl Fn() -> bool,
+    ways: impl Fn() -> Vec<Way>,
+) {
     let kind = match graphics {
-        Graphics::NvidiaFix(_) if needs_fix(nvidia_version().as_deref()) => {
+        Graphics::NvidiaFix(_) if needs_fix() => {
             game.envs(FIX);
             return;
         }
@@ -138,19 +148,38 @@ type Properties = std::collections::HashMap<String, OwnedVariant>;
 async fn ask(bus: &Connection) -> zbus::Result<Vec<Way>> {
     let service = Proxy::new(bus, SERVICE, "/net/hadess/SwitcherooControl", SERVICE).await?;
     let cards: Vec<Properties> = service.get_property("GPUs").await?;
-    Ok(cards.iter().filter_map(way).collect())
+    Ok(ways_of(&cards))
 }
 
-fn way(card: &Properties) -> Option<Way> {
-    let is = |name: &str| card.get(name).and_then(|value| bool::try_from(value).ok());
+fn ways_of(cards: &[Properties]) -> Vec<Way> {
+    let has_nvidia = cards
+        .iter()
+        .filter_map(words)
+        .any(|words| is_nvidia(&words));
+    let all = cards.iter();
+    all.filter_map(|card| way(card, has_nvidia)).collect()
+}
+
+fn words(card: &Properties) -> Option<Vec<String>> {
     let words = card.get("Environment")?.try_clone().ok()?;
-    let words = Vec::<String>::try_from(words).ok()?;
+    Vec::try_from(words).ok()
+}
+
+fn is_nvidia(words: &[String]) -> bool {
+    words.iter().any(|word| word == "__NV_PRIME_RENDER_OFFLOAD")
+}
+
+fn way(card: &Properties, has_nvidia: bool) -> Option<Way> {
+    let is = |name: &str| card.get(name).and_then(|value| bool::try_from(value).ok());
+    let words = words(card)?;
     let pairs = words.as_chunks::<2>().0.iter();
     let known = pairs.filter(|[name, _]| KNOWN.contains(&name.as_str()));
     // Older versions only tell which one the desktop uses. That can be the fast
     // one, and NVIDIA's has a variable of its own.
-    let is_nvidia = words.iter().any(|word| word == "__NV_PRIME_RENDER_OFFLOAD");
-    let otherwise = || is("Default").map(|is_default| is_nvidia || !is_default);
+    let otherwise = || match has_nvidia {
+        true => Some(is_nvidia(&words)),
+        false => is("Default").map(|is_default| !is_default),
+    };
     let is_fast = is("Discrete").or_else(otherwise)?;
     Some(Way {
         kind: if is_fast {
@@ -181,16 +210,19 @@ mod tests {
 
     #[test]
     fn only_known_variables_are_taken_from_the_service() {
-        let found = way(&card(
-            &[("Default", false), ("Discrete", true)],
-            &[
-                "__NV_PRIME_RENDER_OFFLOAD",
-                "1",
-                "LD_PRELOAD",
-                "/evil.so",
-                "DRI_PRIME",
-            ],
-        ));
+        let found = way(
+            &card(
+                &[("Default", false), ("Discrete", true)],
+                &[
+                    "__NV_PRIME_RENDER_OFFLOAD",
+                    "1",
+                    "LD_PRELOAD",
+                    "/evil.so",
+                    "DRI_PRIME",
+                ],
+            ),
+            true,
+        );
         let wanted = Way {
             kind: Kind::Fast,
             variables: vec![("__NV_PRIME_RENDER_OFFLOAD".into(), "1".into())],
@@ -200,12 +232,37 @@ mod tests {
 
     #[test]
     fn an_older_service_only_tells_which_one_the_desktop_uses() {
-        let kind = |is_default| way(&card(&[("Default", is_default)], &[])).unwrap().kind;
+        let kind = |is_default| {
+            let card = card(&[("Default", is_default)], &[]);
+            way(&card, false).unwrap().kind
+        };
         assert_eq!(kind(true), Kind::Economical);
         assert_eq!(kind(false), Kind::Fast);
-        assert_eq!(way(&card(&[], &[])), None);
+        assert_eq!(way(&card(&[], &[]), false), None);
         let nvidia = card(&[("Default", true)], &["__NV_PRIME_RENDER_OFFLOAD", "1"]);
-        assert_eq!(way(&nvidia).unwrap().kind, Kind::Fast);
+        // Also when the desktop runs on NVIDIA's.
+        let intel = card(&[("Default", false)], &["DRI_PRIME", "1"]);
+        let kinds: Vec<_> = ways_of(&[intel, nvidia]).iter().map(|w| w.kind).collect();
+        assert_eq!(kinds, [Kind::Economical, Kind::Fast]);
+    }
+
+    #[test]
+    fn without_a_need_for_the_fix_the_chosen_card_counts() {
+        let fast = || {
+            vec![Way {
+                kind: Kind::Fast,
+                variables: vec![("DRI_PRIME".into(), "1".into())],
+            }]
+        };
+        let sets = |needs_fix, name: &str| {
+            let mut game = Command::new("game");
+            let fix = Graphics::NvidiaFix(Some(Kind::Fast));
+            use_with(&mut game, fix, || needs_fix, fast);
+            game.get_envs()
+                .any(|(set, value)| set == name && value.is_some())
+        };
+        assert!(sets(true, "GALLIUM_DRIVER") && !sets(true, "DRI_PRIME"));
+        assert!(!sets(false, "GALLIUM_DRIVER") && sets(false, "DRI_PRIME"));
     }
 
     #[test]

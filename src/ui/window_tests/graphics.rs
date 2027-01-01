@@ -107,6 +107,8 @@ fn a_choice_that_isnt_possible_is_explained() {
     // Such as after a card was taken out. It can still be undone.
     w.harness.state_mut().prefs.graphics_card = Some(Kind::Fast);
     w.harness.run_steps(2);
+    assert!(w.sees("The one that you chose can’t be used now"));
+    assert!(!w.sees(FAST));
     w.scroll_and_click("Let the system choose. As it goes without Lodestone");
     assert_eq!(w.preferences().graphics_card, None);
 }
@@ -144,6 +146,28 @@ fn checking_again_finds_what_changed() {
     w.settle();
     assert!(w.sees("Two graphics cards found"));
     assert!(!w.sees("Warning: The NVIDIA driver for Flatpak is missing"));
+}
+
+#[test]
+fn a_driver_that_hangs_doesnt_take_the_page_along() {
+    let mut w = open(laptop());
+    let cards = w.graphics.clone();
+    let hangs = cards.lock().unwrap();
+    w.harness.get_by_label("Check graphics again").click();
+    w.harness.run_steps(20);
+    assert!(w.sees("Checking…") && !w.sees("Two graphics cards found"));
+    w.harness.run_steps(30);
+    assert!(w.sees("Two graphics cards found"), "what was known");
+    // And everything else still loads.
+    let folders = crate::feeds::loader::Want::Folders(vec![]);
+    w.harness.state().loader.ask(folders.clone());
+    let end = Instant::now() + Duration::from_secs(10);
+    while w.harness.state().loader.waits_for(&folders) {
+        assert!(Instant::now() < end, "the folders wait for the driver");
+        w.harness.run_steps(1);
+    }
+    drop(hangs);
+    w.settle();
 }
 
 #[test]

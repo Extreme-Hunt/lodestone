@@ -124,6 +124,7 @@ fn clean_command_with(
 }
 
 const FAMILY_CHECK: Duration = Duration::from_secs(1);
+const JUST_STARTED: Duration = Duration::from_millis(300);
 /// A launch command may prepare something before the game itself starts.
 const STARTS_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 60 });
 /// How long a game may take to close after it was asked to. RuneLite takes up
@@ -330,6 +331,10 @@ fn spawn_detached_then(
         if failed {
             prepares.store(false, Ordering::Relaxed);
         }
+        // What it just started is still seen as itself for a moment.
+        if !family.is_playing() && family.is_running() {
+            std::thread::sleep(JUST_STARTED);
+        }
         loop {
             if family.is_playing() {
                 prepares.store(false, Ordering::Relaxed);
@@ -518,6 +523,17 @@ pub(crate) mod tests {
         spawn_detached(cmd).unwrap().wait(|| {});
         let took = started.elapsed();
         assert!(took > Duration::from_secs(2), "{took:?}");
+    }
+
+    /// Until then it runs as the launcher's own program.
+    #[cfg(unix)]
+    #[test]
+    fn a_game_that_is_only_just_being_started_counts_too() {
+        let started = Instant::now();
+        let cmd = shell(&format!("(sleep 0.1; exec {}) &", game_for(2)));
+        spawn_detached(cmd).unwrap().wait(|| {});
+        let took = started.elapsed();
+        assert!(took > Duration::from_secs(1), "{took:?}");
     }
 
     /// As with a launch command that first prepares something: it ends at once,

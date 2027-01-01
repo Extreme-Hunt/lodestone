@@ -5,7 +5,7 @@ Date: 1 January 2027. Status: approved. Tried out first in two clickable mock-up
 ## Why
 
 Lodestone looks the same for everybody. Who follows a god can show it, like a skin that you put on yourself. Nobody who
-doesn't choose one sees a difference, except for the new look of Play.
+doesn't choose one sees a difference, except for the new look of Play and a larger stone below the top bar.
 
 ## 1. God banners
 
@@ -82,7 +82,7 @@ button is above the choices, because the settings cover the real one.
   and percentage in, position out. So its tests need no clock and give the same answer at any frame rate.
 - **`ui/wear.rs`** (new): from a wear between 0 and 1 to shapes, always the same ones. The four looks are 0, 1/3, 2/3
   and 1, so there is one drawing and not four.
-- **`preferences.rs`**: `god`, `god_style`, `play_button`, `wear_speed`, `renewal`, `clicks` and `worn_since`. A god or
+- **`preferences.rs`**: `god`, `god_style`, `god_wall`, `play_button`, `wear_speed`, `renewal`, `clicks` and `worn_since`. A god or
   choice that this version doesn't know counts as the default and doesn't damage the rest of the file.
 - **Less movement**: egui doesn't tell, so each system is asked once, when Lodestone starts: `NSWorkspace` on macOS,
   `SystemParametersInfo` on Windows and the desktop's settings portal on Linux. No answer means movement.
@@ -103,14 +103,14 @@ button is above the choices, because the settings cover the real one.
 - No crack touches the text, and a little more wear never changes the picture by more than a little.
 - Renewal around Monday, the first of the month, New Year, a clock that goes back, and after weeks without Lodestone.
 - Contrast for all 38 gods in both styles and both themes.
-- With None, the window is the same as before, apart from Play.
+- With None, the window is the same as before, apart from Play and the larger stone below the top bar.
 - By hand, on macOS, Windows and Linux: how the movement feels, and what it costs while nothing moves (nothing).
 
 ## Other ways
 
 - **38 finished banners as pictures**: no colouring in the code, but at least ten times as large, and the cloth can't
   stretch with the window.
-- **The banners as a download**: a smaller Lodestone, but another thing that can fail, for less than a megabyte.
+- **The banners as a download**: a smaller Lodestone, but another thing that can fail, for little more than a megabyte.
 - **A theme for each god**: the banner is something on top of both themes. As themes it would be 76 of them.
 
 ## Credits

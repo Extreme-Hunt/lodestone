@@ -149,16 +149,18 @@ impl LodestoneApp {
 
     /// Behind everything, unless a background is chosen.
     pub(super) fn god_wall(&mut self, painter: &Painter, rect: Rect, god: God) {
-        let picture = self.god_piece(Piece::Wall(self.prefs.god_wall));
-        // Until another one is loaded, the one before it stays.
-        let picture = picture.or_else(|| {
-            self.god_pictures
-                .iter()
-                .find_map(|(piece, picture)| match (piece, picture) {
-                    (Piece::Wall(_), Picture::Ready(picture)) => Some(picture.clone()),
-                    _ => None,
-                })
-        });
+        let chosen = self.prefs.god_wall;
+        let picture = match self.god_piece(Piece::Wall(chosen)) {
+            Some(picture) => {
+                self.painted_wall = chosen;
+                Some(picture)
+            }
+            // Until it is loaded, the one before it stays.
+            None => match self.god_pictures.get(&Piece::Wall(self.painted_wall)) {
+                Some(Picture::Ready(before)) => Some(before.clone()),
+                _ => None,
+            },
+        };
         let part = widgets::cover_part(vec2(1600.0, 770.0), rect.size());
         let color = hex(god.colors().wall);
         let rows = [0.2, 0.53].map(|dark| mix(color, Color32::BLACK, dark));

@@ -2481,6 +2481,44 @@ fn the_wall_behind_a_banner_is_chosen_in_the_settings() {
 }
 
 #[test]
+fn the_wall_before_it_stays_until_another_one_is_loaded() {
+    let mut w = with_god(God::Breach, GodStyle::Banner, Preferences::default());
+    open_settings(&mut w, "God banner");
+    w.click("Wall: Smooth");
+    w.settle();
+    let app = w.harness.state_mut();
+    let Some(Picture::Ready(smooth)) = app.god_pictures.get(&Piece::Wall(GodWall::Smooth)) else {
+        panic!("no smooth wall");
+    };
+    let smooth = smooth.id();
+    // One that takes long.
+    app.god_pictures
+        .insert(Piece::Wall(GodWall::Rough), Picture::Loading);
+    app.prefs.god_wall = GodWall::Rough;
+    for _ in 0..10 {
+        // In another order each time.
+        let app = w.harness.state_mut();
+        app.god_pictures = std::mem::take(&mut app.god_pictures).into_iter().collect();
+        w.harness.run_steps(1);
+        let wall = w
+            .harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Mesh(mesh)
+                    if mesh.calc_bounds().width() > 1200.0
+                        && mesh.texture_id != egui::TextureId::default() =>
+                {
+                    Some(mesh.texture_id)
+                }
+                _ => None,
+            });
+        assert_eq!(wall, Some(smooth));
+    }
+}
+
+#[test]
 fn the_stone_below_the_top_bar_is_as_large_without_a_god() {
     let stone = |w: &Window| {
         let shapes = w.harness.output().shapes.iter();

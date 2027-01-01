@@ -34,6 +34,7 @@ use crate::feeds::notice::{Notice, Restart};
 use crate::feeds::servers::Servers;
 use crate::feeds::update::Version;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
+use crate::gods::GodWall;
 use crate::platform;
 use crate::preferences::{Background, Chosen, Lost, Preferences, Saver, Theme};
 use crate::settings::AccountEntry;
@@ -303,6 +304,8 @@ pub struct LodestoneApp {
     pub(super) god_pictures: HashMap<Piece, Picture>,
     /// The page with the banners has scrolled to the one that hangs.
     pub(super) god_found: bool,
+    /// The wall of a god that was painted last.
+    pub(super) painted_wall: GodWall,
     /// The background that is being loaded, and what to go back to.
     pub(super) wall_wanted: Option<Background>,
     /// A picture of the user's own is being read and copied.
@@ -386,6 +389,7 @@ impl LodestoneApp {
             wall: None,
             god_pictures: HashMap::new(),
             god_found: false,
+            painted_wall: GodWall::default(),
             wall_wanted: None,
             copying_wall: false,
             previews: BTreeMap::new(),

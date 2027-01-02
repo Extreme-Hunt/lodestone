@@ -3,7 +3,7 @@
 Older versions: [Releases](https://github.com/Extreme-Hunt/lodestone/releases). The part of a version becomes the
 text of its release.
 
-## Next version
+## 0.6.0
 
 **RuneLite now has the same plugins and settings for all your accounts.** Until now only your first account used your normal RuneLite folder, and every later one had its own. Now they all use the normal one, `.runelite` in your home folder.
 

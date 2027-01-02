@@ -132,7 +132,8 @@ By hand: [smoke-test.md](smoke-test.md).
 
 1. Raise `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, write what is new in `CHANGELOG.md`,
    add the version and the date to `packaging/linux/flatpak/*.metainfo.xml`, and get that into `main`. Make the
-   pictures in the README again when the window changed.
+   pictures in the README again when the window changed, and let the addresses of the two in that `.xml` point to a commit
+   on `main` that has them.
 2. `git push origin main:release`
 3. GitHub runs the checks, builds and tries out the downloads for every system, signs them, and publishes them as
    the newest [release](https://github.com/Extreme-Hunt/lodestone/releases) (`.github/workflows/release.yml`). If

@@ -20,14 +20,15 @@
     <p>Lodestone is unofficial. Jagex didn't make it and doesn't support it.</p>
   </description>
   <launchable type="desktop-id">io.github.extreme_hunt.lodestone.desktop</launchable>
+  <!-- From a commit: the tag of a version is not there yet when this is checked. -->
   <screenshots>
     <screenshot type="default">
       <caption>The news, and the Play button with your characters</caption>
-      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/v0.5.0/docs/full-view.png</image>
+      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/ee005e727a7cf129c070a47ad99fbf48a3bdc496/docs/full-view.png</image>
     </screenshot>
     <screenshot>
       <caption>Quick launch, with a button per game for every character</caption>
-      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/v0.5.0/docs/simple-view.png</image>
+      <image>https://raw.githubusercontent.com/Extreme-Hunt/lodestone/ee005e727a7cf129c070a47ad99fbf48a3bdc496/docs/simple-view.png</image>
     </screenshot>
   </screenshots>
   <url type="homepage">https://github.com/Extreme-Hunt/lodestone</url>
@@ -35,6 +36,9 @@
   <url type="vcs-browser">https://github.com/Extreme-Hunt/lodestone</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.0" date="2027-01-02">
+      <url>https://github.com/Extreme-Hunt/lodestone/releases/tag/v0.6.0</url>
+    </release>
     <release version="0.5.0" date="2026-12-27">
       <url>https://github.com/Extreme-Hunt/lodestone/releases/tag/v0.5.0</url>
     </release>

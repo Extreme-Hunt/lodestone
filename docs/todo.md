@@ -148,4 +148,7 @@
    - [x] Approved
 21. **Full review of 0.6.0**: [what was found](plans/2027-01-02-full-review-plan.md)
    - [x] Round 1: seven reviewers, about 30 points, all fixed
+   - [x] Round 2: seven reviewers, 4 important and about 9 small points, all fixed
+   - [x] Round 3: seven reviewers, nothing critical, 1 important point (Configure RuneLite did nothing on a Mac) and
+     2 small ones, all fixed
    - [ ] Further rounds, until one finds nothing real

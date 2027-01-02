@@ -25,8 +25,12 @@ use crate::platform;
 /// What the user sees while a client is made ready.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
-    Downloading { bytes: u64 },
+    Downloading {
+        bytes: u64,
+    },
     Progress(f32),
+    /// For something else, which the text says.
+    Waiting(&'static str),
     Note(String),
 }
 

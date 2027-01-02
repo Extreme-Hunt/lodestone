@@ -66,7 +66,8 @@ open. When it replaces a Java, the old one stays for two weeks, in case a game s
 home folder.
 
 Shortcuts are on your desktop, and on Linux in `~/.local/share/applications`, with names that start with `lodestone-start`.
-Removing Lodestone leaves those on your desktop: delete them yourself.
+Removing Lodestone leaves those on your desktop: delete them yourself. Shortcuts of the AppImage share one picture,
+`~/.local/share/icons/hicolor/512x512/apps/lodestone.png`, which you can delete too.
 
 On Windows, the graphics card that you chose for games is in Windows' own list, under Settings, Display, Graphics. To clear it,
 choose **Let the system choose** in Lodestone and start a game once.

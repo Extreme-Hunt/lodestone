@@ -10,6 +10,7 @@ use super::download::Web;
 use super::hdos::{Hdos, HdosError};
 use super::launch::{LaunchError, LaunchIdentity, Running, Way, spawn_detached};
 use super::runelite::install::Installed;
+use super::runelite::turns::Turns;
 use super::runelite::{self, RuneLiteError, install, options, release};
 use super::wrapper::Wrapper;
 use super::{Launcher, RuneLite, Step};
@@ -21,6 +22,7 @@ pub type Start = fn(&Path, &LaunchIdentity, Way) -> Result<Running, LaunchError>
 pub struct ManagedLauncher {
     dir: PathBuf,
     hdos: Hdos,
+    turns: Turns,
     web: Box<dyn Web>,
     start_rs3: Start,
     start_old_school: Start,
@@ -36,6 +38,7 @@ impl ManagedLauncher {
     ) -> Self {
         Self {
             hdos: Hdos::new(dir.clone()),
+            turns: Turns::default(),
             dir,
             web: Box::new(web),
             start_rs3,
@@ -121,8 +124,11 @@ impl Launcher for ManagedLauncher {
         id: &LaunchIdentity,
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
+        // The client itself gets no files.
+        let has_launcher = which.jar.is_none_or(is_launcher);
+        let turn = has_launcher.then(|| self.turns.next(which.home, tell));
         let cmd = self.prepare(which.jar, which.home, Some(id), which.way.wrapper, tell)?;
-        which.way.start(cmd)
+        which.way.start_then(cmd, move || drop(turn))
     }
 
     fn configure_runelite(
@@ -197,6 +203,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let launcher = ManagedLauncher {
             hdos: Hdos::new(dir.path().join("runelite")),
+            turns: Turns::default(),
             dir: dir.path().join("runelite"),
             web: Box::new(published()),
             start_rs3: |_, _, _| unreachable!(),
@@ -288,6 +295,7 @@ mod tests {
         // Which needs nothing of RuneLite's makers.
         let without = ManagedLauncher {
             hdos: Hdos::new(dir.path().join("java")),
+            turns: Turns::default(),
             dir: dir.path().join("java"),
             web: Box::new(only_java()),
             start_rs3: |_, _, _| unreachable!(),

@@ -162,6 +162,8 @@
      signing in from an AppImage unpacked by hand, the down key on a button of Quick launch) and a detail, all fixed
    - [x] Round 9: seven reviewers, nothing critical or important, 4 small points (a link to an unpacked AppImage, icons of
      its shortcuts, "Newest version" after a look that failed, where RuneScape's data is on Windows), all fixed
+   - [x] Round 10: seven reviewers, nothing critical, 2 important points (two RuneLites that get their files at once,
+     shortcuts on a Mac without Rosetta) and a small one, all fixed
    - Known and left, from the AppImage's own way of unpacking: two shortcuts that are clicked within a second or so on a
      system where the AppImage unpacks itself can get in each other's way, so that one doesn't start. Clicking again works
    - [ ] Further rounds, until one finds nothing real

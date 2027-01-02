@@ -2,6 +2,7 @@
 //! RuneLite and the official Old School client run from a copy for each
 //! character, so that each keeps its own icon in the Dock.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +23,7 @@ use crate::clients::launch::{
 use crate::clients::managed::now;
 use crate::clients::rs3::World;
 use crate::clients::runelite::archive::{Files, hash_folder};
+use crate::clients::runelite::turns::{Turn, Turns};
 use crate::clients::runelite::{RuneLiteError, install, options, release};
 use crate::clients::{Launcher, RuneLite, Step};
 use crate::log;
@@ -51,6 +53,7 @@ pub struct SystemLauncher {
     /// Lodestone's own folder.
     dir: PathBuf,
     hdos: Hdos,
+    turns: Turns,
     web: Box<dyn Web>,
     /// Of a RuneLite.app that was never started.
     check: fn(&Path) -> Result<(), VerifyError>,
@@ -63,6 +66,7 @@ impl SystemLauncher {
     pub fn new(dir: PathBuf, web: impl Web + 'static) -> Self {
         Self {
             hdos: Hdos::new(dir.join("hdos")),
+            turns: Turns::default(),
             dir,
             web: Box::new(web),
             check: verify_runelite_original,
@@ -139,8 +143,10 @@ impl Launcher for SystemLauncher {
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
         let folder = self.character(&id.character_id);
+        let turn = self.turns.next(which.home, tell);
         let app = self.runelite_app(which.app, &folder, tell)?;
-        launch_runelite_with(&RealSteps(which.way), &app, which.home, id)
+        let steps = RealSteps(which.way, Cell::new(Some(turn)));
+        launch_runelite_with(&steps, &app, which.home, id)
     }
 
     fn configure_runelite(
@@ -151,7 +157,7 @@ impl Launcher for SystemLauncher {
     ) -> Result<(), LaunchError> {
         let folder = self.runelite_dir().join("options");
         let app = self.runelite_app(app_override, &folder, tell)?;
-        configure_runelite_with(&RealSteps(Way::PLAIN), &app, home)
+        configure_runelite_with(&RealSteps(Way::PLAIN, Cell::default()), &app, home)
     }
 
     fn hdos(
@@ -177,7 +183,13 @@ impl Launcher for SystemLauncher {
 
     fn rs3(&self, app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, LaunchError> {
         let folder = self.character(&id.character_id);
-        launch_rs3_with(&RealSteps(way), app, &folder, id, way.world)
+        launch_rs3_with(
+            &RealSteps(way, Cell::default()),
+            app,
+            &folder,
+            id,
+            way.world,
+        )
     }
 
     fn old_school(
@@ -369,7 +381,8 @@ trait LaunchSteps {
     fn spawn(&self, cmd: Command) -> Result<Running, LaunchError>;
 }
 
-struct RealSteps<'a>(Way<'a>);
+/// The turn is over when the program ends.
+struct RealSteps<'a>(Way<'a>, Cell<Option<Turn>>);
 
 impl LaunchSteps for RealSteps<'_> {
     fn verify_runelite(&self, app: &Path) -> Result<(), VerifyError> {
@@ -393,7 +406,8 @@ impl LaunchSteps for RealSteps<'_> {
         verify_rs3(app)
     }
     fn spawn(&self, cmd: Command) -> Result<Running, LaunchError> {
-        self.0.start(cmd)
+        let turn = self.1.take();
+        self.0.start_then(cmd, move || drop(turn))
     }
 }
 
@@ -616,7 +630,7 @@ mod tests {
         std::fs::create_dir_all(options::folder(&home)).unwrap();
         let chosen = options::folder(&home).join("settings.json");
         std::fs::write(chosen, r#"{"scale":2,"ipv4":true}"#).unwrap();
-        let options = || RealSteps(Way::PLAIN).check_settings(&app, &home);
+        let options = || RealSteps(Way::PLAIN, Cell::default()).check_settings(&app, &home);
         let ipv4 = "--J=-Djava.net.preferIPv4Stack=true";
         assert_eq!(options().unwrap(), ["--scale=2", ipv4]);
         // RuneLite's launcher itself needs it too.
@@ -666,6 +680,7 @@ mod tests {
             let web = Arc::new(FakeWeb::default());
             let launcher = SystemLauncher {
                 hdos: Hdos::new(dir.path().join("Lodestone/hdos")),
+                turns: Turns::default(),
                 dir: dir.path().join("Lodestone"),
                 web: Box::new(web.clone()),
                 check: signature,

@@ -874,6 +874,7 @@ impl Worker {
                 self.emit(Event::Busy(format!("Downloading {what} (~{size} MB)…")));
             }
             Step::Progress(p) => self.emit(Event::Progress(p)),
+            Step::Waiting(text) => self.emit(Event::Busy(text.to_owned())),
             Step::Note(text) => {
                 self.emit(Event::Info(text));
                 self.emit(Event::Busy(busy.to_owned()));
@@ -1330,7 +1331,7 @@ impl Worker {
                 let result = launcher.update_runelite(at_once, &|step| match step {
                     Step::Downloading { .. } => progress(0.0),
                     Step::Progress(part) => progress(part),
-                    Step::Note(_) => {}
+                    Step::Waiting(_) | Step::Note(_) => {}
                 });
                 if launcher.runelite_version() != before
                     && let Ok(settings) = self.load()

@@ -10,6 +10,8 @@ use super::copies::put_in_place;
 use crate::files::remove;
 use crate::shortcut::{START, Wish, place};
 
+/// A script names no processor. Without the list, macOS can take it for an
+/// Intel app, and ask for Rosetta or not open it at all.
 const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -22,6 +24,11 @@ const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 	<string>local.lodestone.shortcut</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>LSArchitecturePriority</key>
+	<array>
+		<string>arm64</string>
+		<string>x86_64</string>
+	</array>
 	<key>LSUIElement</key>
 	<true/>
 </dict>
@@ -125,6 +132,10 @@ mod tests {
         let mut check = Command::new("/usr/bin/plutil");
         let check = check.arg("-lint").arg(app.join("Contents/Info.plist"));
         assert!(check.output().unwrap().status.success());
+        let mut first = Command::new("/usr/bin/plutil");
+        first.args(["-extract", "LSArchitecturePriority.0", "raw"]);
+        let first = first.arg(app.join("Contents/Info.plist")).output();
+        assert_eq!(first.unwrap().stdout, b"arm64\n");
         assert_eq!(
             fs::read_dir(dir.path()).unwrap().count(),
             1,

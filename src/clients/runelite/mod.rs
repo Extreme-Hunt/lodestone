@@ -5,6 +5,7 @@ pub mod archive;
 pub mod install;
 pub mod options;
 pub mod release;
+pub mod turns;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

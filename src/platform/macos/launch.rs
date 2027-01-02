@@ -142,7 +142,7 @@ impl Launcher for SystemLauncher {
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
         let folder = self.character(&id.character_id);
-        self.turns.wait(tell);
+        self.turns.wait(which.home, tell);
         let app = self.runelite_app(which.app, &folder, tell)?;
         let steps = RealSteps(which.way, Some((&self.turns, which.home)));
         launch_runelite_with(&steps, &app, which.home, id)

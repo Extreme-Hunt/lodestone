@@ -847,13 +847,14 @@ impl Worker {
         let damaged = self.deps.settings_path.with_file_name("window.json.bad");
         let _ = crate::files::remove(&damaged);
         self.publish(&settings);
-        self.emit(Event::Info(if has_ended {
-            format!("Removed {nick}")
+        self.emit(if has_ended {
+            Event::Info(format!("Removed {nick}"))
         } else {
-            format!(
+            // That one stays until the user has read it.
+            Event::Error(format!(
                 "Removed {nick}. Its login couldn’t be ended at Jagex, so it may still work for some time."
-            )
-        }));
+            ))
+        });
         self.keep_copies(&settings);
         Ok(())
     }
@@ -2831,6 +2832,19 @@ mod tests {
         assert_eq!(last_accounts(&events).unwrap().len(), 0);
         assert!(h.settings().accounts.is_empty());
         assert_eq!(h.api.revoked(), ["SEKRIT-refresh"]);
+    }
+
+    #[test]
+    fn a_login_that_may_still_work_isnt_an_ordinary_message() {
+        for fails in [false, true] {
+            let mut s = Setup::new().with_account("session-1");
+            s.api.fail_revoke = fails;
+            let h = s.start();
+            let events = h.run(Command::Remove { sub: "u1".into() });
+            assert!(h.settings().accounts.is_empty());
+            let warns = errors(&events).iter().any(|e| e.contains("may still work"));
+            assert_eq!(warns, fails, "{events:?}");
+        }
     }
 
     #[test]

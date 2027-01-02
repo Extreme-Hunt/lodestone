@@ -127,7 +127,7 @@ impl Launcher for ManagedLauncher {
         // The client itself gets no files.
         let has_launcher = which.jar.is_none_or(is_launcher);
         if has_launcher {
-            self.turns.wait(tell);
+            self.turns.wait(which.home, tell);
         }
         let cmd = self.prepare(which.jar, which.home, Some(id), which.way.wrapper, tell)?;
         let turn = has_launcher.then(|| self.turns.begin(which.home));

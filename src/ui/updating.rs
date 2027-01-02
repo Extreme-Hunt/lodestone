@@ -178,7 +178,7 @@ impl LodestoneApp {
             Err(UpdateError::Download(cause)) => {
                 log::note("downloading an update", &cause);
                 let why = UpdateError::Download(cause);
-                self.error(format!("Couldn’t update Lodestone: {why}"));
+                self.add_error(&format!("Couldn’t update Lodestone: {why}"));
             }
             Err(why) => {
                 // With what its text leaves out.
@@ -191,7 +191,7 @@ impl LodestoneApp {
     /// From now on it only offers the download.
     pub(super) fn stop_updating(&mut self, why: &dyn Display) {
         self.update_failed = true;
-        self.error(format!(
+        self.add_error(&format!(
             "Couldn’t update Lodestone: {why}. You can still download it and install it yourself."
         ));
     }
@@ -212,11 +212,16 @@ impl LodestoneApp {
     /// Whether closing now interrupts nothing.
     fn is_idle(&self, ctx: &egui::Context) -> bool {
         // What was chosen in there isn't saved yet.
-        let is_choosing =
-            matches!(self.dialog, Some(Dialog::Group)) || self.is_picking() || self.copying_wall;
+        let is_choosing = matches!(self.dialog, Some(Dialog::Group))
+            || self.is_picking()
+            || self.copying_wall
+            || self.wall_wanted.is_some();
         let is_writing = !self.drafts.is_empty() && ctx.text_edit_focused();
         let is_busy = self.outside.making.is_some() || self.game_files.is_clearing;
-        let is_working = self.task.is_some() || !self.starts.is_empty() || self.queued > 0;
+        let is_working = self.task.is_some()
+            || !self.starts.is_empty()
+            || self.queued > 0
+            || self.ready.is_busy();
         !is_choosing && !is_writing && !is_busy && (self.worker_gone || !is_working)
     }
 

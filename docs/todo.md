@@ -174,6 +174,9 @@
      written, and bad news that nobody has read yet) and a message that was gone when the window came back. And for the
      maker: two tests on a Mac failed by chance when many ran at once. As a precaution, not reproduced: on Windows a
      signature that counts as expired is checked once more online
+   - [x] Round 14: seven reviewers, nothing critical or important, 5 small points: an update didn't wait for a game that
+     is downloaded or a background that is loading, and wiped an error when it failed; a RuneLite from before Lodestone
+     opened again wasn't waited for; and the warning that a removed login may still work went away by itself. All fixed
    - Known and left: a maintenance notice that gives two times, one before and one after midnight, counts from the
      first one, so its light can stop too early
    - Known and left, from the AppImage's own way of unpacking: two shortcuts that are clicked within a second or so on a

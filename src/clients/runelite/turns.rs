@@ -32,11 +32,20 @@ pub struct Turn {
 
 impl Turns {
     /// Waits for the launcher that was started before.
-    pub fn wait(&self, tell: &dyn Fn(Step)) {
-        if let Some(busy) = self.last().as_ref()
-            && busy.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout)
-        {
-            tell(Step::Waiting("Waiting until the other RuneLite is ready…"));
+    pub fn wait(&self, home: &Path, tell: &dyn Fn(Step)) {
+        let text = "Waiting until the other RuneLite is ready…";
+        let Some(busy) = &*self.last() else {
+            // Maybe Lodestone itself just opened again, such as after an update.
+            let folder = home.join(FILES);
+            if is_new(&files(&folder)) {
+                tell(Step::Waiting(text));
+                let (_turn, never) = channel();
+                watch(&never, &folder, &Files::new());
+            }
+            return;
+        };
+        if busy.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
+            tell(Step::Waiting(text));
             let _ = busy.recv();
         }
     }
@@ -90,6 +99,12 @@ fn files(folder: &Path) -> Files {
     known.collect()
 }
 
+/// Whether something was written there just now.
+fn is_new(files: &Files) -> bool {
+    let mut written = files.values().filter_map(|(_, written)| written.as_ref());
+    written.any(|at| at.elapsed().is_ok_and(|ago| ago < QUIET))
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write as _;
@@ -97,9 +112,9 @@ mod tests {
     use super::*;
 
     /// How long the next one waits, and whether the user hears so.
-    fn wait(turns: &Turns) -> (Duration, bool) {
+    fn wait(turns: &Turns, home: &Path) -> (Duration, bool) {
         let (begun, told) = (Instant::now(), std::cell::Cell::new(false));
-        turns.wait(&|step| told.set(matches!(step, Step::Waiting(_))));
+        turns.wait(home, &|step| told.set(matches!(step, Step::Waiting(_))));
         (begun.elapsed(), told.get())
     }
 
@@ -107,17 +122,17 @@ mod tests {
     fn a_launcher_waits_until_the_one_before_it_ended() {
         let home = tempfile::tempdir().unwrap();
         let turns = Turns::default();
-        assert!(!wait(&turns).1);
+        assert!(!wait(&turns, home.path()).1);
         let first = turns.begin(home.path());
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(500));
             drop(first);
         });
-        let (waited, told) = wait(&turns);
+        let (waited, told) = wait(&turns, home.path());
         assert!(waited >= Duration::from_millis(400) && waited < BEGINS_WITHIN);
         assert!(told);
         drop(turns.begin(home.path()));
-        assert!(!wait(&turns).1);
+        assert!(!wait(&turns, home.path()).1);
     }
 
     #[test]
@@ -146,7 +161,7 @@ mod tests {
                 file.set_modified(long_ago).unwrap();
             }
         });
-        let (waited, _) = wait(&turns);
+        let (waited, _) = wait(&turns, home.path());
         assert!(waited >= QUIET * 3, "{waited:?}");
         writes.join().unwrap();
     }
@@ -167,9 +182,31 @@ mod tests {
                 std::thread::sleep(LOOK);
             }
         });
-        wait(&turns);
+        wait(&turns, home.path());
         assert!(begun.elapsed() >= takes, "{:?}", begun.elapsed());
         writes.join().unwrap();
+    }
+
+    #[test]
+    fn one_of_an_earlier_lodestone_is_waited_for_too() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(FILES);
+        std::fs::create_dir_all(&folder).unwrap();
+        let client = folder.join("client.jar");
+        std::fs::write(&client, "new").unwrap();
+        let begun = Instant::now();
+        assert!(wait(&Turns::default(), home.path()).1);
+        assert!(begun.elapsed() >= QUIET - LOOK, "{:?}", begun.elapsed());
+        // Nothing was written lately, or the clock was set back.
+        for written in [
+            SystemTime::now() - QUIET * 2,
+            SystemTime::now() + QUIET * 100,
+        ] {
+            let file = std::fs::File::options().write(true).open(&client).unwrap();
+            file.set_modified(written).unwrap();
+            drop(file);
+            assert!(!wait(&Turns::default(), home.path()).1);
+        }
     }
 
     #[test]
@@ -178,7 +215,7 @@ mod tests {
         let turns = Turns::default();
         let _first = turns.begin(home.path());
         std::thread::sleep(BEGINS_WITHIN + QUIET / 2);
-        let (waited, told) = wait(&turns);
+        let (waited, told) = wait(&turns, home.path());
         assert!(waited < QUIET / 2 && !told, "{waited:?}");
     }
 
@@ -187,7 +224,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let turns = Turns::default();
         let _first = turns.begin(home.path());
-        let (waited, _) = wait(&turns);
+        let (waited, _) = wait(&turns, home.path());
         assert!(waited >= BEGINS_WITHIN - LOOK, "{waited:?}");
         assert!(waited < BEGINS_WITHIN * 2, "{waited:?}");
     }

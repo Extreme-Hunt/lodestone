@@ -30,6 +30,11 @@ impl Ready {
         }
     }
 
+    pub(super) fn is_busy(&self) -> bool {
+        let is_busy = |s: &State| matches!(s, State::Checking | State::Downloading(_));
+        self.states.values().any(is_busy)
+    }
+
     fn state(&self, client: Client) -> Option<State> {
         self.states.get(&client).copied()
     }
@@ -93,8 +98,7 @@ impl LodestoneApp {
     }
 
     fn can_get_ready(&self) -> bool {
-        let is_busy = |s: &State| matches!(s, State::Checking | State::Downloading(_));
-        self.can_act() && !self.ready.states.values().any(is_busy)
+        self.can_act() && !self.ready.is_busy()
     }
 
     /// For the page General.

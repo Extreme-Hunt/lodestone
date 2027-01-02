@@ -4817,6 +4817,41 @@ fn an_update_waits_for_a_shortcut_that_is_being_made() {
 }
 
 #[test]
+fn an_update_waits_for_a_background_that_is_loading() {
+    let mut w = held_update(|w| w.harness.state_mut().wall_wanted = Some(Background::Official));
+    w.harness.state_mut().wall_wanted = None;
+    w.until("Installing Lodestone 99.0.0…");
+}
+
+#[test]
+fn an_update_waits_for_a_game_that_is_downloaded() {
+    let ahead = |state| Event::Ahead {
+        client: Client::RuneScape,
+        state,
+    };
+    for state in [State::Checking, State::Downloading(0.4)] {
+        let mut w = held_update(|w| w.tell([ahead(state)]));
+        w.tell([ahead(State::Paused)]);
+        w.until("Installing Lodestone 99.0.0…");
+    }
+}
+
+#[test]
+fn a_failed_update_leaves_other_bad_news() {
+    for why in [
+        DownloadError::Http("offline".into()).into(),
+        UpdateError::Install("no room".into()),
+    ] {
+        let mut w = Window::with_update();
+        w.click(UPDATE);
+        w.tell([Event::Error("RuneLite didn’t start".into())]);
+        *w.updater.fetched.lock().unwrap() = Some(Err(why));
+        w.until("Couldn’t update Lodestone");
+        assert!(w.sees("RuneLite didn’t start"));
+    }
+}
+
+#[test]
 fn an_update_waits_while_files_are_cleared() {
     let mut w = held_update(|w| w.harness.state_mut().game_files.is_clearing = true);
     w.harness.state_mut().game_files.is_clearing = false;

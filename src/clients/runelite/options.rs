@@ -6,9 +6,13 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use crate::verify::VerifyError;
 
 pub const NO_ATTACH: &str = "-XX:+DisableAttachMechanism";
+/// RuneLite writes this in its own config when the user chooses IPv4 only.
+const IPV4: &str = "-Djava.net.preferIPv4Stack=true";
 
 fn is_size(s: &str) -> bool {
     let digits = s.strip_suffix(['k', 'K', 'm', 'M', 'g', 'G']).unwrap_or(s);
@@ -34,6 +38,7 @@ pub fn vmarg_allowed(arg: &str) -> bool {
     if arg == NO_ATTACH
         || arg == "-Drunelite.launcher.nojvm=true"
         || arg == "-Drunelite.launcher.nojvm=false"
+        || arg == IPV4
     {
         return true;
     }
@@ -119,8 +124,8 @@ fn jvm_arguments_allowed(v: &serde_json::Value) -> bool {
 }
 
 /// The folder in `home` with the options that the user chose for RuneLite's
-/// launcher. It reads them from the folder it starts in or, when it can't
-/// write there, from this one.
+/// launcher. It reads them from the folder it starts in or, when that is on a
+/// disk that can't be written to, from this one.
 pub fn folder(home: &Path) -> PathBuf {
     home.join(".runelite").join("launcher")
 }
@@ -128,9 +133,14 @@ pub fn folder(home: &Path) -> PathBuf {
 /// Guard on `settings.json` in that folder, which can inject JVM or client
 /// arguments. Call right before launch.
 pub fn check(home: &Path) -> Result<(), VerifyError> {
-    let text = match std::fs::read_to_string(folder(home).join("settings.json")) {
+    checked(&folder(home).join("settings.json")).map(drop)
+}
+
+/// What is in this file, if it is there and safe.
+fn checked(file: &Path) -> Result<Vec<(String, Value)>, VerifyError> {
+    let text = match std::fs::read_to_string(file) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
         Err(e) => return Err(VerifyError::ConfigUnreadable(e.kind().to_string())),
     };
     let UniqueMap(entries) = serde_json::from_str(&text).map_err(|_| {
@@ -158,7 +168,59 @@ pub fn check(home: &Path) -> Result<(), VerifyError> {
             });
         }
     }
-    Ok(())
+    Ok(entries)
+}
+
+/// The same guard on a RuneLite.app's own `settings.json`.
+#[cfg(target_os = "macos")]
+pub fn check_own(file: &Path) -> Result<(), VerifyError> {
+    checked(file).map(drop).map_err(|e| match e {
+        VerifyError::UnsafeLauncherSetting { key } => VerifyError::UnsafeAppSetting { key },
+        e => e,
+    })
+}
+
+/// The choices in [`folder`] as arguments. On a Mac RuneLite reads only the
+/// file in its own app, where nobody can write without breaking its
+/// signature.
+#[cfg(target_os = "macos")]
+pub fn arguments(home: &Path) -> Result<Vec<String>, VerifyError> {
+    let entries = checked(&folder(home).join("settings.json"))?;
+    let value = |key: &str| entries.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+    let is_on = |key| value(key) == Some(&Value::Bool(true));
+    // RuneLite doesn't start with a name that it doesn't know.
+    let chosen = |key, known: &[&str]| {
+        let name = value(key).and_then(Value::as_str);
+        name.filter(|name| known.contains(name)).map(str::to_owned)
+    };
+    let mut all = vec![];
+    for (key, argument) in [("nodiffs", "--nodiff"), ("noupdates", "--noupdate")] {
+        if is_on(key) {
+            all.push(argument.to_owned());
+        }
+    }
+    if let Some(scale) = value("scale").and_then(Value::as_f64) {
+        all.push(format!("--scale={scale}"));
+    }
+    if let Some(mode) = chosen("hardwareAccelerationMode", &["OPENGL", "METAL"]) {
+        all.push(format!("--hw-accel={mode}"));
+    }
+    if let Some(mode) = chosen("launchMode", &["JVM", "FORK", "REFLECT"]) {
+        all.push(format!("--launch-mode={mode}"));
+    }
+    let java = match value("jvmArguments") {
+        Some(Value::Array(lines)) => lines.iter().filter_map(Value::as_str).collect(),
+        Some(Value::String(line)) => vec![line.as_str()],
+        _ => vec![],
+    };
+    let java = java.into_iter().flat_map(str::split_whitespace);
+    let java = java.chain(is_on("ipv4").then_some(IPV4));
+    all.extend(java.map(|argument| format!("--J={argument}")));
+    // What comes after this goes to the game itself.
+    if is_on("safemode") {
+        all.extend(["--".to_owned(), "--safe-mode".to_owned()]);
+    }
+    Ok(all)
 }
 
 #[cfg(test)]
@@ -188,6 +250,7 @@ mod tests {
             "-Xms64M",
             "-Xmx2g",
             "-Xss512",
+            "-Djava.net.preferIPv4Stack=true",
             "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
         ] {
             assert!(vmarg_allowed(a), "{a}");
@@ -215,6 +278,7 @@ mod tests {
             "@args",
             "-p",
             "--module-path=tmp/m",
+            "-Djava.net.preferIPv4Stack=",
             "-Xmx",
             "-Xmxabc",
             "-Xmx12x",
@@ -235,6 +299,44 @@ mod tests {
     #[test]
     fn shown_arguments_are_plain_text() {
         assert_eq!(display_arg("\u{e9}\u{202e}x\n"), "??x?");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_choices_as_arguments() {
+        let of = |text| arguments(home_with(text).path());
+        for nothing in [
+            None,
+            Some("{}"),
+            Some(
+                r#"{"nodiffs":false,"safemode":false,"ipv4":false,"clientArguments":[],"jvmArguments":[],
+                "hardwareAccelerationMode":"AUTO","launchMode":"AUTO"}"#,
+            ),
+            // On a Mac RuneLite wouldn't start with this.
+            Some(r#"{"scale":null,"hardwareAccelerationMode":"DIRECTDRAW"}"#),
+        ] {
+            assert!(of(nothing).unwrap().is_empty(), "{nothing:?}");
+        }
+        let all = r#"{"nodiffs":true,"noupdates":true,"safemode":true,"ipv4":true,"scale":1.5,
+            "jvmArguments":["-Xmx2g -Xss2m","--add-opens=java.base/java.net=ALL-UNNAMED"],
+            "hardwareAccelerationMode":"METAL","launchMode":"JVM"}"#;
+        assert_eq!(
+            of(Some(all)).unwrap(),
+            [
+                "--nodiff",
+                "--noupdate",
+                "--scale=1.5",
+                "--hw-accel=METAL",
+                "--launch-mode=JVM",
+                "--J=-Xmx2g",
+                "--J=-Xss2m",
+                "--J=--add-opens=java.base/java.net=ALL-UNNAMED",
+                "--J=-Djava.net.preferIPv4Stack=true",
+                "--",
+                "--safe-mode",
+            ]
+        );
+        assert!(of(Some(r#"{"jvmArguments":["-javaagent:/x"]}"#)).is_err());
     }
 
     fn home_with(settings: Option<&str>) -> tempfile::TempDir {

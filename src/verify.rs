@@ -15,6 +15,10 @@ pub enum VerifyError {
         "RuneLite's launch options contain an unsafe entry, {key} — change it with Configure RuneLite, in Settings under Old School"
     )]
     UnsafeLauncherSetting { key: String },
+    #[error(
+        "this RuneLite.app has an unsafe launch option of its own, {key} — open that app’s folder with Show Package Contents, and remove settings.json in Contents/Resources"
+    )]
+    UnsafeAppSetting { key: String },
     #[error("RuneLite's config could not be read: {0}")]
     ConfigUnreadable(String),
 }

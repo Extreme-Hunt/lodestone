@@ -10,7 +10,8 @@ use super::consts::{OLD_SCHOOL_EXE, RS3_EXE, RUNELITE_BUNDLE_ID, RUNELITE_EXE};
 use super::copies::{self, App};
 use super::runelite::{self, Getting};
 use super::verify::{
-    check_runelite_vmargs, verify_old_school, verify_rs3, verify_runelite, verify_runelite_original,
+    SETTINGS_REL, check_runelite_vmargs, verify_old_school, verify_own_runelite, verify_rs3,
+    verify_runelite, verify_runelite_original,
 };
 use super::{hdos_app, rs3_game};
 use crate::clients::download::Web;
@@ -36,7 +37,7 @@ const ROSETTA: &str = "/Library/Apple/usr/libexec/oah/libRosettaRuntime";
 pub const RUNELITE: App = App {
     name: runelite::APP,
     check: &verify_runelite,
-    is_outdated: &copies::older_version,
+    is_outdated: &|copy, original| copies::older_build(copy, original, RUNELITE_EXE),
 };
 
 const OLD_SCHOOL: App = App {
@@ -220,7 +221,9 @@ impl Launcher for SystemLauncher {
     }
 }
 
-/// Opens RuneLite's own settings, without a login.
+/// Opens RuneLite's own settings, without a login. Its program would save them
+/// inside its app, where no copy finds them, and which macOS can refuse. Its
+/// Java saves them in the home folder, as on the other systems.
 fn configure_runelite_with(
     steps: &dyn LaunchSteps,
     app: &Path,
@@ -229,13 +232,19 @@ fn configure_runelite_with(
     steps.verify_runelite(app)?;
     steps.check_vmargs(app)?;
     steps.create_home(home)?;
-    let mut cmd = at_home(clean_command(app.join(RUNELITE_EXE)), home);
-    cmd.arg("--configure");
+    let resources = app.join("Contents/Resources");
+    let mut cmd = at_home(clean_command(resources.join("jre/bin/java")), home);
+    cmd.arg("-Xdock:name=RuneLite").arg("-cp");
+    cmd.arg(resources.join("RuneLite.jar"));
+    cmd.args(["net.runelite.launcher.Launcher", "--configure"]);
     steps.spawn(cmd).map(drop)
 }
 
-pub fn runelite_command(app: &Path, home: &Path, id: &LaunchIdentity) -> Command {
-    at_home(base_command(app.join(RUNELITE_EXE), id), home)
+/// `options` are the arguments for what the user chose in RuneLite's settings.
+fn runelite_command(app: &Path, home: &Path, id: &LaunchIdentity, options: &[String]) -> Command {
+    let mut cmd = at_home(base_command(app.join(RUNELITE_EXE), id), home);
+    cmd.args(options);
+    cmd
 }
 
 fn at_home(mut cmd: Command, home: &Path) -> Command {
@@ -244,9 +253,9 @@ fn at_home(mut cmd: Command, home: &Path) -> Command {
     // No other program may look inside it for the login. RuneLite passes this
     // to the game itself, but at first not to its own launcher.
     cmd.env("_JAVA_OPTIONS", options::NO_ATTACH);
-    // RuneLite's launcher reads `settings.json` from the folder it starts in.
-    // `/` can't be written to, so nobody can put one there, and the launcher
-    // then uses the one in the home folder, which `verify` has checked.
+    // RuneLite's launcher uses `settings.json` in the folder it starts in, or
+    // in the home folder when that is on a disk that can't be written to, such
+    // as `/`. RuneLite's own program goes to its app first.
     cmd.current_dir("/");
     cmd
 }
@@ -344,7 +353,8 @@ trait LaunchSteps {
     fn verify_runelite(&self, app: &Path) -> Result<(), VerifyError>;
     fn check_vmargs(&self, app: &Path) -> Result<(), VerifyError>;
     fn create_home(&self, home: &Path) -> Result<(), LaunchError>;
-    fn check_settings(&self, home: &Path) -> Result<(), VerifyError>;
+    /// Gives them as arguments.
+    fn check_settings(&self, app: &Path, home: &Path) -> Result<Vec<String>, VerifyError>;
     fn verify_rs3(&self, app: &Path) -> Result<(), VerifyError>;
     fn spawn(&self, cmd: Command) -> Result<Running, LaunchError>;
 }
@@ -353,7 +363,8 @@ struct RealSteps<'a>(Way<'a>);
 
 impl LaunchSteps for RealSteps<'_> {
     fn verify_runelite(&self, app: &Path) -> Result<(), VerifyError> {
-        verify_runelite(app)
+        // A copy was already checked more strictly.
+        verify_own_runelite(app)
     }
     fn check_vmargs(&self, app: &Path) -> Result<(), VerifyError> {
         check_runelite_vmargs(app)
@@ -361,8 +372,9 @@ impl LaunchSteps for RealSteps<'_> {
     fn create_home(&self, home: &Path) -> Result<(), LaunchError> {
         std::fs::create_dir_all(home).map_err(|e| LaunchError::Spawn(e.kind().to_string()))
     }
-    fn check_settings(&self, home: &Path) -> Result<(), VerifyError> {
-        options::check(home)
+    fn check_settings(&self, app: &Path, home: &Path) -> Result<Vec<String>, VerifyError> {
+        options::check_own(&app.join(SETTINGS_REL))?;
+        options::arguments(home)
     }
     fn verify_rs3(&self, app: &Path) -> Result<(), VerifyError> {
         verify_rs3(app)
@@ -381,8 +393,8 @@ fn launch_runelite_with(
     steps.verify_runelite(app)?;
     steps.check_vmargs(app)?;
     steps.create_home(home)?;
-    steps.check_settings(home)?;
-    steps.spawn(runelite_command(app, home, id))
+    let options = steps.check_settings(app, home)?;
+    steps.spawn(runelite_command(app, home, id, &options))
 }
 
 /// `folder` is for the character's own app of the game.
@@ -414,7 +426,12 @@ mod tests {
 
     #[test]
     fn runelite_command_env_and_home() {
-        let cmd = runelite_command(Path::new("/Apps/RuneLite.app"), Path::new("/h/rl"), &id());
+        let cmd = runelite_command(
+            Path::new("/Apps/RuneLite.app"),
+            Path::new("/h/rl"),
+            &id(),
+            &[],
+        );
         assert!(
             cmd.get_program()
                 .to_string_lossy()
@@ -458,6 +475,7 @@ mod tests {
     struct Recorder {
         log: RefCell<Vec<&'static str>>,
         fail_at: Option<&'static str>,
+        spawned: RefCell<Option<Command>>,
     }
 
     impl Recorder {
@@ -465,6 +483,7 @@ mod tests {
             Recorder {
                 log: RefCell::new(Vec::new()),
                 fail_at,
+                spawned: RefCell::default(),
             }
         }
         fn step(&self, name: &'static str) -> Result<(), VerifyError> {
@@ -488,14 +507,16 @@ mod tests {
             self.log.borrow_mut().push("mkdir");
             Ok(())
         }
-        fn check_settings(&self, _: &Path) -> Result<(), VerifyError> {
-            self.step("settings")
+        fn check_settings(&self, _: &Path, _: &Path) -> Result<Vec<String>, VerifyError> {
+            self.step("settings")?;
+            Ok(vec!["--scale=2".into()])
         }
         fn verify_rs3(&self, _: &Path) -> Result<(), VerifyError> {
             self.step("verify_rs3")
         }
-        fn spawn(&self, _: Command) -> Result<Running, LaunchError> {
+        fn spawn(&self, cmd: Command) -> Result<Running, LaunchError> {
             self.log.borrow_mut().push("spawn");
+            *self.spawned.borrow_mut() = Some(cmd);
             Ok(Running::fake().1)
         }
     }
@@ -508,6 +529,8 @@ mod tests {
             *r.log.borrow(),
             ["verify", "vmargs", "mkdir", "settings", "spawn"]
         );
+        let started = r.spawned.take().unwrap();
+        assert_eq!(started.get_args().collect::<Vec<_>>(), ["--scale=2"]);
     }
 
     #[test]
@@ -535,6 +558,14 @@ mod tests {
             let res = configure_runelite_with(&r, Path::new("/a"), Path::new("/h"));
             assert_eq!(res.is_ok(), fail.is_none(), "{fail:?}");
             assert_eq!(*r.log.borrow(), ran, "{fail:?}");
+            // Not its program, which saves them inside the app.
+            if let Some(started) = r.spawned.take() {
+                let java = "/a/Contents/Resources/jre/bin/java";
+                assert_eq!(started.get_program(), java);
+                assert_eq!(started.get_args().last().unwrap(), "--configure");
+                assert_eq!(started.get_current_dir(), Some(Path::new("/")));
+                assert_eq!(env_of(&started, "HOME"), Some(Some("/h".into())));
+            }
         }
     }
 

@@ -151,8 +151,14 @@ pub fn version(app: &Path) -> Option<Vec<u64>> {
     text.trim().split('.').map(|n| n.parse().ok()).collect()
 }
 
-pub fn older_version(copy: &Path, original: &Path) -> bool {
-    matches!((version(copy), version(original)), (Some(copy), Some(original)) if copy < original)
+/// Also the same version for the other processor, after someone moved to a new
+/// Mac. A copy that updated itself is newer and stays.
+pub fn older_build(copy: &Path, original: &Path, exe: &str) -> bool {
+    match (version(copy), version(original)) {
+        (Some(ours), Some(newest)) if ours == newest => other_program(copy, original, exe),
+        (Some(ours), Some(newest)) => ours < newest,
+        _ => false,
+    }
 }
 
 /// For apps without a useful version. The program holds the signature, which
@@ -249,7 +255,7 @@ pub(super) mod tests {
     const TEST: App = App {
         name: "RuneLite.app",
         check: &signature,
-        is_outdated: &older_version,
+        is_outdated: &|copy, original| older_build(copy, original, "Contents/MacOS/client"),
     };
 
     pub fn signature(app: &Path) -> Result<(), VerifyError> {
@@ -426,7 +432,7 @@ pub(super) mod tests {
     fn a_changed_copy_is_made_again() {
         let s = Setup::new("2.8.1");
         let copy = s.ready("1").unwrap();
-        let added = copy.join("Contents/Resources/settings.json");
+        let added = copy.join("Contents/Resources/added");
         std::fs::write(&added, "{}").unwrap();
         s.ready("1").unwrap();
         assert!(!added.exists());
@@ -443,6 +449,19 @@ pub(super) mod tests {
         assert_eq!(says(&s.ready("1").unwrap()), "2.8.10");
         s.release("2.8.9");
         assert_eq!(says(&s.ready("1").unwrap()), "2.8.10");
+    }
+
+    #[test]
+    fn a_copy_for_the_other_processor_is_replaced() {
+        let s = Setup::new("2.8.1");
+        s.ready("1").unwrap();
+        let program = s.original.join("Contents/MacOS/client");
+        std::fs::remove_file(&program).unwrap();
+        std::fs::copy("/bin/cat", &program).unwrap();
+        let mut sign = Command::new("/usr/bin/codesign");
+        run(sign.args(["--force", "--sign", "-"]).arg(&s.original)).unwrap();
+        let copy = s.ready("1").unwrap().join("Contents/MacOS/client");
+        assert!(std::fs::read(copy).unwrap() == std::fs::read(program).unwrap());
     }
 
     #[test]

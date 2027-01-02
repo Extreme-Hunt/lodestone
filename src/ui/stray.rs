@@ -9,6 +9,7 @@ use std::mem::Discriminant;
 use eframe::egui::{Context, Event, PointerButton, Pos2, RawInput, Rect, plugin::Plugin};
 
 use super::app::{Dialog, LodestoneApp};
+use super::top_bar::HEIGHT;
 
 /// Longer than the double click of most systems, which is half a second.
 const SECONDS: f64 = 0.6;
@@ -103,7 +104,8 @@ fn by_itself(shown: &Shown, before: &mut Shown, mouse: Option<Pos2>) -> Vec<Plac
     let mut places = vec![];
     // Not behind a window that stays where it is.
     if shown.dialog.is_none() && (shown.top, &shown.rows) != (before.top, &before.rows) {
-        places.push(Place::Below(shown.top.min(before.top)));
+        // The bars that are left moved too.
+        places.push(Place::Below(HEIGHT));
     }
     if (shown.card, shown.crashes) != (before.card, before.crashes) {
         places.extend(

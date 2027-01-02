@@ -342,6 +342,14 @@ mod tests {
                     verify::verify_runelite_original(&copy).unwrap();
                     // What the very first start checks too.
                     verify::check_runelite_vmargs(&copy).unwrap();
+                    // What RuneLite itself saves in an app that isn't a copy.
+                    for file in [verify::CONFIG_REL, verify::SETTINGS_REL] {
+                        std::fs::write(copy.join(file), "{}").unwrap();
+                        verify::verify_own_runelite(&copy).unwrap();
+                    }
+                    assert!(verify::verify_runelite(&copy).is_err());
+                    std::fs::write(copy.join("Contents/Resources/other"), "").unwrap();
+                    assert!(verify::verify_own_runelite(&copy).is_err());
 
                     let dir = dir.join("hdos");
                     let url = launch::java_url(is_arm);

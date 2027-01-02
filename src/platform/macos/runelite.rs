@@ -33,6 +33,10 @@ struct Record {
     version: String,
     /// Of the .dmg it came from.
     sha256: String,
+    /// For which processor. Someone may move to a new Mac. Older records don't
+    /// tell.
+    #[serde(default)]
+    is_arm: Option<bool>,
 }
 
 impl Record {
@@ -121,7 +125,8 @@ impl Getting<'_> {
     ) -> Result<(), RuneLiteError> {
         let record = Record::read(self.dir);
         // A clock that was set back must not postpone updates.
-        let is_recent = |r: &Record| (0..DAY).contains(&(now - r.checked));
+        let is_recent =
+            |r: &Record| r.is_arm == Some(self.is_arm) && (0..DAY).contains(&(now - r.checked));
         if is_usable && may_wait && record.as_ref().is_some_and(is_recent) {
             return Ok(());
         }
@@ -163,6 +168,7 @@ impl Getting<'_> {
             checked: now,
             version: release.version,
             sha256: release.sha256,
+            is_arm: Some(self.is_arm),
         };
         record.write(self.dir)
     }
@@ -332,6 +338,23 @@ pub(super) mod tests {
         // The clock was set back: look again.
         s.ensure(NOW).unwrap();
         assert_eq!(s.web.take_calls().len(), 1);
+    }
+
+    #[test]
+    fn on_a_mac_with_another_processor_it_looks_at_once() {
+        let s = Setup::new();
+        s.ensure(NOW).unwrap();
+        s.web.take_calls();
+        for (is_arm, looks) in [(true, 0), (false, 1), (false, 0), (true, 1)] {
+            let getting = Getting {
+                web: &s.web,
+                dir: &s.home(),
+                check: s.check,
+                is_arm,
+            };
+            getting.ensure(NOW + 1, &|_| {}).unwrap();
+            assert_eq!(s.web.take_calls().len(), looks, "{is_arm}");
+        }
     }
 
     #[test]

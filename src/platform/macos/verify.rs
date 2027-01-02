@@ -23,6 +23,8 @@ fn requirement(bundle_id: &str, team_id: &str) -> String {
     )
 }
 pub const CONFIG_REL: &str = "Contents/Resources/config.json";
+/// The launch options that RuneLite saves in its own app.
+pub const SETTINGS_REL: &str = "Contents/Resources/settings.json";
 
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
@@ -80,6 +82,17 @@ fn only_config_modified(p: &ResourceProblems, app: &Path) -> bool {
         && p.missing.is_empty()
         && !p.modified.is_empty()
         && p.modified.iter().all(|m| canonical_dir_path(m) == config)
+}
+
+/// The same, with or without an added `Contents/Resources/settings.json`.
+fn only_by_runelite(p: &ResourceProblems, app: &Path) -> bool {
+    let is =
+        |rel: &str, found: &Path| canonical_dir_path(found) == canonical_dir_path(&app.join(rel));
+    !p.other
+        && p.missing.is_empty()
+        && !(p.modified.is_empty() && p.added.is_empty())
+        && p.modified.iter().all(|m| is(CONFIG_REL, m))
+        && p.added.iter().all(|a| is(SETTINGS_REL, a))
 }
 
 fn urls_of(value: &CFType) -> Vec<PathBuf> {
@@ -215,6 +228,17 @@ pub fn verify_runelite(app: &Path) -> Result<(), VerifyError> {
         &requirement(RUNELITE_BUNDLE_ID, RUNELITE_TEAM_ID),
         full_check(),
         |st, p| tolerable(st, p, app),
+    )
+}
+
+/// The same for the user's own one: its settings window adds `settings.json`,
+/// which has to be checked separately too.
+pub fn verify_own_runelite(app: &Path) -> Result<(), VerifyError> {
+    verify(
+        app,
+        &requirement(RUNELITE_BUNDLE_ID, RUNELITE_TEAM_ID),
+        full_check(),
+        |st, p| st == ERR_SEC_CS_BAD_RESOURCE && only_by_runelite(p, app),
     )
 }
 
@@ -441,6 +465,42 @@ mod tests {
         };
         assert!(!only_config_modified(&other, &app()));
         assert!(!only_config_modified(&ResourceProblems::default(), &app()));
+    }
+
+    #[test]
+    fn what_runelite_saves_in_its_own_app_is_accepted() {
+        let with = |modified: &[&str], added: &[&str]| ResourceProblems {
+            modified: modified.iter().map(|rel| p(rel)).collect(),
+            added: added.iter().map(|rel| p(rel)).collect(),
+            ..Default::default()
+        };
+        let (config, settings) = (CONFIG_REL, SETTINGS_REL);
+        for good in [
+            with(&[config], &[]),
+            with(&[], &[settings]),
+            with(&[config], &[settings]),
+        ] {
+            assert!(only_by_runelite(&good, &app()), "{good:?}");
+        }
+        let jar = "Contents/Resources/RuneLite.jar";
+        for bad in [
+            with(&[], &[]),
+            with(&[settings], &[]),
+            with(&[], &[config]),
+            with(&[config, jar], &[settings]),
+            with(&[], &[settings, "Contents/Resources/evil.dylib"]),
+            with(&[], &["Contents/MacOS/settings.json"]),
+            ResourceProblems {
+                missing: vec![p(jar)],
+                ..with(&[], &[settings])
+            },
+            ResourceProblems {
+                other: true,
+                ..with(&[], &[settings])
+            },
+        ] {
+            assert!(!only_by_runelite(&bad, &app()), "{bad:?}");
+        }
     }
 
     #[test]

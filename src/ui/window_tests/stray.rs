@@ -70,6 +70,23 @@ fn closing_a_message_twice_starts_nothing() {
     }
 }
 
+/// The next one takes its place.
+#[test]
+fn closing_a_bar_twice_leaves_the_next_one() {
+    for gap in [0.1, 0.2, 0.3, 0.5] {
+        let web = FakeWeb::default();
+        *web.notice.lock().unwrap() = r#"{"psaEnabled":true,"psaMessage":"Back at noon."}"#.into();
+        let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
+        w.harness.state_mut().newest = crate::feeds::update::parse(br#"{"tag_name":"v99.0.0"}"#);
+        pass(&mut w, 1.0);
+        let at = place(&w, "Close Old School notice");
+        click_twice(&mut w, at, gap);
+        pass(&mut w, 1.0);
+        assert!(!w.sees("Back at noon."), "{gap}");
+        assert!(w.sees("Lodestone 99.0.0 is available"), "{gap}");
+    }
+}
+
 #[test]
 fn choosing_a_character_twice_changes_nothing_else() {
     for size in [vec2(720.0, 560.0), SIZE] {

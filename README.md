@@ -19,7 +19,7 @@ that you read here: see [what is new](CHANGELOG.md).
   Dragonwilds in Steam.
 - **Groups and shortcuts:** start the characters that you play together with one click, or one character from your desktop.
 - **Ready when you are:** it downloads updates of your games ahead of time, from their makers, and checks every file before
-  each start. Of HDOS that is only the launcher, which gets the game itself.
+  each start. HDOS updates itself: of that one Lodestone only checks the launcher.
 - **When a game stops by itself:** it says why, if that is known, and shows the log.
 - **Your look:** two themes, 88 banners, and a Play button that wears with use.
 - **The news:** with maintenance notices, whether the servers work, and how many people are playing.
@@ -60,6 +60,9 @@ Signing in uses Microsoft's WebView2 Runtime, which most computers have. If the 
 
 <details>
 <summary><b>Linux</b></summary>
+
+Lodestone needs a password store, such as GNOME Keyring or KDE Wallet, which most desktops have. RuneScape 3 also
+needs the ALSA library (`libasound2` or `alsa-lib`).
 
 On **Ubuntu and Debian**, install the `.deb` from the folder with the download. `sudo apt remove lodestone` removes it.
 
@@ -104,9 +107,6 @@ by itself. This also deletes the games and the settings of RuneLite and HDOS in 
     flatpak uninstall --user --delete-data io.github.extreme_hunt.lodestone
 
 The Flatpak is new, and only passed its automatic tests so far.
-
-Lodestone needs a password store, such as GNOME Keyring or KDE Wallet, which most desktops have. RuneScape 3 also
-needs the ALSA library (`libasound2` or `alsa-lib`).
 
 </details>
 
@@ -165,7 +165,8 @@ already plays is skipped. When all of them play, the same button stops them, aft
 
 ### Running games
 
-- **Stop one** with the cross under **Running now** on Home, or with **Stop** below the character in Quick launch.
+- **Stop one** with the cross under **Running now** on Home, or with **Stop** below the character in Quick launch. Lodestone asks
+  first. On Linux, what you changed in RuneLite in the last minutes can get lost.
 - **Bring its window to the front** with a click on the running game (Windows and Mac).
 
 ### Starting without Lodestone's window
@@ -188,11 +189,11 @@ already plays is skipped. When all of them play, the same button stops them, aft
 
 ### RuneScape
 
-- **The plugin test world:** on the tab **RuneScape**, **World** has Jagex's worlds for trying plugins that aren't finished.
-  They have a save of their own. Only Play next to that choice goes there, until you close Lodestone; everything else
+- **The plugin test world:** on the tab **RuneScape**, set **World** to **Plugin test** to try plugins that Jagex hasn't
+  finished. That world has a save of its own. Only Play next to that choice goes there, until you close Lodestone; everything else
   starts the live game.
-- **Room on your disk:** **Settings**, **RuneScape** shows how much the files take that RuneScape downloaded, and can clear
-  them.
+- **Room on your disk:** **Settings**, **RuneScape** shows how much the game has downloaded, and can clear it. Your settings,
+  characters and screenshots stay.
 
 ### Old School
 
@@ -201,7 +202,7 @@ set how much memory RuneLite gets there, and more: see [Settings for RuneLite an
 
 ## How it looks
 
-You choose that in **Settings**, under **Makeover Mage**: click what you want to change in the small Lodestone there.
+You choose how Lodestone looks in **Settings**, under **Makeover Mage**: click what you want to change in the small Lodestone there.
 
 ![Makeover Mage in the settings: a small Lodestone with the red banner of Zamorak, and below it the banners to choose from](docs/makeover-mage.png)
 
@@ -251,12 +252,13 @@ Lodestone never saves a login unencrypted, but the systems differ:
 | Windows | A file encrypted by Windows for your user | Other users and a stolen disk. **Not** other programs that run as you |
 | Linux | Your desktop's password store | Other users and a stolen disk. **Usually not** other programs that run as you while the store is unlocked |
 
-So on Windows and Linux, a malicious program running as you can read your saved
+So on Windows and Linux, a malicious program that you run can read your saved
 logins. Without asking for a password at every start, a launcher can't prevent that.
 
 This is about the *saved* logins. A game that is running has the login of its session, and RuneLite and Jagex's own
 clients only take it in a way that other programs of the same user can read, on a Mac too. Such a program could also
-change your launch command. So on every system: a malicious program that already runs as you can play as you.
+change your launch command. So on every system: a malicious program that already runs under your user can play
+as you. HDOS gets its login in another way: see [the login of HDOS](docs/files.md#the-login-of-hdos).
 
 Lodestone sends no usage data. It talks only to:
 

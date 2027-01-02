@@ -29,8 +29,8 @@ close it. That is a mistake in the game: it happens with Jagex's own launcher to
 
 ## The login of HDOS
 
-HDOS is an exception to [how safe the logins are](../README.md#how-safe-the-saved-logins-are) while it starts: it gets the login of that session from a file in Lodestone's folder that only your
-user can open. Without it, HDOS would show the login where other users may read it. Lodestone removes the file some
+HDOS is an exception to [how safe the logins are](../README.md#how-safe-the-saved-logins-are) while it starts: it
+gets the login of that session from a file in Lodestone's folder that only your user can open. Without it, HDOS would show the login where other users may read it. Lodestone removes the file some
 seconds after HDOS's launcher ends, or at its next start when you closed Lodestone in between. HDOS's Java writes no
 crash reports, because the login would be in them.
 

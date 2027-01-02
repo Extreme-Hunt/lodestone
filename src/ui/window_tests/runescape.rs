@@ -200,6 +200,24 @@ fn downloaded_files_are_cleared_after_a_question() {
 }
 
 #[test]
+fn the_keyboard_goes_back_to_clear_however_fast_the_answer_is() {
+    let mut w = settings();
+    w.has_rs3_open.store(true, Ordering::Relaxed);
+    for answer in ["Keep them", "Clear 3 MB"] {
+        w.harness.get_by_label(CLEAR).focus();
+        w.press(Key::Enter);
+        w.harness.get_by_label(answer).focus();
+        w.harness.step();
+        w.harness.key_press(Key::Enter);
+        w.harness.step();
+        // The answer is there before the next frame.
+        std::thread::sleep(Duration::from_millis(50));
+        w.harness.run_steps(4);
+        assert!(w.harness.get_by_label(CLEAR).is_focused(), "{answer}");
+    }
+}
+
+#[test]
 fn a_double_click_on_clear_is_no_answer() {
     let mut w = settings();
     let at = w.harness.get_by_label(CLEAR).rect().center();

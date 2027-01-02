@@ -13,7 +13,8 @@ next month. You can also choose how fast that goes, or one look that stays, from
 
 ![Makeover Mage in the settings: a small Lodestone with the red banner of Zamorak, and below it the banners to choose from](docs/makeover-mage.png)
 
-You can also hang the banner of your god next to Play, out of 38. With **Colours** on **Full** the whole window
+You can also hang a banner next to Play, out of 88: that of a god or another power, an elven clan, a vampyre house or a
+goblin tribe. With **Colours** on **Full** the whole window
 takes its colours. The wall behind it is smooth, of stone or rough, or a background of your choice.
 
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
@@ -337,7 +338,7 @@ need to include that of the loader.
   Bold 12 by [RuneStar](https://github.com/RuneStar/fonts) (CC0), with curly quotes, an en dash and an ellipsis added.
 - Castle wall, Torchlit ruin and its other colours: made from `japanese_stone_wall` and `broken_wall` by
   [Poly Haven](https://polyhaven.com), free for any use (CC0).
-- The god banners, in `assets/gods`: the cloth and the walls come from
+- The banners, in `assets/gods`: the cloth and the walls come from
   [runescape-banners](https://github.com/Extreme-Hunt/runescape-banners). The symbols are Jagex's artwork, or drawn after it, and that
   of Mah follows [a fan design](https://www.reddit.com/r/runescape/comments/lj5hsd/). The licence of Lodestone doesn't
   cover the symbols.

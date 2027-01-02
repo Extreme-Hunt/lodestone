@@ -135,6 +135,8 @@ pub struct Preferences {
     /// The notice that the user closed. It stays closed until it changes.
     pub closed_notices: BTreeMap<Game, String>,
     pub check_for_updates: bool,
+    /// Of games.
+    pub updates_ahead: bool,
     /// The newer Lodestone that the user doesn't want to hear about again.
     pub closed_update: Option<String>,
     pub news_count: usize,
@@ -179,6 +181,7 @@ impl Default for Preferences {
             not_in_simple_view: BTreeSet::new(),
             closed_notices: BTreeMap::new(),
             check_for_updates: true,
+            updates_ahead: true,
             closed_update: None,
             news_count: 6,
             theme: Theme::default(),

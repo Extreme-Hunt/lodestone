@@ -11,6 +11,7 @@ use url::Url;
 
 use super::{RS3_ENTRY, appimage, flatpak};
 use crate::clients::Rs3Installer;
+use crate::clients::ahead::Stopper;
 use crate::clients::download::{HttpWeb, Reply, Web};
 use crate::clients::launch::{LaunchError, LaunchIdentity, Running, Way, base_command};
 use crate::clients::rs3::Rs3Error;
@@ -35,10 +36,10 @@ pub struct AppImageInstaller {
 }
 
 impl AppImageInstaller {
-    pub fn new() -> Self {
+    pub fn new(stopper: &Stopper) -> Self {
         Self {
             // No other host than Jagex's, so no redirects either.
-            web: Box::new(HttpWeb::without_redirects()),
+            web: Box::new(HttpWeb::without_redirects().stopped_by(stopper)),
             verify: appimage::verify,
         }
     }
@@ -384,7 +385,7 @@ mod tests {
     #[ignore = "downloads ~8 MB from Jagex"]
     fn live_install_verifies() {
         let dir = tempfile::tempdir().unwrap();
-        let installer = AppImageInstaller::new();
+        let installer = AppImageInstaller::new(&Stopper::default());
         let out = installer.ensure(dir.path(), None, &|_| {}).unwrap();
         let InstallOutcome::Installed { id, version } = out else {
             panic!("{out:?}");

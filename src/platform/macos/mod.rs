@@ -27,6 +27,7 @@ pub use super::unix::{
     is_locked, local_day, summon,
 };
 use crate::auth::consts::STORE_SERVICE;
+use crate::clients::ahead::Stopper;
 use crate::clients::download::HttpWeb;
 use crate::clients::rs3::install::{FetchInstaller, Layout, Part};
 use crate::clients::{Launcher, Program, Rs3Installer};
@@ -209,20 +210,23 @@ pub fn open_store() -> Box<dyn SecretStore> {
 
 pub const CAN_SHOW: bool = true;
 
-pub fn system_launcher() -> Box<dyn Launcher> {
-    Box::new(launch::SystemLauncher::new(data_dir()))
+pub fn system_launcher(stopper: &Stopper) -> Box<dyn Launcher> {
+    Box::new(launch::SystemLauncher::new(
+        data_dir(),
+        HttpWeb::new().stopped_by(stopper),
+    ))
 }
 
-pub fn rs3_installer() -> Box<dyn Rs3Installer> {
+pub fn rs3_installer(stopper: &Stopper) -> Box<dyn Rs3Installer> {
     Box::new(FetchInstaller {
-        fetch: HttpWeb::without_redirects(),
+        fetch: HttpWeb::without_redirects().stopped_by(stopper),
         layout: RS3,
     })
 }
 
-pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
+pub fn old_school_installer(stopper: &Stopper) -> Option<Box<dyn Rs3Installer>> {
     Some(Box::new(FetchInstaller {
-        fetch: HttpWeb::without_redirects(),
+        fetch: HttpWeb::without_redirects().stopped_by(stopper),
         layout: OLD_SCHOOL_LAYOUT,
     }))
 }
@@ -300,9 +304,9 @@ mod tests {
     fn live_installs_verify() {
         use crate::clients::rs3::install::tests::live;
         use crate::clients::runelite::install;
-        live(rs3_installer().as_ref(), &[RS3_ENTRY]);
+        live(rs3_installer(&Stopper::default()).as_ref(), &[RS3_ENTRY]);
         live(
-            old_school_installer().unwrap().as_ref(),
+            old_school_installer(&Stopper::default()).unwrap().as_ref(),
             &[OLD_SCHOOL_ENTRY],
         );
         let dir = tempfile::tempdir().unwrap();

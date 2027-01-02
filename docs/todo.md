@@ -120,3 +120,10 @@
    - [x] Second round: 1 important and 7 small points, all fixed
    - [x] Third check, one reviewer: nothing important, 6 small points fixed; an error stays until it is closed, on purpose
    - [ ] Tried by hand (smoke test P75 to P77, D13 and D14)
+16. **Updates ahead of time**: [design](plans/2027-01-02-updates-ahead-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] The worker, the switch, the list and the line below Play
+   - [x] README, CHANGELOG and smoke test
+   - [x] Review: one reviewer, 4 important and 9 small points, all fixed
+   - [x] Second round: nothing important, 5 small points and 3 details, all fixed
+   - [ ] Tried by hand (smoke test P78 to P80)

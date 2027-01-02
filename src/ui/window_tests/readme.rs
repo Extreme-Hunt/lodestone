@@ -33,7 +33,7 @@ fn quick_launch() -> Window {
 
 /// With a banner, and everything ready to play.
 fn home() -> Window {
-    let mut w = with_god(God::ZarosRs3, GodStyle::Subtle, Preferences::default());
+    let mut w = with_god(God::Dragonkin, GodStyle::Subtle, Preferences::default());
     let installed = Event::SettingsChanged {
         runelite_app: None,
         runelite_found: None,

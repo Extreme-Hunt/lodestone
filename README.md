@@ -175,7 +175,7 @@ open Lodestone again, or right-click it to quit.
 
 **Settings**, **Startup and closing** has **Add to Steam**. Close Steam first: it would undo the change. Then Lodestone is in
 your library, also on a Steam Deck (add it in desktop mode). The same button removes it. Add it again after you move
-Lodestone. In Lodestone's Flatpak, and with Steam as a Flatpak, the button isn't there; in Steam itself, **Add a Non-Steam
+Lodestone, and remove it there before you uninstall Lodestone. In Lodestone's Flatpak, and with Steam as a Flatpak, the button isn't there; in Steam itself, **Add a Non-Steam
 Game** does the same.
 
 With a controller, the arrows or the left stick move, **A** chooses, **B** goes back, **X** stops a game after a question, and

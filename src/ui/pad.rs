@@ -24,7 +24,16 @@ pub(super) struct Pad {
     does: Option<String>,
     /// Of the character that has the focus.
     games: Vec<u64>,
+    /// The log has the focus: up and down scroll it.
+    pub scrolls: bool,
+    /// The focus was in a menu, which closes when it leaves.
+    was_in_menu: bool,
+    /// What was typed last, and when.
+    typed: Option<(Key, f64)>,
 }
+
+/// Steam can send a key for the same press, such as on its desktop.
+const TYPED_TOO: f64 = 0.1;
 
 impl Pad {
     pub fn new(gamepad: Box<dyn Gamepad>) -> Self {
@@ -34,6 +43,9 @@ impl Pad {
             start: None,
             does: None,
             games: vec![],
+            scrolls: false,
+            was_in_menu: false,
+            typed: None,
         }
     }
 
@@ -71,21 +83,32 @@ impl LodestoneApp {
         if ctx.input(|i| i.events.iter().any(uses_other)) || !self.prefs.controller {
             self.pad.is_used = false;
         }
+        let now = ctx.input(|i| i.time);
+        let typed = ctx.input(|i| i.events.iter().rev().find_map(typed));
+        self.pad.typed = typed.map(|key| (key, now)).or(self.pad.typed);
+        if std::mem::take(&mut self.pad.was_in_menu) && !is_in_menu(ctx) {
+            Popup::close_all(ctx);
+        }
         // One in every frame: the next one depends on what this one does.
         if let Some(press) = self.pad.gamepad.pressed() {
-            self.pad.is_used = true;
-            self.take_press(ctx, press);
+            let typed = self.pad.typed.filter(|(_, at)| now - at < TYPED_TOO);
+            if typed.is_none_or(|(key, _)| key_of(press) != Some(key)) {
+                self.pad.is_used = true;
+                self.take_press(ctx, press);
+            }
             ctx.request_repaint();
         }
         self.pad.start = None;
         self.pad.does = None;
         self.pad.games.clear();
+        self.pad.scrolls = false;
     }
 
     fn take_press(&mut self, ctx: &Context, press: Press) {
         let focused = ctx.memory(|memory| memory.focused());
+        let has_menu = Popup::is_any_open(ctx);
         // Something in front of the rest.
-        let is_covered = self.dialog.is_some() || Popup::is_any_open(ctx);
+        let is_covered = self.dialog.is_some() || has_menu;
         let towards = match press {
             Press::Up => FocusDirection::Up,
             Press::Down => FocusDirection::Down,
@@ -102,6 +125,26 @@ impl LodestoneApp {
             }
             Press::Stop => return self.stop_with_gamepad(focused.or(self.pad.start)),
         };
+        let mut towards = towards;
+        if self.pad.scrolls {
+            towards = match press {
+                Press::Up => return push(ctx, Key::ArrowUp),
+                Press::Down => return push(ctx, Key::ArrowDown),
+                // There can be nothing beside it.
+                Press::Left => FocusDirection::Previous,
+                _ => FocusDirection::Next,
+            };
+        }
+        if has_menu && is_in_menu(ctx) {
+            self.pad.was_in_menu = true;
+        } else if has_menu && focused.is_some() {
+            // From what opened it: the menu comes right after that.
+            towards = FocusDirection::Next;
+        } else if has_menu {
+            // The mouse opened it.
+            Popup::close_all(ctx);
+        }
+        let is_covered = self.dialog.is_some();
         ctx.memory_mut(|memory| match self.pad.start {
             _ if focused.is_some() => memory.move_focus(towards),
             Some(play) if !is_covered => memory.request_focus(play),
@@ -154,11 +197,17 @@ impl LodestoneApp {
         let edge = Stroke::new(1.0, theme::now().inner_frame);
         painter.hline(bar.x_range(), bar.top(), edge);
         let does = self.pad.does.clone().unwrap_or_else(|| "Choose".into());
-        let mut others = vec![("Y", "Settings")];
-        if !self.games_to_stop().is_empty() {
-            others.push(("X", "Stop game"));
+        let asks = self.asked_to_stop.is_some();
+        let has_menu = Popup::is_any_open(ui.ctx());
+        let mut others = vec![];
+        if !asks && !has_menu {
+            others.push(("Y", "Settings"));
+            if !self.games_to_stop().is_empty() {
+                others.push(("X", "Stop game"));
+            }
+        } else {
+            others.push(("B", "Back"));
         }
-        others.push(("B", "Back"));
         let mut rest = bar.shrink2(vec2(20.0, 0.0));
         for (button, text) in others {
             let width = hint_width(ui, text);
@@ -195,6 +244,37 @@ fn hint(ui: &mut Ui, place: Rect, button: &str, text: &str) {
     let spoken = format!("{button}: {text}");
     let role = egui::accesskit::Role::Label;
     label.widget_info(|| egui::WidgetInfo::labeled(role, true, &spoken));
+}
+
+fn typed(event: &Event) -> Option<Key> {
+    match event {
+        Event::Key {
+            key, pressed: true, ..
+        } => Some(*key),
+        _ => None,
+    }
+}
+
+/// The key that does the same.
+fn key_of(press: Press) -> Option<Key> {
+    Some(match press {
+        Press::Up => Key::ArrowUp,
+        Press::Down => Key::ArrowDown,
+        Press::Left => Key::ArrowLeft,
+        Press::Right => Key::ArrowRight,
+        Press::Choose => Key::Enter,
+        Press::Back => Key::Escape,
+        Press::Stop | Press::Settings => return None,
+    })
+}
+
+/// Whether the focus is in an open menu, not in the window or a dialog.
+fn is_in_menu(ctx: &Context) -> bool {
+    let (focused, dialog) = ctx.memory(|m| (m.focused(), m.top_modal_layer()));
+    let layer = focused.and_then(|id| ctx.read_response(id));
+    let layer = layer.map(|it| it.layer_id);
+    Popup::is_any_open(ctx)
+        && layer.is_some_and(|it| it.order != egui::Order::Background && Some(it) != dialog)
 }
 
 /// As if it was pressed on the keyboard.

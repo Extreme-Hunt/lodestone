@@ -28,6 +28,13 @@ impl Window {
         self.harness.get_by_label(name).is_focused()
     }
 
+    /// The focus, in a menu or a dialog.
+    fn is_in_front(&self) -> bool {
+        let on = self.harness.ctx.memory(|m| m.focused()).unwrap();
+        let on = self.harness.ctx.read_response(on).unwrap();
+        on.layer_id.order != egui::Order::Background
+    }
+
     fn started(&self) -> usize {
         let is_start = |c: &Command| matches!(c, Command::LaunchRuneLite { .. });
         self.commands.try_iter().filter(is_start).count()
@@ -42,7 +49,7 @@ fn a_game_starts_with_a_controller() {
     let mut w = in_quick_launch();
     assert!(!w.sees("A: Choose"));
     w.pad([Press::Down]);
-    assert!(w.sees("B: Back") && w.sees("Y: Settings") && !w.sees("X: Stop game"));
+    assert!(w.sees("Y: Settings") && !w.sees("X: Stop game") && !w.sees("B: Back"));
     assert!(w.sees(&format!("A: {FIRST}")));
     w.pad([Press::Down]);
     assert!(w.is_on(BELOW));
@@ -58,7 +65,7 @@ fn on_home_it_starts_at_play() {
     w.pad([Press::Choose]);
     assert!(w.is_on("Play") && w.started() == 0);
     // No bar here.
-    assert!(!w.sees("B: Back"));
+    assert!(!w.sees("Y: Settings"));
     w.pad([Press::Choose]);
     assert_eq!(w.started(), 1);
 }
@@ -78,6 +85,108 @@ fn the_settings_open_and_close_with_a_controller() {
     // Without anything open, B leaves the focus where it is.
     w.pad([Press::Back]);
     assert_eq!(w.harness.ctx.memory(|m| m.focused()), before);
+}
+
+fn key(key: Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    }
+}
+
+const ACCOUNTS: &str = "Accounts";
+const ADD: &str = "Add Jagex account";
+
+#[test]
+fn a_menu_closes_when_the_focus_leaves_it() {
+    let mut w = Window::new().with_accounts();
+    w.harness.get_by_label(ACCOUNTS).focus();
+    w.harness.run_steps(2);
+    w.pad([Press::Choose]);
+    assert!(w.sees(ADD) && w.is_on(ACCOUNTS));
+    w.pad([Press::Down]);
+    assert!(w.is_on("Main#1234: Manage"));
+    // Up and down stay in it.
+    for _ in 0..9 {
+        w.pad([Press::Down]);
+        assert!(w.sees(ADD) && w.is_in_front());
+    }
+    w.pad([Press::Left]);
+    assert!(!w.sees(ADD) && !w.is_in_front());
+    // Back with B.
+    w.harness.get_by_label(ACCOUNTS).focus();
+    w.harness.run_steps(2);
+    w.pad([Press::Choose, Press::Down, Press::Back]);
+    assert!(!w.sees(ADD) && w.is_on(ACCOUNTS));
+}
+
+#[test]
+fn a_menu_of_the_mouse_makes_way() {
+    let mut w = Window::new().with_accounts();
+    w.click(ACCOUNTS);
+    w.harness.ctx.memory_mut(|m| m.stop_text_input());
+    w.harness.run_steps(2);
+    assert!(w.sees(ADD));
+    w.pad([Press::Down]);
+    assert_eq!(w.sees(ADD), w.is_in_front());
+}
+
+#[test]
+fn up_and_down_scroll_a_log() {
+    let mut w = Window::new().with_accounts();
+    let mut game = Running::new(1, "a", "Stonecutter", Client::RuneLite);
+    let said: String = (1..=300).map(|n| format!("line {n}.\n")).collect();
+    let end = Some((Ending::ByItself, None));
+    super::running::logged(&w, &mut game, &said, end);
+    w.tell([game.started(), ended(1, Ending::ByItself, None)]);
+    w.click("See what happened");
+    w.settle();
+    w.harness.get_by_label_contains("Log. Scroll").focus();
+    w.harness.run_steps(2);
+    w.pad([Press::Up, Press::Up]);
+    assert!(w.sees("What happened") && !w.sees("line 300."));
+    w.pad([Press::Down, Press::Down]);
+    assert!(w.sees("line 300."));
+    // The way out.
+    w.pad([Press::Right]);
+    assert!(!w.harness.get_by_label_contains("Log. Scroll").is_focused());
+}
+
+/// Steam does that on its desktop.
+#[test]
+fn a_press_that_is_typed_too_counts_once() {
+    for (later, counts) in [(0.05, false), (0.2, true)] {
+        let mut w = in_quick_launch();
+        w.harness.get_by_label(BELOW).focus();
+        w.harness.run_steps(2);
+        w.harness.event(key(Key::ArrowUp));
+        w.harness.step();
+        let typed = w.harness.ctx.input(|i| i.time);
+        w.gamepad.1.lock().unwrap().push(Press::Up);
+        w.harness.input_mut().time = Some(typed + later);
+        w.harness.run_steps(3);
+        assert_eq!(w.is_on(FIRST), !counts);
+    }
+}
+
+#[test]
+fn signing_in_works_with_a_controller() {
+    for simple_view in [false, true] {
+        let prefs = Preferences {
+            simple_view,
+            ..Default::default()
+        };
+        let web = FakeWeb::default();
+        let mut w = Window::remembering(web.clone(), web, SIMPLE_SIZE, &prefs);
+        w.tell([Event::AccountsChanged(vec![]), Event::Idle]);
+        w.pad([Press::Down]);
+        assert!(w.is_on("Sign in to Jagex"), "{simple_view}");
+        w.pad([Press::Choose]);
+        assert_eq!(w.commands.try_recv(), Ok(Command::AddAccount));
+    }
 }
 
 #[test]
@@ -100,13 +209,11 @@ fn a_game_stops_after_a_question() {
     assert!(w.sees("X: Stop game"));
     w.pad([Press::Stop]);
     assert!(w.sees("Stop RuneLite?") && w.is_on("Keep playing"));
+    assert!(w.sees("B: Back") && !w.sees("X: Stop game") && !w.sees("Y: Settings"));
     w.pad([Press::Back]);
     assert!(!w.sees("Stop RuneLite?"));
     w.pad([Press::Stop, Press::Right]);
-    assert!(w.is_on("Stop game") || w.sees("Stop RuneLite?"));
-    while !w.is_on("Stop game") {
-        w.pad([Press::Left]);
-    }
+    assert!(w.is_on("Stop game"));
     w.pad([Press::Choose]);
     assert!(w.harness.state().running[0].stopping);
     assert!(!w.sees("X: Stop game"));
@@ -160,19 +267,13 @@ fn the_mouse_and_the_keyboard_take_the_bar_away() {
     let mut w = in_quick_launch();
     for event in [
         egui::Event::PointerMoved(egui::pos2(9.0, 9.0)),
-        egui::Event::Key {
-            key: Key::Tab,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Default::default(),
-        },
+        key(Key::Tab),
     ] {
         w.pad([Press::Down]);
-        assert!(w.sees("B: Back"));
+        assert!(w.sees("Y: Settings"));
         w.harness.event(event);
         w.harness.run_steps(3);
-        assert!(!w.sees("B: Back"));
+        assert!(!w.sees("Y: Settings"));
     }
 }
 

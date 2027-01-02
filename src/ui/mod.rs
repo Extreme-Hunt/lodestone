@@ -230,6 +230,7 @@ fn updater(exe: &Path) -> Option<std::sync::Arc<dyn Updater>> {
 
 /// `exe` is this program.
 fn sources(logs: Logs, exe: &Path) -> Sources {
+    let opened = platform::opened_file(exe);
     Sources {
         web: Box::new(HttpWeb::without_redirects()),
         answers: Box::new(servers::answers),
@@ -240,8 +241,11 @@ fn sources(logs: Logs, exe: &Path) -> Sources {
         game_files: platform::jagex_dir().join("RuneScape"),
         has_rs3_open: Box::new(platform::has_rs3_open),
         steam: Steam {
-            folders: platform::steam_folders(),
-            exe: platform::opened_file(exe),
+            folders: match opened {
+                Some(_) => platform::steam_folders(),
+                None => vec![],
+            },
+            exe: opened.unwrap_or_default(),
             settings: platform::settings_dir(),
             is_open: Box::new(platform::is_steam_open),
         },

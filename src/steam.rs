@@ -38,7 +38,8 @@ impl Steam {
     /// Whether this Lodestone is in the library. `None` without Steam, or when
     /// nobody has signed in to it yet.
     pub fn has_us(&self) -> Option<bool> {
-        let list = read(&self.list()?).ok()?;
+        // Whoever tries to add it hears what is wrong with the list.
+        let list = read(&self.list()?).unwrap_or_default();
         let exe = self.quoted_exe()?;
         let is_this = |game: &Game| is_ours(game) && text(game, "exe") == Some(&exe);
         Some(list.games.iter().any(is_this))
@@ -50,20 +51,17 @@ impl Steam {
             return Err(SteamError::Open);
         }
         let mut list = read(&file)?;
-        // One that was moved is replaced, with what Steam knows about it.
         let ours = list.games.iter().position(is_ours);
-        if on {
-            let game = self.game()?;
-            match ours {
-                Some(at) => {
-                    for (key, value) in game {
-                        put(&mut list.games[at], &key, value);
-                    }
+        match ours {
+            // Of one that was moved, what the user changed in Steam stays.
+            Some(at) if on => {
+                for (key, value) in self.place()? {
+                    put(&mut list.games[at], &key, value);
                 }
-                None => list.games.push(game),
             }
-        } else if let Some(at) = ours {
-            list.games.remove(at);
+            None if on => list.games.push(self.game()?),
+            Some(at) => drop(list.games.remove(at)),
+            None => {}
         }
         if let Some(folder) = file.parent() {
             fs::create_dir_all(folder)?;
@@ -81,28 +79,38 @@ impl Steam {
         quoted(&self.exe)
     }
 
-    fn game(&self) -> Result<Game, SteamError> {
+    /// Where it is.
+    fn place(&self) -> Result<Game, SteamError> {
         let (Some(exe), Some(folder)) = (self.quoted_exe(), self.exe.parent().and_then(quoted))
         else {
             return Err(io_error(ErrorKind::InvalidFilename).into());
         };
+        Ok(vec![
+            (b"Exe".to_vec(), Value::Text(exe)),
+            (b"StartDir".to_vec(), Value::Text(folder)),
+        ])
+    }
+
+    fn game(&self) -> Result<Game, SteamError> {
         let icon = self.settings.join("steam.png");
         files::replace(&icon, crate::ui::APP_ICON_PNG)?;
         let icon = icon.to_str().unwrap_or_default().as_bytes().to_vec();
         let text = |key: &str, text: &[u8]| (key.as_bytes().to_vec(), Value::Text(text.to_vec()));
         let number = |key: &str, number| (key.as_bytes().to_vec(), Value::Other(NUMBER, number));
         let yes = 1_u32.to_le_bytes().to_vec();
-        Ok(vec![
+        let mut game = vec![
             number("appid", ID.to_vec()),
             text("AppName", NAME.as_bytes()),
-            text("Exe", &exe),
-            text("StartDir", &folder),
+        ];
+        game.extend(self.place()?);
+        game.extend([
             text("icon", &icon),
             text("LaunchOptions", b""),
             number("AllowDesktopConfig", yes.clone()),
             number("AllowOverlay", yes),
             (b"tags".to_vec(), Value::Map(vec![])),
-        ])
+        ]);
+        Ok(game)
     }
 }
 
@@ -120,10 +128,8 @@ fn user(steam: &Path) -> Option<PathBuf> {
     let users = steam.join("userdata");
     let known = fs::read_to_string(steam.join("config").join("loginusers.vdf"));
     let last = known.ok().and_then(|known| last_user(&known));
-    if let Some(last) = last.map(|id| users.join(id.to_string()))
-        && last.is_dir()
-    {
-        return Some(last);
+    if let Some(last) = last {
+        return Some(users.join(last.to_string())).filter(|folder| folder.is_dir());
     }
     // "0" and "anonymous" are nobody's.
     let is_somebody = |name: &str| name.parse::<u32>().is_ok_and(|id| id > 0);
@@ -135,6 +141,8 @@ fn user(steam: &Path) -> Option<PathBuf> {
 
 /// From `"<number>" { "MostRecent" "1" … }`.
 fn last_user(known: &str) -> Option<u64> {
+    // Somebody's own name can have a quote in it.
+    let known = known.replace(r"\\", "").replace(r#"\""#, "");
     let mut words = known.split('"').skip(1).step_by(2);
     let (mut user, mut last) = (None, None);
     while let Some(word) = words.next() {
@@ -279,8 +287,6 @@ fn text<'a>(game: &'a Game, key: &str) -> Option<&'a Vec<u8>> {
 
 fn put(game: &mut Game, key: &[u8], value: Value) {
     match game.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
-        // What the user sorted it under.
-        Some((_, Value::Map(_))) => {}
         Some((_, old)) => *old = value,
         None => game.push((key.to_vec(), value)),
     }
@@ -323,7 +329,7 @@ mod tests {
             let users = [11, 22].map(|id| {
                 let last = u8::from(id == 22);
                 let id = FIRST_ACCOUNT + id;
-                format!("\t\"{id}\"\n\t{{\n\t\t\"AccountName\"\t\t\"me\"\n\t\t\"MostRecent\"\t\t\"{last}\"\n\t}}\n")
+                format!("\t\"{id}\"\n\t{{\n\t\t\"PersonaName\"\t\t\"me \\\" and {{\"\n\t\t\"MostRecent\"\t\t\"{last}\"\n\t}}\n")
             });
             let users = format!("\"users\"\n{{\n{}}}\n", users.concat());
             fs::write(folder.join("config/loginusers.vdf"), users).unwrap();
@@ -388,7 +394,7 @@ mod tests {
         let kind = b"\0shortcuts\0\x000\0\x05a\0b\0\0\x08\x08\x08";
         for bytes in [&b""[..], b"text", cut, &more, kind] {
             s.write(bytes);
-            assert_eq!(s.steam.has_us(), None);
+            assert_eq!(s.steam.has_us(), Some(false));
             assert!(matches!(s.steam.set(true), Err(SteamError::Unknown)));
             assert_eq!(fs::read(s.list()).unwrap(), bytes);
         }
@@ -411,8 +417,16 @@ mod tests {
         s.steam.set(true).unwrap();
         let mut list = read(&s.list()).unwrap();
         let favourite = Value::Map(vec![(b"0".to_vec(), Value::Text(b"favourite".to_vec()))]);
-        list.games[0].retain(|(key, _)| key != b"tags");
-        list.games[0].push((b"tags".to_vec(), favourite.clone()));
+        let theirs = [
+            ("tags", favourite),
+            ("AppName", Value::Text(b"Mine".to_vec())),
+            ("LaunchOptions", Value::Text(b"mangohud %command%".to_vec())),
+            ("icon", Value::Text(b"/my/icon.png".to_vec())),
+            ("AllowOverlay", Value::Other(NUMBER, vec![0; 4])),
+        ];
+        for (key, value) in &theirs {
+            put(&mut list.games[0], key.as_bytes(), value.clone());
+        }
         s.write(&list.bytes());
         s.steam.exe = s.dir.path().join("new/Lodestone.exe");
         assert_eq!(s.steam.has_us(), Some(false));
@@ -420,7 +434,17 @@ mod tests {
         assert_eq!(s.steam.has_us(), Some(true));
         let list = read(&s.list()).unwrap();
         assert_eq!(list.games.len(), 1);
-        assert_eq!(get(&list.games[0], "tags"), Some(&favourite));
+        for (key, value) in &theirs {
+            assert_eq!(get(&list.games[0], key), Some(value));
+        }
+    }
+
+    #[test]
+    fn the_folder_of_somebody_else_is_never_used() {
+        let s = Setup::new();
+        fs::remove_dir(s.dir.path().join("Steam/userdata/22")).unwrap();
+        assert_eq!(s.steam.has_us(), None);
+        assert!(s.steam.set(true).is_err());
     }
 
     #[test]
@@ -428,7 +452,7 @@ mod tests {
         let s = Setup::new();
         let known = s.dir.path().join("Steam/config/loginusers.vdf");
         fs::remove_file(known).unwrap();
-        // Whose of the two it is can't be known.
+        // Which of the two it is can't be known.
         assert_eq!(s.steam.has_us(), None);
         assert!(s.steam.set(true).is_err());
         fs::remove_dir(s.dir.path().join("Steam/userdata/11")).unwrap();

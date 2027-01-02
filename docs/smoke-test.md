@@ -95,7 +95,7 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P82 | Settings, RuneScape: with RuneScape open, and once more after it closed, clear the downloaded files. Also with RuneScape started by something else than Lodestone, and (Flatpak) with Lodestone closed and opened again while RuneScape runs | while it is open they stay, with a message; after that the size is gone, and the game starts, downloads again and still has its settings | | |
 | P83 | Settings, Startup and closing, **Add to Steam** with Steam open, then with Steam closed; open Steam. Remove it again. Do this with other games from elsewhere in the library | with Steam open it says so and changes nothing. After that Lodestone is in the library with its icon, and starts from there; the other games are as they were | | |
 | P84 | With a controller: start a game in Quick launch, stop it with X, open Settings with Y and go back with B; hold the stick down. Then play with the controller while Lodestone is open behind the game | the bar at the bottom says what A does; the focus is always in view; in the game nothing happens in Lodestone | | |
-| P85 | P84 on a Steam Deck, with Lodestone started from Steam, also in gaming mode | the same, and one press is one step | n/a | |
+| P85 | P84 on a Steam Deck, with Lodestone started from Steam, also in gaming mode | the same, and one press is one step, also with Steam’s desktop layout for the controller and with its overlay open and closed | n/a | |
 | P86 | P84 in the Flatpak, with Flatpak older and newer than 1.15.6 | the newer one works as P84; in the older one the controller does nothing and the rest works | n/a | |
 
 ## macOS: setup checks

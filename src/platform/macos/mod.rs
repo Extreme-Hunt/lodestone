@@ -138,8 +138,9 @@ pub fn steam_folders() -> Vec<PathBuf> {
 }
 
 /// What starts Lodestone, when `exe` is this program.
-pub fn opened_file(exe: &Path) -> PathBuf {
-    exe.to_owned()
+/// `None` in a place where it doesn't stay.
+pub fn opened_file(exe: &Path) -> Option<PathBuf> {
+    app_of(exe).ok().map(|_| exe.to_owned())
 }
 
 /// In front of the clients for a shortcut, and after one was made.

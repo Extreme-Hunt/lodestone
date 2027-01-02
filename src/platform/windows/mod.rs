@@ -160,8 +160,8 @@ pub fn is_steam_open() -> bool {
 }
 
 /// What starts Lodestone, when `exe` is this program.
-pub fn opened_file(exe: &Path) -> PathBuf {
-    exe.to_owned()
+pub fn opened_file(exe: &Path) -> Option<PathBuf> {
+    Some(exe.to_owned())
 }
 
 /// In front of the clients for a shortcut, and after one was made.

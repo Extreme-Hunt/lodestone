@@ -1,10 +1,14 @@
 //! Presses on a controller, for the window.
 
+use std::collections::HashMap;
+use std::hash::Hash;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::Thread;
 use std::time::{Duration, Instant};
 
+use gilrs::ev::filter::{Filter, axis_dpad_to_button};
 use gilrs::{Axis, Button, EventType, GamepadId, GilrsBuilder};
 
 use crate::log;
@@ -34,6 +38,7 @@ pub struct Gamepads<W> {
     wake: Option<W>,
     is_on: Arc<AtomicBool>,
     presses: Option<Receiver<Press>>,
+    thread: Option<Thread>,
 }
 
 impl<W: Fn() + Send + 'static> Gamepads<W> {
@@ -42,59 +47,111 @@ impl<W: Fn() + Send + 'static> Gamepads<W> {
             wake: Some(wake),
             is_on: Arc::default(),
             presses: None,
+            thread: None,
         }
+    }
+
+    fn forget(&mut self) {
+        let old = self.presses.iter().flat_map(Receiver::try_iter);
+        old.for_each(drop);
     }
 }
 
 impl<W: Fn() + Send + 'static> Gamepad for Gamepads<W> {
     fn listen(&mut self, on: bool) {
         let was_on = self.is_on.swap(on, Ordering::Relaxed);
-        if on && !was_on {
-            // From before.
-            while self.pressed().is_some() {}
+        if on == was_on {
+            return;
         }
+        // From before.
+        self.forget();
         if let Some(wake) = self.wake.take_if(|_| on) {
             let (sender, presses) = channel();
             self.presses = Some(presses);
             let is_on = self.is_on.clone();
             // Without it, Lodestone works as before.
-            let _ = std::thread::Builder::new()
+            let thread = std::thread::Builder::new()
                 .name("lodestone-gamepads".into())
                 .spawn(move || follow(&sender, &is_on, wake));
+            self.thread = thread.ok().map(|thread| thread.thread().clone());
+        } else if let Some(thread) = self.thread.as_ref().filter(|_| on) {
+            thread.unpark();
         }
     }
 
     fn pressed(&mut self) -> Option<Press> {
-        self.presses.as_ref()?.try_recv().ok()
+        let press = self.presses.as_ref()?.try_recv().ok();
+        press.filter(|_| self.is_on.load(Ordering::Relaxed))
     }
 }
 
+/// Only Windows is asked again and again which controllers there are, so there
+/// everything stops while nobody listens. Elsewhere waiting costs nothing, and
+/// on macOS a part that was started never ends.
+const STOPS: bool = cfg!(windows);
+/// How long it goes on after that.
+const STOPS_WITHIN: Duration = Duration::from_millis(500);
+/// Waits that end at once, in a row: then something is broken.
+const BROKEN: u32 = 10_000;
+
 /// Until the window is gone.
 fn follow(presses: &Sender<Press>, is_on: &AtomicBool, wake: impl Fn()) {
-    let builder = GilrsBuilder::new().with_force_feedback(false);
-    let mut all = match builder.build() {
-        Ok(all) => all,
-        Err(e) => return log::note("looking for controllers", &e),
-    };
-    let mut held = Held::default();
     loop {
-        // Without a direction that repeats, this costs nothing.
-        let wait = held
-            .next
-            .map(|next| next.saturating_duration_since(Instant::now()));
+        if let Err(e) = follow_while_on(presses, is_on, &wake) {
+            return log::note("following the controllers", &e);
+        }
+        while !is_on.load(Ordering::Relaxed) {
+            std::thread::park();
+        }
+    }
+}
+
+fn follow_while_on(
+    presses: &Sender<Press>,
+    is_on: &AtomicBool,
+    wake: &impl Fn(),
+) -> Result<(), String> {
+    // Its own filters make every tremble of the stick start the wait again.
+    let builder = GilrsBuilder::new()
+        .with_force_feedback(false)
+        .with_default_filters(false)
+        .set_update_state(false);
+    let mut all = builder.build().map_err(|e| e.to_string())?;
+    let mut held = Held::default();
+    let mut at_once = 0;
+    loop {
+        let before = Instant::now();
+        let wait = held.next_in(before);
+        let longest = STOPS.then_some(STOPS_WITHIN);
+        let wait = wait.into_iter().chain(longest).min();
         let event = all.next_event_blocking(wait);
+        let event = event.filter_ev(&axis_dpad_to_button, &mut all);
+        if let Some(event) = &event {
+            all.update(event);
+        }
         let now = Instant::now();
-        let press = match event {
-            Some(event) => moved(event.event).and_then(|what| held.take(event.id, what, now)),
-            None => held.again(now),
+        let is_empty = event.is_none() && wait.is_none_or(|wait| now - before < wait);
+        at_once = if is_empty && now - before < Duration::from_millis(1) {
+            at_once + 1
+        } else {
+            0
         };
+        if at_once > BROKEN {
+            return Err("there is no end to nothing".into());
+        }
+        let what = event.and_then(|event| Some((event.id, moved(event.event)?)));
+        let press = what.and_then(|(id, what)| held.take(id, what, now));
+        let press = press.or_else(|| held.again(now));
         if !is_on.load(Ordering::Relaxed) {
-            held.next = None;
+            if STOPS {
+                return Ok(());
+            }
+            held.held = None;
             continue;
         }
         if let Some(press) = press {
             if presses.send(press).is_err() {
-                return;
+                return Err("the window is gone".into());
             }
             wake();
         }
@@ -129,67 +186,21 @@ const NEAR: f32 = 0.4;
 /// never this close.
 const SAME: Duration = Duration::from_millis(40);
 
-/// What is held, and when it counts again.
-struct Held<Id = GamepadId> {
-    stick: (f32, f32),
-    direction: Option<Press>,
-    next: Option<Instant>,
-    last: Option<(Id, Press, Instant)>,
+/// The left stick of one controller.
+#[derive(Default)]
+struct Stick {
+    x: f32,
+    y: f32,
+    towards: Option<Press>,
 }
 
-impl<Id> Default for Held<Id> {
-    fn default() -> Self {
-        Self {
-            stick: (0.0, 0.0),
-            direction: None,
-            next: None,
-            last: None,
-        }
-    }
-}
-
-impl<Id: Copy + PartialEq> Held<Id> {
-    fn take(&mut self, id: Id, what: Moved, now: Instant) -> Option<Press> {
-        let press = match what {
-            Moved::Down(button) => {
-                let press = of(button)?;
-                if is_direction(press) {
-                    self.hold(press, now);
-                }
-                press
-            }
-            Moved::Up(button) => {
-                if of(button).is_some_and(|press| self.direction == Some(press)) {
-                    self.let_go();
-                }
-                return None;
-            }
-            Moved::Axis(axis, value) => {
-                match axis {
-                    Axis::LeftStickX => self.stick.0 = value,
-                    Axis::LeftStickY => self.stick.1 = value,
-                    _ => return None,
-                }
-                self.tilt(now)?
-            }
-            Moved::Gone => {
-                self.stick = (0.0, 0.0);
-                self.let_go();
-                return None;
-            }
-        };
-        let again = self.last.replace((id, press, now));
-        let is_same = again.is_some_and(|(other, before, at)| {
-            other != id && before == press && now.saturating_duration_since(at) < SAME
-        });
-        (!is_same).then_some(press)
-    }
-
-    fn tilt(&mut self, now: Instant) -> Option<Press> {
-        let (x, y) = self.stick;
+impl Stick {
+    /// A new direction.
+    fn tilt(&mut self) -> Option<Press> {
+        let (x, y) = (self.x, self.y);
         let far = x.abs().max(y.abs());
         if far < NEAR {
-            self.let_go();
+            self.towards = None;
             return None;
         }
         let towards = match (x.abs() > y.abs(), x > 0.0, y > 0.0) {
@@ -199,30 +210,99 @@ impl<Id: Copy + PartialEq> Held<Id> {
             (false, _, false) => Press::Down,
         };
         // Around a corner it is a new direction only when it is far again.
-        if far < FAR || self.direction == Some(towards) {
+        if far < FAR || self.towards == Some(towards) {
             return None;
         }
-        self.hold(towards, now);
-        Some(towards)
+        self.towards = Some(towards);
+        self.towards
+    }
+}
+
+/// A direction that is held, and when it counts again.
+struct Direction<Id> {
+    of: Id,
+    press: Press,
+    next: Instant,
+}
+
+struct Held<Id = GamepadId> {
+    sticks: HashMap<Id, Stick>,
+    held: Option<Direction<Id>>,
+    last: Option<(Id, Press, Instant)>,
+}
+
+impl<Id> Default for Held<Id> {
+    fn default() -> Self {
+        Self {
+            sticks: HashMap::new(),
+            held: None,
+            last: None,
+        }
+    }
+}
+
+impl<Id: Copy + Eq + Hash> Held<Id> {
+    fn take(&mut self, id: Id, what: Moved, now: Instant) -> Option<Press> {
+        let press = match what {
+            Moved::Down(button) => of(button)?,
+            Moved::Up(button) => {
+                if let Some(press) = of(button) {
+                    self.let_go(id, |held| held == press);
+                }
+                return None;
+            }
+            Moved::Axis(axis, value) => {
+                let stick = self.sticks.entry(id).or_default();
+                match axis {
+                    Axis::LeftStickX => stick.x = value,
+                    Axis::LeftStickY => stick.y = value,
+                    _ => return None,
+                }
+                let was = stick.towards;
+                let new = stick.tilt();
+                if stick.towards.is_none() {
+                    self.let_go(id, |held| Some(held) == was);
+                }
+                new?
+            }
+            Moved::Gone => {
+                self.sticks.remove(&id);
+                self.let_go(id, |_| true);
+                return None;
+            }
+        };
+        let is_same = self.last.is_some_and(|(other, before, at)| {
+            other != id && before == press && now.saturating_duration_since(at) < SAME
+        });
+        if is_same {
+            return None;
+        }
+        self.last = Some((id, press, now));
+        if is_direction(press) {
+            let next = now + FIRST;
+            self.held = Some(Direction {
+                of: id,
+                press,
+                next,
+            });
+        }
+        Some(press)
     }
 
-    fn hold(&mut self, direction: Press, now: Instant) {
-        self.direction = Some(direction);
-        self.next = Some(now + FIRST);
+    fn let_go(&mut self, id: Id, is_it: impl Fn(Press) -> bool) {
+        self.held.take_if(|held| held.of == id && is_it(held.press));
     }
 
-    fn let_go(&mut self) {
-        self.direction = None;
-        self.next = None;
+    fn next_in(&self, now: Instant) -> Option<Duration> {
+        let held = self.held.as_ref()?;
+        Some(held.next.saturating_duration_since(now))
     }
 
     /// For a direction that is still held.
     fn again(&mut self, now: Instant) -> Option<Press> {
-        if self.next? > now {
-            return None;
-        }
-        self.next = Some(now + NEXT);
-        self.direction
+        let held = self.held.as_mut().filter(|held| held.next <= now)?;
+        held.next = now + NEXT;
+        Some(held.press)
     }
 }
 
@@ -277,7 +357,7 @@ mod tests {
         ] {
             assert_eq!(held.take(1, Moved::Down(button), t.at(0)), press);
             assert_eq!(held.take(1, Moved::Up(button), t.at(9)), None);
-            assert_eq!(held.next, None);
+            assert!(held.held.is_none());
         }
     }
 
@@ -338,10 +418,47 @@ mod tests {
         assert!(press(2, 300).is_some());
     }
 
+    /// The second one is always a little behind.
+    #[test]
+    fn a_stick_that_steam_shows_twice_counts_once() {
+        let (mut held, t) = new();
+        let mut tilt = |id, value, ms| held.take(id, Moved::Axis(Y, value), t.at(ms));
+        assert_eq!(tilt(1, -1.0, 0), Some(Press::Down));
+        assert_eq!(tilt(2, -1.0, 5), None);
+        assert_eq!(tilt(1, 0.0, 200), None);
+        assert_eq!(tilt(2, -0.9, 212), None);
+        assert_eq!(tilt(2, 0.0, 216), None);
+        assert_eq!(held.again(t.at(9000)), None);
+    }
+
     #[test]
     fn nothing_is_looked_for_until_it_is_on() {
         let mut all = Gamepads::new(|| {});
         all.listen(false);
         assert!(all.presses.is_none() && all.pressed().is_none());
+    }
+
+    /// The window can be too late to take them.
+    #[test]
+    fn presses_dont_count_once_it_is_off() {
+        let (sender, presses) = channel();
+        let mut all = Gamepads::new(|| {});
+        (all.wake, all.presses) = (None, Some(presses));
+        all.listen(true);
+        for on in [false, true] {
+            sender.send(Press::Choose).unwrap();
+            assert_eq!(all.pressed(), Some(Press::Choose));
+            all.listen(true);
+            sender.send(Press::Choose).unwrap();
+            sender.send(Press::Choose).unwrap();
+            all.listen(false);
+            assert_eq!(all.pressed(), None);
+            sender.send(Press::Choose).unwrap();
+            assert_eq!(all.pressed(), None, "one that was on its way");
+            sender.send(Press::Choose).unwrap();
+            all.listen(on);
+            all.listen(true);
+            assert_eq!(all.pressed(), None);
+        }
     }
 }

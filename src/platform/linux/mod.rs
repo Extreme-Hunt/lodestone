@@ -33,7 +33,6 @@ use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
 use crate::tray::{Asked, Offer, Tray};
 use crate::update::IS_PACKAGED;
-pub use appdir::file as opened_file;
 pub use graphics::{graphics, use_graphics};
 pub use motion::wants_less_motion;
 pub use shortcut::make as make_shortcut;
@@ -148,6 +147,11 @@ pub fn steam_folders() -> Vec<PathBuf> {
     [".steam/steam", ".local/share/Steam"]
         .map(|folder| games_home().join(folder))
         .into()
+}
+
+/// What starts Lodestone, when `exe` is this program.
+pub fn opened_file(exe: &Path) -> Option<PathBuf> {
+    Some(appdir::file(exe))
 }
 
 pub fn is_steam_open() -> bool {

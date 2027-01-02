@@ -82,7 +82,9 @@ impl LodestoneApp {
             row(ui, "Your characters appear here", theme::now().text, |ui| {
                 widgets::only_when(ui, self.can_act(), |ui| {
                     let text = "Sign in to Jagex";
-                    if widgets::button(ui, text, text).clicked() {
+                    let sign_in = widgets::button(ui, text, text);
+                    self.pad.can_start(sign_in.id);
+                    if sign_in.clicked() {
                         self.send(Task::Other, Command::AddAccount);
                     }
                 });

@@ -201,7 +201,7 @@ pub(super) enum Pick {
     Wall,
 }
 
-struct Picked(Pick, PathBuf);
+pub(super) struct Picked(Pick, PathBuf);
 
 /// What the Play button does right now.
 #[derive(Debug, Clone, PartialEq)]
@@ -405,7 +405,7 @@ pub struct LodestoneApp {
     /// What to choose once this frame is drawn.
     pub(super) pick: Option<Pick>,
     /// Gives the user's choice when the file dialog closes.
-    picking: Option<Receiver<Picked>>,
+    pub(super) picking: Option<Receiver<Picked>>,
     opening: Vec<Receiver<String>>,
 }
 

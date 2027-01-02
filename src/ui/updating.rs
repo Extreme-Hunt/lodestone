@@ -193,9 +193,10 @@ impl LodestoneApp {
     /// Whether closing now interrupts nothing.
     fn is_idle(&self) -> bool {
         // What was chosen in there isn't saved yet.
-        let makes_group = matches!(self.dialog, Some(Dialog::Group));
+        let is_choosing =
+            matches!(self.dialog, Some(Dialog::Group)) || self.is_picking() || self.copying_wall;
         let is_working = self.task.is_some() || !self.starts.is_empty() || self.queued > 0;
-        !makes_group && (self.worker_gone || !is_working)
+        !is_choosing && (self.worker_gone || !is_working)
     }
 
     /// For a label with `update_text`. A screen reader doesn't have to say

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
@@ -19,19 +19,11 @@ const FILES: &str = ".runelite/repository2";
 const QUIET: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 /// Or when it wrote nothing at all: there was nothing new, or it is slow.
 const BEGINS_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
-/// For a slow connection. After this, the next one starts anyway.
-const WAIT_AT_MOST: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 120 });
 const LOOK: Duration = Duration::from_millis(100);
 
+/// Closed when the launcher that was started last is done with the files.
 #[derive(Default)]
-pub struct Turns(Mutex<Option<Last>>);
-
-struct Last {
-    started: Instant,
-    launcher: Receiver<()>,
-    folder: PathBuf,
-    before: Files,
-}
+pub struct Turns(Mutex<Option<Receiver<()>>>);
 
 /// Over when it is dropped.
 pub struct Turn {
@@ -41,47 +33,46 @@ pub struct Turn {
 impl Turns {
     /// Waits for the launcher that was started before.
     pub fn wait(&self, tell: &dyn Fn(Step)) {
-        if let Some(last) = self.last().as_ref() {
-            last.wait(tell);
+        if let Some(busy) = self.last().as_ref()
+            && busy.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout)
+        {
+            tell(Step::Waiting("Waiting until the other RuneLite is ready…"));
+            let _ = busy.recv();
         }
     }
 
     /// Call when the launcher starts, and keep what this returns until it ends.
     pub fn begin(&self, home: &Path) -> Turn {
-        let (turn, launcher) = channel();
+        let (turn, ended) = channel();
+        let (busy, done) = channel();
         let folder = home.join(FILES);
-        *self.last() = Some(Last {
-            started: Instant::now(),
-            launcher,
-            before: files(&folder),
-            folder,
+        let before = files(&folder);
+        std::thread::spawn(move || {
+            watch(&ended, &folder, &before);
+            drop(busy);
         });
+        *self.last() = Some(done);
         Turn { _ended: turn }
     }
 
-    fn last(&self) -> MutexGuard<'_, Option<Last>> {
+    fn last(&self) -> MutexGuard<'_, Option<Receiver<()>>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
-impl Last {
-    fn wait(&self, tell: &dyn Fn(Step)) {
-        let has_ended =
-            |within| self.launcher.recv_timeout(within) != Err(RecvTimeoutError::Timeout);
-        if has_ended(Duration::ZERO) || self.started.elapsed() >= WAIT_AT_MOST {
-            return;
+/// Returns when the launcher has ended, or is done with the files. From the
+/// start, as only what changes tells that it is still busy.
+fn watch(ended: &Receiver<()>, folder: &Path, before: &Files) {
+    let started = Instant::now();
+    let (mut now, mut quiet_since) = (files(folder), started);
+    while ended.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
+        let next = files(folder);
+        if next != now {
+            (now, quiet_since) = (next, Instant::now());
         }
-        tell(Step::Waiting("Waiting until the other RuneLite is ready…"));
-        let (mut now, mut quiet_since) = (files(&self.folder), Instant::now());
-        while !has_ended(LOOK) && self.started.elapsed() < WAIT_AT_MOST {
-            let next = files(&self.folder);
-            if next != now {
-                (now, quiet_since) = (next, Instant::now());
-            }
-            let has_begun = now != self.before || self.started.elapsed() >= BEGINS_WITHIN;
-            if has_begun && quiet_since.elapsed() >= QUIET {
-                return;
-            }
+        let has_begun = now != *before || started.elapsed() >= BEGINS_WITHIN;
+        if has_begun && quiet_since.elapsed() >= QUIET {
+            return;
         }
     }
 }
@@ -123,7 +114,7 @@ mod tests {
             drop(first);
         });
         let (waited, told) = wait(&turns);
-        assert!(waited >= Duration::from_millis(400) && waited < WAIT_AT_MOST);
+        assert!(waited >= Duration::from_millis(400) && waited < BEGINS_WITHIN);
         assert!(told);
         drop(turns.begin(home.path()));
         assert!(!wait(&turns).1);
@@ -161,12 +152,43 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_download_is_waited_for_until_the_end() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(FILES);
+        std::fs::create_dir_all(&folder).unwrap();
+        let turns = Turns::default();
+        let _first = turns.begin(home.path());
+        let begun = Instant::now();
+        let takes = BEGINS_WITHIN * 3;
+        let writes = std::thread::spawn(move || {
+            let mut file = std::fs::File::create(folder.join("client.jar")).unwrap();
+            while begun.elapsed() < takes {
+                file.write_all(b"more").unwrap();
+                std::thread::sleep(LOOK);
+            }
+        });
+        wait(&turns);
+        assert!(begun.elapsed() >= takes, "{:?}", begun.elapsed());
+        writes.join().unwrap();
+    }
+
+    #[test]
+    fn one_that_was_ready_long_ago_holds_nobody() {
+        let home = tempfile::tempdir().unwrap();
+        let turns = Turns::default();
+        let _first = turns.begin(home.path());
+        std::thread::sleep(BEGINS_WITHIN + QUIET / 2);
+        let (waited, told) = wait(&turns);
+        assert!(waited < QUIET / 2 && !told, "{waited:?}");
+    }
+
+    #[test]
     fn one_that_stays_and_writes_nothing_doesnt_hold_the_next_for_long() {
         let home = tempfile::tempdir().unwrap();
         let turns = Turns::default();
         let _first = turns.begin(home.path());
         let (waited, _) = wait(&turns);
         assert!(waited >= BEGINS_WITHIN - LOOK, "{waited:?}");
-        assert!(waited < WAIT_AT_MOST, "{waited:?}");
+        assert!(waited < BEGINS_WITHIN * 2, "{waited:?}");
     }
 }

@@ -4748,6 +4748,27 @@ fn an_update_waits_for_a_group_that_is_being_made() {
 }
 
 #[test]
+fn an_update_waits_while_a_file_is_chosen() {
+    let mut w = Window::with_update();
+    w.click(UPDATE);
+    let (dialog, picking) = channel();
+    w.harness.state_mut().picking = Some(picking);
+    *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+    let waiting = "Waiting to install Lodestone 99.0.0…";
+    w.until(waiting);
+    w.harness.run_steps(3);
+    assert!(!w.closes() && w.sees(waiting));
+    // The chosen picture is copied first.
+    w.harness.state_mut().copying_wall = true;
+    drop(dialog);
+    w.harness.run_steps(3);
+    assert!(!w.harness.state().is_picking());
+    assert!(!w.closes() && w.sees(waiting));
+    w.harness.state_mut().copying_wall = false;
+    w.until("Installing Lodestone 99.0.0…");
+}
+
+#[test]
 fn a_screen_reader_doesnt_hear_every_percent_of_an_update() {
     let mut w = Window::with_update();
     let is_told = |w: &Window, text: &str| {

@@ -167,6 +167,10 @@
    - [x] Round 11: seven reviewers. Four of them found the same important point, in the fix of round 10: after a download
      the second RuneLite didn't wait. And two small ones for the maker: a tool for pictures, and GitHub's machines with
      Ubuntu 22.04, which go in April 2027. All fixed; the release itself still has to move before 23 March 2027
+   - [x] Round 12: seven reviewers, nothing critical or important, 2 small points (on a slow connection the second
+     RuneLite still didn't wait long enough, and an update that closed Lodestone while a file was chosen), both fixed
+   - Known and left: a maintenance notice that gives two times, one before and one after midnight, counts from the
+     first one, so its light can stop too early
    - Known and left, from the AppImage's own way of unpacking: two shortcuts that are clicked within a second or so on a
      system where the AppImage unpacks itself can get in each other's way, so that one doesn't start. Clicking again works
    - [ ] Further rounds, until one finds nothing real

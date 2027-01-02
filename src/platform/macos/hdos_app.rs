@@ -175,7 +175,9 @@ fn icon(folder: &Path) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::macos::copies::tests::signature;
+    use crate::clients::launch::LaunchError;
+    use crate::platform::macos::copies::{is_in_use, tests::signature};
+    use crate::platform::macos::launch::hdos_copy;
 
     struct Setup {
         dir: tempfile::TempDir,
@@ -303,5 +305,36 @@ mod tests {
         let before = mark();
         s.original("java-2");
         assert_ne!(mark(), before);
+    }
+
+    #[test]
+    fn a_character_whose_hdos_is_open_can_start_it_again_after_a_change() {
+        let s = Setup::new();
+        let folder = s.path("characters/1");
+        let ready = |java: &str| {
+            let java = s.path(java).join(crate::platform::macos::JAVA_PROGRAM);
+            hdos_copy(&s.path("a folder"), &java, &s.path("home"), &folder)
+        };
+        let has_icon = |copy: &Path| copy.join("Contents/Resources/HDOS.icns").exists();
+        let copy = ready("java-1").unwrap();
+        let mut open = Command::new(copy.join(PROGRAM))
+            .args(["-c", "/bin/sleep 60; :"])
+            .spawn()
+            .unwrap();
+        // HDOS downloads its icons while it is open the first time.
+        s.picture(128, 128);
+        while !is_in_use(&copy) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let again = ready("java-1").map(|copy| has_icon(&copy));
+        let text = copy.join("Contents/Info.plist");
+        fs::write(&text, "changed").unwrap();
+        let changed = ready("java-1");
+        open.kill().unwrap();
+        open.wait().unwrap();
+        assert!(!again.unwrap(), "the one that is open");
+        assert!(matches!(changed, Err(LaunchError::CopyInUse(APP))));
+        assert!(has_icon(&ready("java-1").unwrap()));
+        assert_eq!(fs::read_to_string(text).unwrap(), INFO);
     }
 }

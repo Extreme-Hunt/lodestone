@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::consts::{OLD_SCHOOL_EXE, RS3_EXE, RUNELITE_BUNDLE_ID, RUNELITE_EXE};
 use super::copies::{self, App};
@@ -19,9 +20,10 @@ use crate::clients::launch::{
 };
 use crate::clients::managed::now;
 use crate::clients::rs3::World;
-use crate::clients::runelite::archive::hash_folder;
+use crate::clients::runelite::archive::{Files, hash_folder};
 use crate::clients::runelite::{RuneLiteError, install, options, release};
 use crate::clients::{Launcher, RuneLite, Step};
+use crate::log;
 use crate::verify::VerifyError;
 
 /// macOS Java derives `user.home` from NSHomeDirectory(), which ignores `HOME`
@@ -117,7 +119,7 @@ impl SystemLauncher {
                 let Some(app) = outside(&self.dir, (self.installed)()) else {
                     return Err(e.into());
                 };
-                crate::log::note("getting RuneLite", &e);
+                log::note("getting RuneLite", &e);
                 tell(Step::Note(
                     "Couldn't download RuneLite; using the installed RuneLite.app".into(),
                 ));
@@ -267,9 +269,19 @@ pub fn hdos_copy(
     let inside = Path::new(super::JAVA_PROGRAM).components().count();
     let java = java.ancestors().nth(inside).unwrap_or(java);
     let original = hdos_app::original(dir, java, home).map_err(LaunchError::Copy)?;
+    let record = folder.join("hdos.json");
+    let known = std::fs::read(&record).ok();
+    let known: Option<Files> = known.and_then(|text| serde_json::from_slice(&text).ok());
+    let is_new = AtomicBool::new(false);
     // Nobody signed the app as a whole, so every file has to be the same.
     let check = |copy: &Path| {
-        if hash_folder(copy).is_ok_and(|files| files == original.files) {
+        let files = hash_folder(copy).ok();
+        if files.as_ref() == Some(&original.files) {
+            is_new.store(known != files, Ordering::Relaxed);
+            return Ok(());
+        }
+        // One that is open can't follow a newer Java or icon yet.
+        if files.is_some() && files == known && copies::is_in_use(copy) {
             return Ok(());
         }
         Err(VerifyError::BadSignature {
@@ -283,7 +295,17 @@ pub fn hdos_copy(
         // Then it is another one, which the check sees.
         is_outdated: &|_, _| false,
     };
-    copies::ready(&app, &original.app, folder)
+    let copy = copies::ready(&app, &original.app, folder)?;
+    if is_new.into_inner()
+        && let Err(e) = write_record(&record, &original.files)
+    {
+        log::note("remembering what is in a copy of HDOS", &e);
+    }
+    Ok(copy)
+}
+
+fn write_record(at: &Path, files: &Files) -> std::io::Result<()> {
+    crate::files::replace(at, &serde_json::to_vec(files)?)
 }
 
 /// Adoptium's name for a Mac with this processor.

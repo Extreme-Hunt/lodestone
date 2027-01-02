@@ -4,6 +4,7 @@ use std::fmt::Display;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
 
 use eframe::egui::{self, Ui};
 
@@ -52,6 +53,14 @@ impl LodestoneApp {
     pub(super) fn is_installing(&self) -> bool {
         let stage = self.updating.as_ref().map(|updating| &updating.stage);
         matches!(stage, Some(Stage::Installing(..)))
+    }
+
+    /// For when Lodestone ends at once. What is cut off is cleared away the
+    /// next time.
+    pub(super) fn finish_install(&self, longest: Duration) {
+        if let Some(Stage::Installing(_, answer)) = self.updating.as_ref().map(|u| &u.stage) {
+            let _ = answer.recv_timeout(longest);
+        }
     }
 
     /// Whether Update is offered, or else Download.

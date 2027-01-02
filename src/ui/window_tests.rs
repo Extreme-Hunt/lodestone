@@ -4640,6 +4640,21 @@ fn an_update_is_downloaded_installed_and_opened() {
 }
 
 #[test]
+fn an_update_that_is_installing_is_finished_when_lodestone_ends_at_once() {
+    let mut w = Window::with_update();
+    w.click(UPDATE);
+    *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+    w.until("Installing Lodestone 99.0.0…");
+    let updater = w.updater.clone();
+    let done = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        *updater.installed.lock().unwrap() = Some(Ok(()));
+    });
+    eframe::App::on_exit(w.harness.state_mut());
+    assert!(done.is_finished(), "it didn’t wait");
+}
+
+#[test]
 fn an_update_waits_for_a_game_that_is_starting() {
     let mut w = Window::with_update();
     w.click(UPDATE);

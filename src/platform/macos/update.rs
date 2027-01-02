@@ -18,6 +18,12 @@ pub fn way(exe: &Path) -> Option<Box<dyn Way>> {
     can_replace(app).then(|| Box::new(Dmg(app.into())) as Box<dyn Way>)
 }
 
+/// Removes the downloads of earlier updates.
+pub fn clear(dir: &Path) -> std::io::Result<()> {
+    disk::close_left(dir);
+    files::remove(dir)
+}
+
 /// What an update left that was cut off: a hidden app next to this one.
 fn remove_unfinished(app: &Path) {
     let beside = app.parent().and_then(|dir| std::fs::read_dir(dir).ok());

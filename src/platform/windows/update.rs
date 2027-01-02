@@ -37,6 +37,11 @@ const FILES: [&str; 5] = [PROGRAM, LIBRARY, "Licences.html", "LICENSE.txt", PORT
 /// How long Lodestone may take to close.
 const CLOSING_MS: u32 = 60_000;
 
+/// Removes the downloads of earlier updates.
+pub fn clear(dir: &Path) -> std::io::Result<()> {
+    files::remove(dir)
+}
+
 /// `exe` is this program. Only for the one that the installer put there, and
 /// for the portable one.
 pub fn way(exe: &Path) -> Option<Box<dyn Way>> {

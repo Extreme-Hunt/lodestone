@@ -1806,6 +1806,7 @@ impl eframe::App for LodestoneApp {
         // Cmd-Q on a Mac comes straight here.
         self.save_launch_commands();
         self.saver.finish(FINISHING);
+        self.finish_install(FINISHING);
         // A Lodestone that is started from now on opens its own window.
         self.tray = None;
         // The worker ends when nobody can send it anything.

@@ -47,7 +47,6 @@ use crate::clients::game_log::Logs;
 use crate::controller::{self, Deps};
 use crate::feeds::loader::{Loader, Sources};
 use crate::feeds::servers;
-use crate::files;
 use crate::gamepad::Gamepads;
 use crate::instance;
 use crate::ipc::{self, HelperResponse};
@@ -220,8 +219,8 @@ fn less_motion() -> Arc<AtomicBool> {
 fn updater(exe: &Path) -> Option<std::sync::Arc<dyn Updater>> {
     let way = update::IS_PACKAGED.then(|| platform::update::way(exe))??;
     let dir = platform::cache_dir().join("update");
-    // Of earlier updates. What is still in use goes the next time.
-    let _ = files::remove(&dir);
+    // What is still in use goes the next time.
+    let _ = platform::update::clear(&dir);
     Some(std::sync::Arc::new(SignedUpdater {
         web: Box::new(HttpWeb::new()),
         way,

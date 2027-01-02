@@ -19,6 +19,11 @@ const DNF: &str = "/usr/bin/dnf";
 /// On a Fedora whose programs can't be replaced one by one.
 const FIXED_SYSTEM: &str = "/run/ostree-booted";
 
+/// Removes the downloads of earlier updates.
+pub fn clear(dir: &Path) -> std::io::Result<()> {
+    files::remove(dir)
+}
+
 /// `exe` is this program. Only for where our own packages put it.
 pub fn way(exe: &Path) -> Option<Box<dyn Way>> {
     if appdir::mounted(exe).is_some() {

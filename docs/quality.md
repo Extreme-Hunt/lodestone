@@ -24,14 +24,15 @@ When two of these pull in different directions, the higher one wins.
 | Security | No login in a command line, an environment that others can read, a log or an error text. Every download over HTTPS, limited in size, and checked before it runs | tests, review |
 | Privacy | No usage data, no account names or logins in `log.txt`. The README names every address that Lodestone contacts | search |
 | Data that stays | `docs/files.md` says what is kept, where, and how to remove it. Nothing of a removed account stays behind | tests |
-| Supply chain | No known vulnerability in a dependency that is used. No unused dependency. Licences fit GPL-3.0-or-later. Actions pinned by commit | `cargo audit`, `cargo machete`, `packaging/licences` |
+| Supply chain | No known vulnerability in a dependency that is used. No unused dependency. Licences fit GPL-3.0-or-later. Actions pinned by commit | `cargo deny` for every release, `cargo machete`, `packaging/licences` |
 | Misuse | At most one start per click, for a group one for each of its characters. No polling faster than once a minute, except of the servers: every 30 seconds around announced work, and for the first 2 minutes without an answer | review |
-| Speed | A frame without changes costs no redraw. Opens within 2 seconds. A start checks files in under 2 seconds | measuring |
+| Speed | A frame without changes costs no redraw. Waiting costs the processor and the battery next to nothing: Lodestone looks at running games once a second, and at nothing else that often. Opens within 2 seconds. A start checks files in under 2 seconds | measuring |
 | Size | Program under 40 MB per processor (on a Mac it holds two). Pictures and news on the disk are limited in number and age | measuring |
 | Readable and simple | No dead code, no option without a use, comments say why. A name says what it is | clippy, review |
 | Structure | Code per system only in `src/platform`. The window knows no files or network, only commands and events | review |
 | Tests | Every rule in this table about logins, checks and data has a test. The suite takes under a minute | `cargo test` |
 | Finding problems | `log.txt` shows the cause of every failed start, download and update | review |
+| Going back | A bad release can be undone within an hour, and nobody's logins or settings get lost by it: see [developing.md](developing.md#when-a-release-is-bad) | by hand |
 | Recovery | When a game's maker can't be reached, the installed one still starts; only signing in to Jagex needs the internet. A failed update leaves the old version | tests |
 | Systems | Windows 10, Ubuntu 22.04 and macOS 15, or newer. Clippy without warnings on all three | CI, for the Mac at the latest before a release |
 | Using it | Everything works with only the keyboard, and has a name for a screen reader. Text has a contrast of 4.5:1. Nothing is cut off at 720 by 560 | tests; `pictures_of_every_state` to look at |

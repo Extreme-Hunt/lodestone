@@ -61,7 +61,8 @@ Up to version 0.5.0 every account after the first had its own folder, in `Games/
 Lodestone doesn't use those any more, but they are still there. To take a profile along, import it in RuneLite: its file
 is in `.runelite/profiles2` of the old folder.
 
-The logs of your last 10 games are in `logs` in the settings folder. RuneLite's own logs are in `.runelite/logs` in your
+The logs of your last 10 games are in `logs` in the settings folder. Lodestone keeps them small, but only while it is
+open. When it replaces a Java, the old one stays for two weeks, in case a game still uses it. RuneLite's own logs are in `.runelite/logs` in your
 home folder.
 
 Shortcuts are on your desktop, and on Linux in `~/.local/share/applications`, with names that start with `lodestone-start`.

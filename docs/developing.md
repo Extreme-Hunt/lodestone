@@ -14,7 +14,8 @@ Lodestone is written in Rust, with egui for the window.
 
 1. Install [Rust](https://rustup.rs). You can skip the Visual Studio tools it asks
    for; Lodestone doesn't use them.
-2. `rustup toolchain install stable-x86_64-pc-windows-gnu`
+2. `rustup toolchain install stable-x86_64-pc-windows-gnu`, and in the Lodestone folder
+   `rustup override set stable-x86_64-pc-windows-gnu`. Without the second, `rust-toolchain.toml` decides.
 3. Install [MSYS2](https://www.msys2.org), run `pacman -S mingw-w64-x86_64-gcc` in
    its window, and add `C:\msys64\mingw64\bin` to `PATH`.
 4. In the Lodestone folder:
@@ -25,8 +26,7 @@ Installs to `%LOCALAPPDATA%\Programs\Lodestone` with a Start menu entry. Add
 `-Uninstall` to remove it.
 
 An error about `link.exe` means that the Microsoft (MSVC) toolchain was used. To
-always use GNU here, run `rustup override set stable-x86_64-pc-windows-gnu` in the
-Lodestone folder. After a plain `cargo build --release`, start
+always use GNU here, see step 2. After a plain `cargo build --release`, start
 `target\release\lodestone.exe`; it needs the `WebView2Loader.dll` next to it.
 
 ### Linux
@@ -94,8 +94,7 @@ The pictures in the README, with made-up accounts and news:
 
     cargo test --lib readme_images -- --ignored
 
-On Windows add `+stable-x86_64-pc-windows-gnu` after `cargo` if that isn't your
-default toolchain. GitHub runs the checks for every change (`.github/workflows/ci.yml`).
+GitHub builds with the Rust of `rust-toolchain.toml`, which Dependabot raises once a month. GitHub runs the checks for every change (`.github/workflows/ci.yml`).
 Those on a Mac only run for a release, with `[mac]` in the commit message, or with
 `gh workflow run ci.yml --ref <branch>`; without them they count as passed.
 
@@ -141,6 +140,23 @@ By hand: [smoke-test.md](smoke-test.md).
 
 There is no draft to look at, so try the files first: `gh workflow run release.yml --ref <branch>` builds them without
 publishing, and keeps them with that run.
+
+When a job hangs or a server of others fails, such as one of a Linux system: cancel the run if it still goes, and
+`gh run rerun <id> --failed` does only what failed again.
+
+### When a release is bad
+
+Lodestone only updates itself to a higher version, and takes the newest release. So:
+
+1. Make the one before the newest again, so that nobody else gets the bad one:
+   `gh release edit v<the one before> --latest`. Don't delete the bad one: who has it may need its files.
+2. Publish a higher version without the fault. If that takes long, take the code of the good version and only raise
+   its number. Who has the bad one then gets it by itself.
+3. Write in the notes of the bad one what is wrong, and how to go back by hand: download the one before and install
+   it. On Windows, first remove Lodestone under Apps, because the installer refuses an older one. That keeps
+   the logins, the settings and the games.
+
+Older versions read the settings and logins of newer ones, except on a Mac before 0.6.0: there you sign in again.
 
 The signature is for Lodestone, which refuses to update itself without one. GitHub needs the key of
 `packaging/signing/new-key.ps1` for that, as two secrets of the environment `release`, which only the branch `release`

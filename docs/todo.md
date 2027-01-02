@@ -6,12 +6,9 @@
    - [x] Plan approved: built in one session, one review at the end
    - [x] Tasks 1 to 7, tried with two logged-in characters in all three clients on 31 December 2026
    - Not tried: an Intel Mac, and bringing a game to the front on Windows
-   - Small things the review found, for later:
-     - A RuneScape that crashes right after its start isn't replaced by the one that is held
-     - After a crash during RuneLite's download, its `.dmg` can stay mounted and an old version can be recorded as new
-     - Removing an account while its RuneScape is still downloading removes the folder under it
-     - Who moved RuneScape's cache to another folder gets it in `~/Jagex` again
-     - On Windows, clicking a minimised game that hangs can freeze Lodestone's window
+   - Known and left, all on a Mac: a RuneScape that crashes right after its start isn't replaced by the one that is held;
+     removing an account while its RuneScape is still downloading removes the folder under it; who moved RuneScape's
+     cache to another folder gets it in `~/Jagex` again
 2. **One RuneLite folder**: [design](plans/2026-12-30-2-runelite-settings-design.md)
    - [x] Built
    - [x] Tried with two accounts on macOS. Not on Windows and Linux yet (smoke test 8 to 8c)
@@ -19,9 +16,7 @@
    - [x] Tasks 1 to 5
    - [x] Review
    - [x] Task 6: tried with two logged-in characters on macOS. Not on Windows and Linux yet (P40 to P45)
-   - Small things the review found, for later:
-     - A launch command that returns at once: the file with the login goes 5 seconds later, perhaps too early
-     - Settings doesn't show the version of HDOS's launcher
+   - Known and left: Settings doesn't show the version of HDOS's launcher, which is always the same one
 4. **Asked for in between**, 30 December 2026
    - [x] Click a running game to bring it to the front: [plan](plans/2026-12-30-4-running-games-to-the-front.md)
    - [x] A settings page for the simple view: which buttons in which order, Dragonwilds, and whose maintenance notices
@@ -151,3 +146,6 @@
 20. **README: shorter, in a new order, with six pictures**
    - [x] Text, `docs/files.md`, `docs/settings.md` and the pictures
    - [x] Approved
+21. **Full review of 0.6.0**: [what was found](plans/2027-01-02-full-review-plan.md)
+   - [x] Round 1: seven reviewers, about 30 points, all fixed
+   - [ ] Further rounds, until one finds nothing real

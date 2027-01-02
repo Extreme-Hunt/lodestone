@@ -9,7 +9,7 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, PostMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow, WM_CLOSE,
+    IsWindowVisible, PostMessageW, SW_RESTORE, SetForegroundWindow, ShowWindowAsync, WM_CLOSE,
 };
 use windows_sys::core::BOOL;
 
@@ -24,7 +24,8 @@ pub fn show(family: &Family) -> bool {
     // SAFETY: plain calls; a window that is gone by now makes them fail.
     unsafe {
         if IsIconic(topmost) != 0 {
-            ShowWindow(topmost, SW_RESTORE);
+            // Doesn't wait for a game that hangs.
+            ShowWindowAsync(topmost, SW_RESTORE);
         }
         SetForegroundWindow(topmost);
     }

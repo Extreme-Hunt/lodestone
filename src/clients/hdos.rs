@@ -43,6 +43,8 @@ const WAIT_AT_MOST: Duration = Duration::from_secs(15);
 const LOOK: Duration = Duration::from_millis(250);
 /// The launcher ends when the game has started; this is for a slow computer.
 const READ_WITHIN: Duration = Duration::from_secs(5);
+/// The login goes after this many times of [`READ_WITHIN`], whatever runs.
+const READS_AT_MOST: usize = 120;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HdosError {
@@ -130,7 +132,7 @@ impl Hdos {
         }
         let running = way.start_then(cmd, move || {
             std::thread::spawn(move || {
-                std::thread::sleep(READ_WITHIN);
+                until_read(|| platform::is_locked(&lock), READ_WITHIN);
                 drop(login);
             });
         })?;
@@ -163,6 +165,17 @@ impl Hdos {
                 Duration::from_secs(1),
             );
         });
+    }
+}
+
+/// A launch command of the user's own may end at once, while HDOS's launcher
+/// is still to start, or busy with a download.
+fn until_read(is_locked: impl Fn() -> bool, look: Duration) {
+    for _ in 0..READS_AT_MOST {
+        std::thread::sleep(look);
+        if !is_locked() {
+            return;
+        }
     }
 }
 
@@ -408,6 +421,23 @@ mod tests {
         let started = s.hdos.start(java, &jar, &home, &id(), Way::PLAIN, &|_| {});
         assert!(started.is_ok(), "{:?}", started.err());
         assert!(home.is_dir());
+    }
+
+    #[test]
+    fn the_login_stays_while_the_launcher_of_hdos_runs() {
+        let looks = |busy: usize| {
+            let seen = std::cell::Cell::new(0);
+            let is_locked = || {
+                seen.set(seen.get() + 1);
+                seen.get() <= busy
+            };
+            until_read(is_locked, Duration::ZERO);
+            seen.get()
+        };
+        assert_eq!(looks(0), 1);
+        assert_eq!(looks(3), 4);
+        // Something else may hold it for good.
+        assert_eq!(looks(usize::MAX), READS_AT_MOST);
     }
 
     #[test]

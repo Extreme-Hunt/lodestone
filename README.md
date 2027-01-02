@@ -263,9 +263,9 @@ Lodestone sends no usage data. It talks only to:
 |---|---|
 | Jagex | Signing in, RuneScape, news with its pictures, maintenance notices, whether the game servers answer, the official torches background |
 | GitHub, Adoptium | RuneLite and Java |
-| Jagex, GitHub and Adoptium | Whether there is a newer client of a game that you already have: soon after the start and then every four hours, for RuneLite once a day, and not while a game is open that Lodestone started. You can switch that off in Settings, General; then only when you start, install or check one |
+| Jagex, GitHub and Adoptium | Whether there is a newer client of a game that you already have: soon after the start and then every four hours, for RuneLite once a day, and not while a game is open that Lodestone started since you opened it. You can switch that off in Settings, General; then only when you start, install or check one |
 | cdn.hdos.dev | HDOS's launcher, when you start HDOS for the first time |
-| GitHub | The newer Lodestone when you press Update, and whether there is one: at the start and once a day. You can switch that off in Settings, General; then only when you press Check now in Settings, About |
+| GitHub | The newer Lodestone when you press Update, and whether there is one: at the start and once a day, and every five minutes as long as there is no answer. You can switch that off in Settings, General; then only when you press Check now in Settings, About |
 | Cloudflare | The "are you human" check on Jagex's sign-in page |
 | Steam | News of Dragonwilds with its pictures, when you open that tab |
 | framerusercontent.com, which hosts Jagex's website | The official wall, when you open **Background** under Makeover Mage or use it |
@@ -279,8 +279,8 @@ When a game stops by itself, Lodestone says so. **See what happened** shows what
 
 <img src="docs/what-happened.png" width="720" alt="What happened: RuneLite ran out of memory, with a button to give it more, a button to play again, and its log">
 
-- You find the logs of your last 10 games in **Settings**, **Old School** or **RuneScape**, under **Logs**. Once a game has
-  ended, your login isn't in its log, but names can be: look through it before you share it. Removing an account also
+- You find the logs of your last 10 games in **Settings**, **Old School** or **RuneScape**, under **Logs**. Once
+  Lodestone has seen a game end, your login isn't in its log, but names can be: look through it before you share it. Removing an account also
   removes the logs of its characters.
 - When a game hangs, [stop it](#running-games).
 - Lodestone says what it couldn't do at the bottom of its window. Errors stay until
@@ -288,7 +288,8 @@ When a game stops by itself, Lodestone says so. **See what happened** shows what
 - `log.txt` in the [settings folder](docs/files.md#where-things-are) has the cause of what went wrong, without your logins
   or account names. It stays on your computer and is at most 200 KB. Look through it before you add it to a report.
 - Ctrl (on a Mac Cmd) and + make everything in the window larger, with - smaller.
-- Settings file damaged: Lodestone names the file. Delete it and add the accounts again.
+- Settings file damaged: Lodestone names the file. Delete it and add the accounts again. Your other choices, logs and
+  games stay.
 - Overlays that work through `LD_PRELOAD` don't reach the games on Linux:
   Lodestone removes it, since it can load any code into them.
 - Anything else: [report it](https://github.com/Extreme-Hunt/lodestone/issues). Leave out your logins and

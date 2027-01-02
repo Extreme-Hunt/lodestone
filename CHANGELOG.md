@@ -3,6 +3,17 @@
 Older versions: [Releases](https://github.com/Extreme-Hunt/lodestone/releases). The part of a version becomes the
 text of its release.
 
+## 0.6.1
+
+- **Clicks that hit something else:** when something changed or moved just as you clicked, such as a bar that appeared above, the click could start another character or do something you didn't ask for. Lodestone now leaves such a click out.
+- **Choices and logs:** a damaged part of your choices no longer takes the rest of them along. After you delete a damaged settings file, your logs stay. Logs of games that write a lot stay small.
+- **A new login** can no longer get lost when Lodestone closes at the wrong moment.
+- **Clearer messages** when a game or its download doesn't work, and the cause is always in `log.txt`.
+- **Long maintenance notices:** click one to read all of it.
+- **Mac:** HDOS can be started again for a character whose HDOS is still open, also after it got its icon. Quitting during an update no longer leaves a hidden disk behind.
+- **Windows:** a virus scanner that holds your login for a moment no longer counts as an error. An update also works while another user of the PC has Lodestone open. A game that hangs can't make Lodestone hang.
+- **Linux:** updating also works when your home folder is a link, as on Fedora Silverblue. Where the AppImage can't mount itself, opening it twice no longer breaks the first one.
+
 ## 0.6.0
 
 **RuneLite now has the same plugins and settings for all your accounts.** Until now only your first account used your normal RuneLite folder, and every later one had its own. Now they all use the normal one, `.runelite` in your home folder.

@@ -2,8 +2,8 @@
 //! the focus, A is Enter and B is Escape.
 
 use eframe::egui::{
-    self, Align, Align2, Context, Event, FocusDirection, Id, Key, Modifiers, Popup, Rect, Sense,
-    Stroke, Ui, vec2,
+    self, Align, Align2, Context, Event, FocusDirection, Id, Key, Modifiers, Popup, RawInput, Rect,
+    Sense, Stroke, Ui, vec2,
 };
 
 use super::app::{Dialog, LodestoneApp};
@@ -28,11 +28,16 @@ pub(super) struct Pad {
     pub scrolls: bool,
     /// The focus was in a menu, which closes when it leaves.
     was_in_menu: bool,
-    /// What was typed last, and when.
+    /// The last key, and when.
     typed: Option<(Key, f64)>,
+    /// The key of the last press, and when.
+    pressed: Option<(Key, f64)>,
+    /// The key that is typed for a press. It does nothing until it is let go.
+    typed_too: Option<Key>,
 }
 
-/// Steam can send a key for the same press, such as on its desktop.
+/// Steam can send a key for the same press, such as on its desktop. Whichever
+/// comes first counts.
 const TYPED_TOO: f64 = 0.1;
 
 impl Pad {
@@ -46,7 +51,36 @@ impl Pad {
             scrolls: false,
             was_in_menu: false,
             typed: None,
+            pressed: None,
+            typed_too: None,
         }
+    }
+
+    /// Before egui sees them: it moves the focus at once.
+    pub fn drop_typed_presses(&mut self, input: &mut RawInput) {
+        let now = input.time.unwrap_or_default();
+        if !input.focused {
+            // It can be let go elsewhere.
+            self.typed_too = None;
+        }
+        input.events.retain(|event| {
+            let Event::Key { key, pressed, .. } = event else {
+                return true;
+            };
+            if self.typed_too == Some(*key) {
+                self.typed_too.take_if(|_| !pressed);
+                return false;
+            }
+            if !pressed {
+                return true;
+            }
+            if is_just_now(self.pressed, *key, now) {
+                self.typed_too = Some(*key);
+                return false;
+            }
+            self.typed = Some((*key, now));
+            true
+        });
     }
 
     /// The first of these in a frame is where the focus starts.
@@ -72,7 +106,8 @@ impl Pad {
 impl LodestoneApp {
     /// Before the window is drawn.
     pub(super) fn follow_gamepad(&mut self, ctx: &Context) {
-        let has_focus = !self.in_tray && ctx.input(|i| i.focused);
+        // The other `focused` is not kept up to date while the window is hidden.
+        let has_focus = !self.in_tray && ctx.input(|i| i.raw.focused);
         self.pad.gamepad.listen(self.prefs.controller && has_focus);
         let uses_other = |event: &Event| {
             matches!(
@@ -84,16 +119,18 @@ impl LodestoneApp {
             self.pad.is_used = false;
         }
         let now = ctx.input(|i| i.time);
-        let typed = ctx.input(|i| i.events.iter().rev().find_map(typed));
-        self.pad.typed = typed.map(|key| (key, now)).or(self.pad.typed);
         if std::mem::take(&mut self.pad.was_in_menu) && !is_in_menu(ctx) {
             Popup::close_all(ctx);
         }
         // One in every frame: the next one depends on what this one does.
         if let Some(press) = self.pad.gamepad.pressed() {
-            let typed = self.pad.typed.filter(|(_, at)| now - at < TYPED_TOO);
-            if typed.is_none_or(|(key, _)| key_of(press) != Some(key)) {
+            let key = key_of(press);
+            let is_typed = key.is_some_and(|key| {
+                is_just_now(self.pad.typed, key, now) || ctx.input(|i| i.key_down(key))
+            });
+            if !is_typed {
                 self.pad.is_used = true;
+                self.pad.pressed = key.map(|key| (key, now));
                 self.take_press(ctx, press);
             }
             ctx.request_repaint();
@@ -246,13 +283,8 @@ fn hint(ui: &mut Ui, place: Rect, button: &str, text: &str) {
     label.widget_info(|| egui::WidgetInfo::labeled(role, true, &spoken));
 }
 
-fn typed(event: &Event) -> Option<Key> {
-    match event {
-        Event::Key {
-            key, pressed: true, ..
-        } => Some(*key),
-        _ => None,
-    }
+fn is_just_now(last: Option<(Key, f64)>, key: Key, now: f64) -> bool {
+    last.is_some_and(|(last, at)| last == key && now - at < TYPED_TOO)
 }
 
 /// The key that does the same.

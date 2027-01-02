@@ -144,5 +144,6 @@
    - [x] Adding to Steam
    - [x] The controller, and the bar in Quick launch
    - [x] Packages, README, CHANGELOG and smoke test
-   - [ ] Review
+   - [x] Review: one reviewer, 5 important and 7 small points, all fixed
+   - [x] Second round: 3 important points about the controller, all fixed
    - [ ] Tried by hand (smoke test P83 to P86)

@@ -35,6 +35,25 @@ impl Window {
         on.layer_id.order != egui::Order::Background
     }
 
+    /// As from the system, which egui_kittest skips.
+    fn type_at(&mut self, time: f64, key: Key, pressed: bool) {
+        let mut event = self::key(key);
+        if let egui::Event::Key { pressed: it, .. } = &mut event {
+            *it = pressed;
+        }
+        let mut input = egui::RawInput {
+            time: Some(time),
+            events: vec![event],
+            ..Default::default()
+        };
+        let pad = &mut self.harness.state_mut().pad;
+        pad.drop_typed_presses(&mut input);
+        let ours = self.harness.input_mut();
+        ours.time = Some(time);
+        ours.events.extend(input.events);
+        self.harness.step();
+    }
+
     fn started(&self) -> usize {
         let is_start = |c: &Command| matches!(c, Command::LaunchRuneLite { .. });
         self.commands.try_iter().filter(is_start).count()
@@ -158,18 +177,54 @@ fn up_and_down_scroll_a_log() {
 /// Steam does that on its desktop.
 #[test]
 fn a_press_that_is_typed_too_counts_once() {
-    for (later, counts) in [(0.05, false), (0.2, true)] {
-        let mut w = in_quick_launch();
-        w.harness.get_by_label(BELOW).focus();
-        w.harness.run_steps(2);
-        w.harness.event(key(Key::ArrowUp));
-        w.harness.step();
-        let typed = w.harness.ctx.input(|i| i.time);
-        w.gamepad.1.lock().unwrap().push(Press::Up);
-        w.harness.input_mut().time = Some(typed + later);
-        w.harness.run_steps(3);
-        assert_eq!(w.is_on(FIRST), !counts);
+    for key_is_first in [true, false] {
+        for (later, counts) in [(0.05, false), (0.2, true)] {
+            let mut w = in_quick_launch();
+            w.harness.get_by_label(BELOW).focus();
+            w.harness.run_steps(2);
+            let now = w.harness.ctx.input(|i| i.time) + 1.0;
+            for (is_key, at) in [(key_is_first, now), (!key_is_first, now + later)] {
+                if is_key {
+                    w.type_at(at, Key::ArrowUp, true);
+                    if key_is_first && counts {
+                        w.type_at(at + 0.05, Key::ArrowUp, false);
+                    }
+                } else {
+                    w.gamepad.1.lock().unwrap().push(Press::Up);
+                    w.harness.input_mut().time = Some(at);
+                    w.harness.step();
+                }
+            }
+            let now = now + later;
+            if !key_is_first && !counts {
+                // While it is held, and after.
+                w.type_at(now + 0.5, Key::ArrowUp, true);
+                w.type_at(now + 0.6, Key::ArrowUp, false);
+                assert!(w.is_on(FIRST));
+                w.type_at(now + 0.7, Key::ArrowUp, true);
+                w.harness.step();
+                assert!(!w.is_on(FIRST));
+                continue;
+            }
+            w.harness.input_mut().time = Some(now + 0.01);
+            w.harness.step();
+            assert_eq!(w.is_on(FIRST), !counts, "{key_is_first}, {later}");
+        }
     }
+}
+
+/// The window is hidden before it could draw itself without the focus.
+#[test]
+fn a_hidden_window_doesnt_listen() {
+    let mut w = in_quick_launch();
+    let input = egui::RawInput {
+        focused: false,
+        ..Default::default()
+    };
+    w.gamepad.1.lock().unwrap().push(Press::Settings);
+    let ctx = w.harness.ctx.clone();
+    let _ = ctx.run_logic(&input, |ctx| w.harness.state_mut().follow_gamepad(ctx));
+    assert!(!w.gamepad.0.load(Ordering::SeqCst));
 }
 
 #[test]

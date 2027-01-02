@@ -91,8 +91,10 @@ impl<W: Fn() + Send + 'static> Gamepad for Gamepads<W> {
 const STOPS: bool = cfg!(windows);
 /// How long it goes on after that.
 const STOPS_WITHIN: Duration = Duration::from_millis(500);
-/// Waits that end at once, in a row: then something is broken.
-const BROKEN: u32 = 10_000;
+/// When the system says "something" without end, as Linux does for a controller
+/// that was just unplugged: after so many times there is a pause each time.
+const MANY: u32 = 100;
+const PAUSE: Duration = Duration::from_millis(20);
 
 /// Until the window is gone.
 fn follow(presses: &Sender<Press>, is_on: &AtomicBool, wake: impl Fn()) {
@@ -136,8 +138,8 @@ fn follow_while_on(
         } else {
             0
         };
-        if at_once > BROKEN {
-            return Err("there is no end to nothing".into());
+        if at_once > MANY {
+            std::thread::sleep(PAUSE);
         }
         let what = event.and_then(|event| Some((event.id, moved(event.event)?)));
         let press = what.and_then(|(id, what)| held.take(id, what, now));

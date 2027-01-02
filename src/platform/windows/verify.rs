@@ -8,8 +8,9 @@ use std::path::Path;
 use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{
-    CERT_E_CHAINING, CERT_E_REVOCATION_FAILURE, CERT_E_UNTRUSTEDROOT, CRYPT_E_NO_REVOCATION_CHECK,
-    CRYPT_E_REVOCATION_OFFLINE, HWND, INVALID_HANDLE_VALUE,
+    CERT_E_CHAINING, CERT_E_EXPIRED, CERT_E_REVOCATION_FAILURE, CERT_E_UNTRUSTEDROOT,
+    CRYPT_E_NO_REVOCATION_CHECK, CRYPT_E_REVOCATION_OFFLINE, HWND, INVALID_HANDLE_VALUE,
+    TRUST_E_COUNTER_SIGNER, TRUST_E_TIME_STAMP,
 };
 use windows_sys::Win32::Security::Cryptography::{
     CERT_NAME_ATTR_TYPE, CertGetNameStringW, szOID_ORGANIZATION_NAME,
@@ -70,8 +71,15 @@ fn open_checked(exe: &Path, organisation: &str) -> Result<File, VerifyError> {
     };
     // Normally only what Windows has cached is used, so a launch works offline.
     let signer = match check(WTD_CACHE_ONLY_URL_RETRIEVAL) {
-        // Windows gets most root certificates when it first needs them.
-        Err(CERT_E_UNTRUSTEDROOT | CERT_E_CHAINING) => check(0),
+        // Windows gets most root certificates when it first needs them. Without
+        // that of the timestamp, a signature can also count as expired.
+        Err(
+            CERT_E_UNTRUSTEDROOT
+            | CERT_E_CHAINING
+            | CERT_E_EXPIRED
+            | TRUST_E_TIME_STAMP
+            | TRUST_E_COUNTER_SIGNER,
+        ) => check(0),
         other => other,
     }
     .map_err(|code| bad(exe, format!("Windows error {code:#010x}")))?;

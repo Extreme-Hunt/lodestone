@@ -13,7 +13,7 @@ pub(super) struct GameFiles {
     /// In bytes.
     size: u64,
     pub(super) asks: bool,
-    is_clearing: bool,
+    pub(super) is_clearing: bool,
     /// The next button of these gets the keyboard.
     gives_keyboard: bool,
 }

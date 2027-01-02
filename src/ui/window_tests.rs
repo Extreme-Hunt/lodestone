@@ -3587,6 +3587,27 @@ fn a_message_goes_away_also_behind_a_game_but_an_error_stays() {
 }
 
 #[test]
+fn a_message_that_came_just_before_the_window_is_back_is_seen() {
+    let mut w = Window::new().with_accounts();
+    w.events.send(Event::Info("Signed in".into())).unwrap();
+    // All that eframe runs while it is hidden. The clock of egui stands still.
+    let ctx = w.harness.ctx.clone();
+    let mut frame = eframe::Frame::_new_kittest();
+    eframe::App::logic(w.harness.state_mut(), &ctx, &mut frame);
+    let time = ctx.input(|i| i.time);
+    w.harness.input_mut().time = Some(time + 60.0);
+    w.harness.run_steps(2);
+    assert!(w.sees("Signed in"));
+    // One from long before isn't news any more.
+    w.events.send(Event::Info("Old news".into())).unwrap();
+    eframe::App::logic(w.harness.state_mut(), &ctx, &mut frame);
+    let message = w.harness.state_mut().message.as_mut().unwrap();
+    message.said = Instant::now().checked_sub(Duration::from_secs(8)).unwrap();
+    w.harness.run_steps(2);
+    assert!(!w.sees("Old news"));
+}
+
+#[test]
 fn a_waiting_game_starts_while_the_window_is_hidden() {
     let mut w = simple(FakeWeb::default());
     w.tell([Event::AccountsChanged(accounts()), Event::Idle]);
@@ -4765,6 +4786,80 @@ fn an_update_waits_while_a_file_is_chosen() {
     assert!(!w.harness.state().is_picking());
     assert!(!w.closes() && w.sees(waiting));
     w.harness.state_mut().copying_wall = false;
+    w.until("Installing Lodestone 99.0.0…");
+}
+
+const WAITING: &str = "Waiting to install Lodestone 99.0.0…";
+
+/// With an update that is there, and waits for what `busy` does.
+fn held_update(busy: impl FnOnce(&mut Window)) -> Window {
+    let mut w = Window::with_update();
+    w.click(UPDATE);
+    busy(&mut w);
+    *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+    w.until(WAITING);
+    w.harness.run_steps(3);
+    assert!(!w.closes() && w.sees(WAITING));
+    w
+}
+
+#[test]
+fn an_update_waits_for_a_shortcut_that_is_being_made() {
+    let (made, making) = channel();
+    let mut w = held_update(|w| w.harness.state_mut().outside.making = Some(making));
+    made.send(Ok("RuneLite as Copperling".into())).unwrap();
+    w.until("Installing Lodestone 99.0.0…");
+    // Nor does it wait for an answer that never comes.
+    let (made, making) = channel();
+    let mut w = held_update(|w| w.harness.state_mut().outside.making = Some(making));
+    drop(made);
+    w.until("Installing Lodestone 99.0.0…");
+}
+
+#[test]
+fn an_update_waits_while_files_are_cleared() {
+    let mut w = held_update(|w| w.harness.state_mut().game_files.is_clearing = true);
+    w.harness.state_mut().game_files.is_clearing = false;
+    w.until("Installing Lodestone 99.0.0…");
+}
+
+#[test]
+fn an_update_waits_while_a_launch_command_is_written() {
+    let mut w = held_update(|w| {
+        open_settings(w, "Old School");
+        write(w, "RuneLite launch command", "gamemo");
+    });
+    // Also when it can't be used as it is.
+    w.click("About");
+    w.until("Installing Lodestone 99.0.0…");
+}
+
+#[test]
+fn an_update_waits_until_bad_news_is_read() {
+    // What was there before the click doesn't count.
+    let mut w = Window::with_update();
+    let game = |id| Event::GameStarted {
+        character_id: "b-Lone Pine".into(),
+        id,
+        character: "Lone Pine".into(),
+        client: "RuneLite",
+        front: None,
+        stop: Stop::new(|| {}),
+        log: None,
+    };
+    w.tell([game(1), ended(1, Ending::ByItself, None)]);
+    w.tell([Event::Error("The disk was full".into())]);
+    w.click(UPDATE);
+    assert!(!w.sees("The disk was full"));
+    *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+    w.until("Installing Lodestone 99.0.0…");
+
+    let mut w = held_update(|w| w.tell([Event::Error("The disk is full".into())]));
+    w.click("Close message");
+    w.until("Installing Lodestone 99.0.0…");
+
+    let mut w = held_update(|w| w.tell([game(1), ended(1, Ending::ByItself, None)]));
+    w.click("Close message");
     w.until("Installing Lodestone 99.0.0…");
 }
 

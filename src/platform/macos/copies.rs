@@ -247,6 +247,7 @@ pub(super) mod tests {
     use std::ffi::OsStr;
     use std::os::unix::fs::MetadataExt;
     use std::process::{Child, Command};
+    use std::time::{Duration, Instant};
 
     use super::*;
     use crate::platform::macos::disk::run;
@@ -340,12 +341,25 @@ pub(super) mod tests {
         }
     }
 
+    fn within(mut is_so: impl FnMut() -> bool) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !is_so() {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     struct Open(Child);
 
     impl Open {
         fn start(app: &Path) -> Self {
             let mut command = Command::new(app.join("Contents/MacOS/client"));
-            Self(command.arg("60").spawn().unwrap())
+            let open = Self(command.arg("60").spawn().unwrap());
+            // On a busy computer macOS can still be checking the program.
+            let pid = c_int::try_from(open.0.id()).unwrap();
+            let app = std::fs::canonicalize(app).unwrap();
+            within(|| program_of(pid).is_some_and(|program| program.starts_with(&app)));
+            open
         }
     }
 
@@ -498,7 +512,8 @@ pub(super) mod tests {
         let copy = s.ready("1").unwrap();
         let _open = Open::start(&copy);
         let text = copy.join("Contents/Resources/text");
-        std::fs::write(&text, "changed").unwrap();
+        // Just after the first start macOS can refuse it for a moment.
+        within(|| std::fs::write(&text, "changed").is_ok());
         let refused = s.ready("1");
         assert!(matches!(
             refused,

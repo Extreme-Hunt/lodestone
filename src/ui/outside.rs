@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui::{self, Rect, Ui, UiBuilder, vec2};
 
@@ -33,7 +33,7 @@ pub(super) struct Outside {
     offered: Vec<Offer>,
     make: Option<Arc<MakeShortcut>>,
     /// The system may ask the user something first.
-    making: Option<Receiver<std::io::Result<String>>>,
+    pub making: Option<Receiver<std::io::Result<String>>>,
     /// Lodestone is just starting, so nobody has to know.
     pub may_wait: bool,
     /// The character whose clients are shown in the settings.
@@ -226,10 +226,12 @@ impl LodestoneApp {
     }
 
     pub(super) fn take_made(&mut self) {
-        let Some(made) = self.outside.making.as_ref().and_then(|m| m.try_recv().ok()) else {
-            return;
+        let made = match self.outside.making.as_ref().map(Receiver::try_recv) {
+            Some(Err(TryRecvError::Empty)) | None => return,
+            Some(made) => made,
         };
         self.outside.making = None;
+        let Ok(made) = made else { return };
         match made {
             Ok(name) => self.outside.made = Some(name),
             Err(e) => {

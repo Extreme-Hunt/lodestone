@@ -19,6 +19,8 @@ use crate::update::{Update, UpdateError};
 pub(super) struct Updating {
     pub version: Version,
     stage: Stage,
+    /// The crashed games that the user saw before the click.
+    seen: Vec<u64>,
 }
 
 enum Stage {
@@ -120,15 +122,28 @@ impl LodestoneApp {
             ctx.request_repaint();
         });
         let stage = Stage::Fetching(answer, received);
-        self.updating = Some(Updating { version, stage });
+        let seen = self.crashes.iter().map(|crash| crash.game.id).collect();
+        self.updating = Some(Updating {
+            version,
+            stage,
+            seen,
+        });
+        // What comes from now on has to be read first.
+        self.message = None;
     }
 
     /// Goes on when the step before is done. Also while the window is hidden.
     pub(super) fn continue_update(&mut self, ctx: &egui::Context) {
-        let Some(Updating { version, stage }) = self.updating.take() else {
+        let Some(Updating {
+            version,
+            stage,
+            seen,
+        }) = self.updating.take()
+        else {
             return;
         };
-        let is_idle = self.is_idle();
+        let has_news = self.has_error() || self.crashes.iter().any(|c| !seen.contains(&c.game.id));
+        let is_idle = self.is_idle(ctx) && !has_news;
         let next = match stage {
             Stage::Fetching(answer, received) => match answer.try_recv() {
                 Ok(fetched) => fetched.map(Stage::Waiting),
@@ -153,7 +168,11 @@ impl LodestoneApp {
                 if is_idle && matches!(stage, Stage::Waiting(_) | Stage::Installed(_)) {
                     ctx.request_repaint();
                 }
-                self.updating = Some(Updating { version, stage });
+                self.updating = Some(Updating {
+                    version,
+                    stage,
+                    seen,
+                });
             }
             // That one can be tried again.
             Err(UpdateError::Download(cause)) => {
@@ -191,12 +210,14 @@ impl LodestoneApp {
     }
 
     /// Whether closing now interrupts nothing.
-    fn is_idle(&self) -> bool {
+    fn is_idle(&self, ctx: &egui::Context) -> bool {
         // What was chosen in there isn't saved yet.
         let is_choosing =
             matches!(self.dialog, Some(Dialog::Group)) || self.is_picking() || self.copying_wall;
+        let is_writing = !self.drafts.is_empty() && ctx.text_edit_focused();
+        let is_busy = self.outside.making.is_some() || self.game_files.is_clearing;
         let is_working = self.task.is_some() || !self.starts.is_empty() || self.queued > 0;
-        !is_choosing && (self.worker_gone || !is_working)
+        !is_choosing && !is_writing && !is_busy && (self.worker_gone || !is_working)
     }
 
     /// For a label with `update_text`. A screen reader doesn't have to say

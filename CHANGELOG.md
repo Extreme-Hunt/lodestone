@@ -13,7 +13,7 @@ text of its release.
 - **Order of the buttons in Quick launch:** the down key moves a button one place, no longer all the way down.
 - **Updates ahead of time:** when **Check now** for RuneLite failed or was paused, starting RuneLite no longer says that you have the newest version.
 - **Several characters on RuneLite:** when RuneLite itself had an update, or was new, and you started a group or two characters right after each other, one of them could stop with an error about its files. Lodestone now waits until the first one has its files.
-- **Updating Lodestone** waits while you make a group or choose a file, and a screen reader no longer reads every percent of it.
+- **Updating Lodestone** waits while you make a group, choose a file or write a launch command, and until you have read what went wrong in the meantime. A screen reader no longer reads every percent of it.
 - **Long maintenance notices:** click one to read all of it.
 - **Mac:** what you choose in **Configure RuneLite**, such as the scale or memory, now counts for your games. If you chose it there before, choose it once more. After you move to a Mac with another processor, RuneLite and the Java of HDOS are replaced by those for that Mac. HDOS can be started again for a character whose HDOS is still open, also after it got its icon. Quitting during an update no longer leaves a hidden disk behind. Shortcuts on your desktop no longer need Rosetta: make yours again if macOS asks for that.
 - **Windows:** a virus scanner that holds your login for a moment no longer counts as an error. From this version on, an update also works while another user of the PC has Lodestone open. A game that hangs can't make Lodestone hang.

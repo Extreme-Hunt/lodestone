@@ -169,6 +169,11 @@
      Ubuntu 22.04, which go in April 2027. All fixed; the release itself still has to move before 23 March 2027
    - [x] Round 12: seven reviewers, nothing critical or important, 2 small points (on a slow connection the second
      RuneLite still didn't wait long enough, and an update that closed Lodestone while a file was chosen), both fixed
+   - [x] Round 13: seven reviewers, nothing critical or important, 5 small points: four things that an update didn't wait
+     for (a shortcut that is being made, RuneScape's files that are being cleared, a launch command that is being
+     written, and bad news that nobody has read yet) and a message that was gone when the window came back. And for the
+     maker: two tests on a Mac failed by chance when many ran at once. As a precaution, not reproduced: on Windows a
+     signature that counts as expired is checked once more online
    - Known and left: a maintenance notice that gives two times, one before and one after midnight, counts from the
      first one, so its light can stop too early
    - Known and left, from the AppImage's own way of unpacking: two shortcuts that are clicked within a second or so on a

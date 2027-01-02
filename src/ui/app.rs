@@ -154,6 +154,8 @@ pub(super) enum Task {
 pub(super) struct Message {
     pub text: String,
     pub is_error: bool,
+    /// The clock of egui stands still while the window is hidden.
+    pub said: Instant,
     /// Set once it can be seen.
     pub until: Option<f64>,
 }
@@ -578,6 +580,7 @@ impl LodestoneApp {
         self.message = Some(Message {
             text: text.into(),
             is_error: false,
+            said: Instant::now(),
             until: None,
         });
     }
@@ -586,6 +589,7 @@ impl LodestoneApp {
         self.message = Some(Message {
             text: text.into(),
             is_error: true,
+            said: Instant::now(),
             until: None,
         });
     }
@@ -698,13 +702,7 @@ impl LodestoneApp {
             // With several starts in a row, what went wrong with one stays
             // readable while the next one succeeds. A click clears it.
             Event::Info(_) if self.has_error() => {}
-            Event::Info(text) => {
-                self.say(text);
-                // From now, also when a game covers or minimises the window.
-                if let Some(message) = &mut self.message {
-                    Self::message_seconds(ctx, message);
-                }
-            }
+            Event::Info(text) => self.say(text),
             Event::Error(text) => {
                 self.add_error(&text);
                 if let Some(Task::Launch(_)) = self.task {
@@ -1766,7 +1764,9 @@ impl LodestoneApp {
 
     pub(super) fn message_seconds(ctx: &egui::Context, message: &mut Message) -> f64 {
         let now = ctx.input(|i| i.time);
-        *message.until.get_or_insert(now + MESSAGE_SECONDS) - now
+        // Since it was said, also when a game covered or minimised the window.
+        let left = MESSAGE_SECONDS - message.said.elapsed().as_secs_f64();
+        *message.until.get_or_insert(now + left) - now
     }
 }
 

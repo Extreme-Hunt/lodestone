@@ -151,4 +151,6 @@
    - [x] Round 2: seven reviewers, 4 important and about 9 small points, all fixed
    - [x] Round 3: seven reviewers, nothing critical, 1 important point (Configure RuneLite did nothing on a Mac) and
      2 small ones, all fixed
+   - [x] Round 4: seven reviewers, nothing critical or important, 5 small points, 4 of them in or next to the newest
+     fixes, all fixed
    - [ ] Further rounds, until one finds nothing real

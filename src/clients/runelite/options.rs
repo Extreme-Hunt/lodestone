@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+#[cfg(target_os = "macos")]
+use crate::clients::wrapper::Wrapper;
 use crate::verify::VerifyError;
 
 pub const NO_ATTACH: &str = "-XX:+DisableAttachMechanism";
@@ -182,9 +184,10 @@ pub fn check_own(file: &Path) -> Result<(), VerifyError> {
 
 /// The choices in [`folder`] as arguments. On a Mac RuneLite reads only the
 /// file in its own app, where nobody can write without breaking its
-/// signature.
+/// signature. What the user's launch command gives too is left out: RuneLite
+/// doesn't start when it gets one twice.
 #[cfg(target_os = "macos")]
-pub fn arguments(home: &Path) -> Result<Vec<String>, VerifyError> {
+pub fn arguments(home: &Path, command: &Wrapper) -> Result<Vec<String>, VerifyError> {
     let entries = checked(&folder(home).join("settings.json"))?;
     let value = |key: &str| entries.iter().find(|(k, _)| k == key).map(|(_, v)| v);
     let is_on = |key| value(key) == Some(&Value::Bool(true));
@@ -199,13 +202,20 @@ pub fn arguments(home: &Path) -> Result<Vec<String>, VerifyError> {
             all.push(argument.to_owned());
         }
     }
-    if let Some(scale) = value("scale").and_then(Value::as_f64) {
+    if let Some(scale) = value("scale").and_then(Value::as_f64)
+        && !command.gives("scale")
+    {
         all.push(format!("--scale={scale}"));
     }
-    if let Some(mode) = chosen("hardwareAccelerationMode", &["OPENGL", "METAL"]) {
+    if let Some(mode) = chosen("hardwareAccelerationMode", &["OPENGL", "METAL"])
+        && !command.gives("hw-accel")
+        && !command.gives("mode")
+    {
         all.push(format!("--hw-accel={mode}"));
     }
-    if let Some(mode) = chosen("launchMode", &["JVM", "FORK", "REFLECT"]) {
+    if let Some(mode) = chosen("launchMode", &["JVM", "FORK", "REFLECT"])
+        && !command.gives("launch-mode")
+    {
         all.push(format!("--launch-mode={mode}"));
     }
     let java = match value("jvmArguments") {
@@ -216,9 +226,10 @@ pub fn arguments(home: &Path) -> Result<Vec<String>, VerifyError> {
     let java = java.into_iter().flat_map(str::split_whitespace);
     let java = java.chain(is_on("ipv4").then_some(IPV4));
     all.extend(java.map(|argument| format!("--J={argument}")));
-    // What comes after this goes to the game itself.
+    // The launcher doesn't know this one and hands it to the game. Behind `--`
+    // the options of the launch command would go there too.
     if is_on("safemode") {
-        all.extend(["--".to_owned(), "--safe-mode".to_owned()]);
+        all.push("--safe-mode".to_owned());
     }
     Ok(all)
 }
@@ -304,7 +315,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn the_choices_as_arguments() {
-        let of = |text| arguments(home_with(text).path());
+        let of = |text| arguments(home_with(text).path(), &Wrapper::NONE);
         for nothing in [
             None,
             Some("{}"),
@@ -332,10 +343,30 @@ mod tests {
                 "--J=-Xss2m",
                 "--J=--add-opens=java.base/java.net=ALL-UNNAMED",
                 "--J=-Djava.net.preferIPv4Stack=true",
-                "--",
                 "--safe-mode",
             ]
         );
+        let home = home_with(Some(all));
+        for (command, without) in [
+            ("%command% --scale 2", "--scale=1.5"),
+            ("nice %command% --scale=2", "--scale=1.5"),
+            ("%command% --hw-accel OPENGL", "--hw-accel=METAL"),
+            ("%command% --mode=OPENGL", "--hw-accel=METAL"),
+            ("%command% -launch-mode FORK", "--launch-mode=JVM"),
+        ] {
+            let mut left = of(Some(all)).unwrap();
+            left.retain(|argument| argument != without);
+            let command = Wrapper::parse(command).unwrap();
+            assert_eq!(arguments(home.path(), &command).unwrap(), left);
+        }
+        // For the game, or for the other program.
+        for command in ["%command% -- --scale 2", "other --scale 2 %command% scale"] {
+            let command = Wrapper::parse(command).unwrap();
+            assert_eq!(
+                arguments(home.path(), &command).unwrap(),
+                of(Some(all)).unwrap()
+            );
+        }
         assert!(of(Some(r#"{"jvmArguments":["-javaagent:/x"]}"#)).is_err());
     }
 

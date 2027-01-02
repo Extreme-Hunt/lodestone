@@ -166,6 +166,7 @@ impl Way for AppImage {
 pub fn reopen(exe: &Path, _: &Update) -> std::io::Result<()> {
     let mut lodestone = Command::new(appdir::file(exe));
     lodestone
+        .args(appdir::first_argument(exe))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

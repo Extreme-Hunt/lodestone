@@ -39,6 +39,8 @@ opens() {
 }
 opens Lodestone "$PICTURES/window.png" 5 "$APP"
 say "it opens a window"
+unpacks="" opens Lodestone "$PICTURES/asked.png" 1 "$APP" --appimage-extract-and-run
+say "it also does when asked to unpack itself"
 if [[ -c /dev/fuse ]]; then
     unpacks="" opens Lodestone "$PICTURES/mounted.png" 3 "$APP"
     say "it also does when it mounts itself"

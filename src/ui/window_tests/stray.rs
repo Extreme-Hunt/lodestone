@@ -70,6 +70,39 @@ fn closing_a_message_twice_starts_nothing() {
     }
 }
 
+#[test]
+fn a_click_elsewhere_right_after_closing_something_counts() {
+    for gap in [0.1, 0.3, 0.5] {
+        let mut w = quick_launch(vec2(720.0, 560.0));
+        w.tell([Event::Error("Something went wrong".into()), Event::Idle]);
+        w.settle();
+        let card = place(&w, "Close message");
+        let behind: Vec<_> = (1..=16)
+            .map(|n| format!("Play RuneLite as Character {n}"))
+            .filter_map(|name| Some(w.harness.query_by_label(&name)?.rect().center()))
+            .collect();
+        let near = behind.into_iter().min_by(|a, b| {
+            let far = |p: &egui::Pos2| (p.y - card.y).abs();
+            far(a).total_cmp(&far(b))
+        });
+        click(&mut w, card);
+        pass(&mut w, gap);
+        click(&mut w, near.unwrap());
+        assert!(w.commands.try_recv().is_ok(), "message, {gap}");
+
+        let web = FakeWeb::default();
+        *web.notice.lock().unwrap() = r#"{"psaEnabled":true,"psaMessage":"Back at noon."}"#.into();
+        let mut w = Window::with(web.clone(), web, SIZE).with_accounts();
+        pass(&mut w, 1.0);
+        let at = place(&w, "Close Old School notice");
+        click(&mut w, at);
+        pass(&mut w, gap);
+        let play = place(&w, "Play");
+        click(&mut w, play);
+        assert!(w.commands.try_recv().is_ok(), "notice, {gap}");
+    }
+}
+
 /// The next one takes its place.
 #[test]
 fn closing_a_bar_twice_leaves_the_next_one() {

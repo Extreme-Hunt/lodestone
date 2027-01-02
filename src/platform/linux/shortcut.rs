@@ -10,13 +10,14 @@ use crate::shortcut::{START, Wish};
 /// Returns what it is called.
 pub fn make(exe: &Path, name: &str, wish: &Wish) -> Result<String> {
     let menu = menu_dir(std::env::var_os("XDG_DATA_HOME"));
-    make_in(&menu, &appdir::file(exe), name, wish)?;
+    let first = appdir::first_argument(exe);
+    make_in(&menu, &appdir::file(exe), first, name, wish)?;
     Ok(name.to_owned())
 }
 
-fn make_in(menu: &Path, exe: &Path, name: &str, wish: &Wish) -> Result<()> {
+fn make_in(menu: &Path, exe: &Path, first: Option<&str>, name: &str, wish: &Wish) -> Result<()> {
     let words = wish.words();
-    let text = entry(exe, name, &format!(" {START} {words}")).map_err(Error::other)?;
+    let text = entry(exe, first, name, &format!(" {START} {words}")).map_err(Error::other)?;
     std::fs::create_dir_all(menu)?;
     let file = format!("lodestone-start-{}.desktop", words.replace(' ', "-"));
     crate::files::replace(
@@ -47,6 +48,7 @@ mod tests {
         make_in(
             &menu,
             Path::new("/opt/my games/lodestone"),
+            None,
             "A (RuneLite)",
             &wish,
         )

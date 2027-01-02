@@ -102,6 +102,17 @@ impl Wrapper {
         }
     }
 
+    /// Whether the user gives this option to the game, as `--name value` or
+    /// `--name=value`.
+    #[cfg(target_os = "macos")]
+    pub fn gives(&self, name: &str) -> bool {
+        let mut words = self.after.iter().take_while(|word| *word != "--");
+        words.any(|word| {
+            let option = word.split('=').next().unwrap_or_default();
+            option.starts_with('-') && option.trim_start_matches('-') == name
+        })
+    }
+
     /// The program that is started instead of the game, if any.
     pub fn program(&self) -> Option<&str> {
         self.before.first().map(String::as_str)

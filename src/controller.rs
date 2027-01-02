@@ -381,6 +381,9 @@ const UNREACHABLE: &str = "Jagex can’t be reached — check your connection, a
 
 fn launch_message(e: &LaunchError) -> String {
     match e {
+        LaunchError::Verify(e @ VerifyError::OwnSettings) => {
+            format!("RuneLite’s options didn’t open: {e}")
+        }
         LaunchError::Verify(inner) => format!("Refusing to launch: {inner}"),
         LaunchError::InvalidRuneLiteOverride => {
             "The RuneLite you chose in Settings isn't valid — choose it again or click Use official"

@@ -7,7 +7,13 @@ use std::process::Command;
 
 /// Variables of the AppImage itself. A game that is one too would take them
 /// for its own.
-pub const VARS: [&str; 4] = ["APPIMAGE", "APPDIR", "ARGV0", "OWD"];
+pub const VARS: [&str; 5] = ["APPIMAGE", "APPDIR", "ARGV0", "OWD", UNPACKED];
+
+/// Set by packaging/linux/AppRun when the AppImage unpacked itself, because the
+/// system can't mount it.
+const UNPACKED: &str = "LODESTONE_UNPACKED";
+/// What makes it do that.
+pub const UNPACK: &str = "--appimage-extract-and-run";
 
 /// Where it is mounted, if `exe`, which is this program, is in there.
 pub fn mounted(exe: &Path) -> Option<PathBuf> {
@@ -34,6 +40,12 @@ pub fn file(exe: &Path) -> PathBuf {
     let image = mounted(exe).and_then(|_| std::env::var_os("APPIMAGE"));
     let image = image.map(PathBuf::from).filter(|image| image.is_absolute());
     image.unwrap_or_else(|| exe.to_owned())
+}
+
+/// What has to come first when something opens [`file`].
+pub fn first_argument(exe: &Path) -> Option<&'static str> {
+    let is_unpacked = std::env::var_os(UNPACKED).is_some();
+    (is_unpacked && file(exe) != exe).then_some(UNPACK)
 }
 
 /// The sign-in window uses the libraries in `root` and what belongs to them.

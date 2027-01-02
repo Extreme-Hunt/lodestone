@@ -46,6 +46,10 @@ struct Record {
     /// When only the newest Java was last looked up.
     #[serde(default)]
     java_checked: i64,
+    /// Where it was looked up, which differs per processor: someone may move to
+    /// a new Mac. Older records don't tell.
+    #[serde(default)]
+    java_url: String,
     /// Replaced ones that a running game may still use.
     #[serde(default)]
     old_javas: Vec<OldJava>,
@@ -123,10 +127,11 @@ impl Record {
     }
 
     /// Whether the last look for updates is less than a day ago.
-    fn is_recent(&self, what: What, now: i64) -> bool {
+    fn is_recent(&self, what: What, java_url: &str, now: i64) -> bool {
         // A clock that was set back must not postpone updates.
         let is_recent = |checked: i64| (0..DAY).contains(&(now - checked));
-        is_recent(self.checked) || (what == What::Java && is_recent(self.java_checked))
+        self.java_url == java_url
+            && (is_recent(self.checked) || (what == What::Java && is_recent(self.java_checked)))
     }
 }
 
@@ -218,7 +223,7 @@ fn look(
         .filter(|_| good_java.is_some() && (what == What::Java || good_jar.is_some()));
 
     let may_wait = when != When::Ahead { at_once: true };
-    if let Some(r) = usable.filter(|r| may_wait && r.is_recent(what, now)) {
+    if let Some(r) = usable.filter(|r| may_wait && r.is_recent(what, java_url, now)) {
         return Ok(r.clone());
     }
     let name = match what {
@@ -371,6 +376,7 @@ fn update(
         runelite,
         java,
         java_checked,
+        java_url: java_url.to_owned(),
         old_javas,
     };
     if !record.java(dir).is_file() {
@@ -620,6 +626,19 @@ pub mod tests {
             let tell = |s| self.steps.borrow_mut().push(s);
             ensure_java(&self.web, self.dir.path(), &java_url(), now, &tell)
         }
+    }
+
+    #[test]
+    fn on_a_computer_with_another_processor_java_is_looked_up_at_once() {
+        let s = Setup::new();
+        s.java(NOW).unwrap();
+        let body = java_archive(b"other java");
+        let other = "https://api.adoptium.net/other";
+        let answer = java_json(&sha256_hex(&body), body.len()).to_string();
+        s.web.set(other, answer);
+        s.web.set(JAVA_URL, body);
+        let java = ensure_java(&s.web, s.dir.path(), other, NOW + 1, &|_| {}).unwrap();
+        assert_eq!(fs::read(java).unwrap(), b"other java");
     }
 
     #[test]

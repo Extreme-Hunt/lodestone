@@ -57,6 +57,8 @@ pub(super) struct Shown {
 pub(super) struct StrayClicks {
     shown: Option<Shown>,
     changed: Vec<(f64, Place)>,
+    /// The click in the previous frame.
+    last: Option<Pos2>,
     /// The button went down in a click that is dropped.
     is_down: bool,
 }
@@ -154,6 +156,8 @@ impl LodestoneApp {
             (i.time, mouse.filter(|_| i.pointer.any_click()), mouse)
         });
         ctx.with_plugin(|stray: &mut StrayClicks| {
+            // Some of what a click changes is only drawn in the next frame.
+            let click = click.or(std::mem::replace(&mut stray.last, click));
             let Some(mut before) = stray.shown.take() else {
                 stray.shown = Some(shown);
                 return;

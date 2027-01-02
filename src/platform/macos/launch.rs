@@ -231,6 +231,10 @@ fn configure_runelite_with(
 ) -> Result<(), LaunchError> {
     steps.verify_runelite(app)?;
     steps.check_vmargs(app)?;
+    // RuneLite reads those first, so a choice here could do nothing.
+    if app.join(SETTINGS_REL).exists() {
+        return Err(VerifyError::OwnSettings.into());
+    }
     steps.create_home(home)?;
     let resources = app.join("Contents/Resources");
     let mut cmd = at_home(clean_command(resources.join("jre/bin/java")), home);
@@ -374,7 +378,7 @@ impl LaunchSteps for RealSteps<'_> {
     }
     fn check_settings(&self, app: &Path, home: &Path) -> Result<Vec<String>, VerifyError> {
         options::check_own(&app.join(SETTINGS_REL))?;
-        options::arguments(home)
+        options::arguments(home, self.0.wrapper)
     }
     fn verify_rs3(&self, app: &Path) -> Result<(), VerifyError> {
         verify_rs3(app)
@@ -567,6 +571,24 @@ mod tests {
                 assert_eq!(env_of(&started, "HOME"), Some(Some("/h".into())));
             }
         }
+    }
+
+    #[test]
+    fn an_app_with_choices_of_its_own_says_so_instead_of_opening_others() {
+        let app = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(app.path().join("Contents/Resources")).unwrap();
+        let open = || {
+            let r = Recorder::new(None);
+            let res = configure_runelite_with(&r, app.path(), Path::new("/h"));
+            (res, r.spawned.take().is_some())
+        };
+        assert!(matches!(open(), (Ok(()), true)));
+        std::fs::write(app.path().join(SETTINGS_REL), "{}").unwrap();
+        let refused = Err(LaunchError::Verify(VerifyError::OwnSettings));
+        assert_eq!(
+            format!("{:?}", open()),
+            format!("{:?}", (refused as Result<(), _>, false))
+        );
     }
 
     #[test]

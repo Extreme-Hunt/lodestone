@@ -174,17 +174,18 @@ pub fn startup(exe: &Path) -> Box<dyn Startup> {
     let config = settings_dir().with_file_name("autostart");
     Box::new(StartupFile {
         path: config.join("lodestone.desktop"),
-        text: autostart_entry(&appdir::file(exe)),
+        text: autostart_entry(&appdir::file(exe), appdir::first_argument(exe)),
     })
 }
 
 /// `TryExec` keeps the desktop quiet once Lodestone is removed.
-fn autostart_entry(exe: &Path) -> Result<String, &'static str> {
-    entry(exe, "Lodestone", "")
+fn autostart_entry(exe: &Path, first: Option<&str>) -> Result<String, &'static str> {
+    entry(exe, first, "Lodestone", "")
 }
 
-/// `args` has nothing to quote.
-fn entry(exe: &Path, name: &str, args: &str) -> Result<String, &'static str> {
+/// `first`, from [`appdir::first_argument`], and `args` have nothing to quote.
+fn entry(exe: &Path, first: Option<&str>, name: &str, args: &str) -> Result<String, &'static str> {
+    let first = first.map(|first| format!(" {first}")).unwrap_or_default();
     let exe = exe
         .to_str()
         .filter(|exe| !exe.contains(char::is_control))
@@ -203,7 +204,7 @@ fn entry(exe: &Path, name: &str, args: &str) -> Result<String, &'static str> {
     let name: String = name.chars().filter(|c| !c.is_control()).collect();
     let name = name.replace('\\', r"\\");
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nExec=\"{quoted}\"{args}\nTryExec={plain}\nIcon=lodestone\n"
+        "[Desktop Entry]\nType=Application\nName={name}\nExec=\"{quoted}\"{first}{args}\nTryExec={plain}\nIcon=lodestone\n"
     ))
 }
 
@@ -433,13 +434,19 @@ mod tests {
 
     #[test]
     fn autostart_entries_survive_odd_folders() {
-        let entry = autostart_entry(Path::new("/home/a b/lodestone")).unwrap();
+        let entry = autostart_entry(Path::new("/home/a b/lodestone"), None).unwrap();
         assert!(entry.contains("\nExec=\"/home/a b/lodestone\"\n"));
         assert!(entry.contains("\nTryExec=/home/a b/lodestone\n"));
-        let entry = autostart_entry(Path::new(r"/100%/$x\y")).unwrap();
+        let entry = autostart_entry(Path::new(r"/100%/$x\y"), None).unwrap();
         assert!(entry.contains(r#"Exec="/100%%/\\$x\\\\y""#), "{entry}");
         assert!(entry.contains(r"TryExec=/100%/$x\\y"), "{entry}");
-        assert!(autostart_entry(Path::new("/a\nExec=evil")).is_err());
+        assert!(autostart_entry(Path::new("/a\nExec=evil"), None).is_err());
+        let unpacked = autostart_entry(Path::new("/a.AppImage"), Some(appdir::UNPACK));
+        assert!(
+            unpacked.unwrap().contains(
+                "\nExec=\"/a.AppImage\" --appimage-extract-and-run\nTryExec=/a.AppImage\n"
+            )
+        );
     }
 
     #[test]

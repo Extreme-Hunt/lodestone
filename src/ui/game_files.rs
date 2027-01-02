@@ -12,7 +12,7 @@ use crate::feeds::loader::{Got, Want};
 pub(super) struct GameFiles {
     /// In bytes.
     size: u64,
-    asks: bool,
+    pub(super) asks: bool,
     is_clearing: bool,
     /// The next button of these gets the keyboard.
     gives_keyboard: bool,
@@ -90,8 +90,7 @@ impl LodestoneApp {
                 if works && std::mem::take(&mut self.game_files.gives_keyboard) && is_free {
                     clear.request_focus();
                 }
-                if clear.clicked() && !self.is_second_click(ui.ctx()) {
-                    self.remember_click(ui.ctx());
+                if clear.clicked() {
                     self.game_files.asks = true;
                     self.game_files.gives_keyboard = clear.has_focus();
                 }
@@ -121,10 +120,9 @@ impl LodestoneApp {
         });
         ui.add_space(8.0);
         let (clear, keep, used) = answer.inner;
-        if !(clear || keep) || self.is_second_click(ui.ctx()) {
+        if !(clear || keep) {
             return;
         }
-        self.remember_click(ui.ctx());
         self.game_files.asks = false;
         self.game_files.gives_keyboard = used.is_some();
         if let Some(used) = used {

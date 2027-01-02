@@ -11,7 +11,7 @@ use eframe::egui::{
 use super::app::{LodestoneApp, Pick, Picture};
 use super::play_panel::paint_play;
 use super::settings::{choose, small};
-use super::{surface, theme, widgets};
+use super::{stray, surface, theme, widgets};
 use crate::feeds::loader::{Piece, Want};
 use crate::gods::{God, GodWall};
 use crate::play_button::{Look, Renewal, Speed};
@@ -376,6 +376,8 @@ impl LodestoneApp {
         } else if is_settled && is_there {
             self.choose_wall(Background::Plain);
         } else {
+            // Another click on it takes it away again.
+            stray::after_click(ui.ctx());
             self.choose_wall(wall);
         }
     }

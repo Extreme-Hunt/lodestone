@@ -130,6 +130,7 @@ mod ready;
 mod runescape;
 mod running;
 mod steam;
+mod stray;
 
 const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";
 

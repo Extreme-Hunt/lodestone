@@ -296,9 +296,7 @@ impl LodestoneApp {
                 StartState::Waiting => "Starts after the one before it",
                 StartState::Ready => "Lodestone is busy with something else",
             });
-        } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked()
-            && !self.is_second_click(ui.ctx())
-        {
+        } else if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             self.start(start);
         }
     }

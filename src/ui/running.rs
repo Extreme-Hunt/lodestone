@@ -7,8 +7,8 @@ use std::sync::Arc;
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::RectShape;
 use eframe::egui::{
-    Align, Align2, Color32, Context, Galley, Id, Layout, Pos2, Rect, Response, ScrollArea, Sense,
-    Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
+    Align, Align2, Color32, Context, Galley, Id, Layout, Rect, Response, ScrollArea, Sense, Shape,
+    Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
 use super::app::{LodestoneApp, RunningGame};
@@ -29,11 +29,6 @@ const QUESTION: f32 = 92.0;
 const ASKS_WITHIN: f64 = 1.5;
 /// The frames until the panel has the height of a new question.
 const SETTLED: u8 = 3;
-/// A click this many seconds after another at the same place belongs to it.
-/// Longer than the double click of most systems, which is half a second.
-const SECOND_CLICK: f64 = 0.6;
-/// How far a hand moves between those two.
-const SAME_PLACE: f32 = 12.0;
 /// Around the texts and buttons of a question.
 const INSET: f32 = 8.0;
 
@@ -46,13 +41,6 @@ pub(super) struct AskedToStop {
     back: Option<Id>,
     /// In how many frames it was shown, up to `SETTLED`.
     frames: u8,
-}
-
-/// The mouse when a question appeared or went away. Something else to click
-/// can be in its place then.
-pub(super) struct Turned {
-    at: f64,
-    place: Pos2,
 }
 
 pub(super) enum Answer {
@@ -162,9 +150,7 @@ impl LodestoneApp {
                 stop = Some(id);
             }
         }
-        if let Some((client, front)) = shown
-            && !self.is_second_click(ui.ctx())
-        {
+        if let Some((client, front)) = shown {
             self.show_game(client, &front);
         }
         if let Some(id) = stop {
@@ -180,10 +166,6 @@ impl LodestoneApp {
 
     /// `key` is that of the button for it, in the same `ui`.
     pub(super) fn ask_to_stop(&mut self, ui: &Ui, games: Vec<u64>, key: impl Hash + Debug) {
-        if self.is_second_click(ui.ctx()) {
-            return;
-        }
-        self.remember_click(ui.ctx());
         let button = ui.make_persistent_id(("stop", key));
         let by_keyboard = ui.memory(|memory| memory.has_focus(button));
         self.ask_to_stop_from(games, by_keyboard.then_some(button));
@@ -200,14 +182,7 @@ impl LodestoneApp {
     }
 
     /// The question comes in the line of the group.
-    pub(super) fn ask_to_stop_group(
-        &mut self,
-        ui: &Ui,
-        at: usize,
-        games: Vec<u64>,
-        button: &Response,
-    ) {
-        self.remember_click(ui.ctx());
+    pub(super) fn ask_to_stop_group(&mut self, at: usize, games: Vec<u64>, button: &Response) {
         self.asked_to_stop = Some(AskedToStop {
             games,
             group: Some(at),
@@ -216,37 +191,11 @@ impl LodestoneApp {
         });
     }
 
-    /// What is under the mouse changes: see `is_second_click`.
-    pub(super) fn remember_click(&mut self, ctx: &Context) {
-        self.turned = ctx.input(|i| {
-            let place = i.pointer.interact_pos().filter(|_| i.pointer.any_click())?;
-            Some(Turned { at: i.time, place })
-        });
-    }
-
-    /// Whether this click was meant for what was here before.
-    pub(super) fn is_second_click(&mut self, ctx: &Context) -> bool {
-        let Some(turned) = &self.turned else {
-            return false;
-        };
-        let is_second = ctx.input(|i| {
-            let here = i.pointer.interact_pos().filter(|_| i.pointer.any_click());
-            i.time - turned.at < SECOND_CLICK
-                && here.is_some_and(|here| here.distance(turned.place) < SAME_PLACE)
-        });
-        if is_second {
-            // There can be a third.
-            self.remember_click(ctx);
-        }
-        is_second
-    }
-
     pub(super) fn forget_to_stop(&mut self, closed: u64) {
         if let Some(asked) = &mut self.asked_to_stop {
             asked.games.retain(|id| *id != closed);
             if asked.games.is_empty() {
                 self.asked_to_stop = None;
-                self.went_away = true;
             }
         }
     }
@@ -294,13 +243,11 @@ impl LodestoneApp {
             asked.frames += 1;
             ui.request_repaint();
         }
-        let answer = match (keep.clicked(), stop.clicked()) {
-            (true, _) => Answer::Keep,
-            (_, true) => Answer::Stop,
-            _ => return None,
-        };
-        // The second click of two on the cross lands here.
-        (!self.is_second_click(ui.ctx())).then_some(answer)
+        match (keep.clicked(), stop.clicked()) {
+            (true, _) => Some(Answer::Keep),
+            (_, true) => Some(Answer::Stop),
+            _ => None,
+        }
     }
 
     pub(super) fn answer_stop(&mut self, ctx: &Context, answer: Option<Answer>) {
@@ -308,7 +255,6 @@ impl LodestoneApp {
         let Some(asked) = self.asked_to_stop.take() else {
             return;
         };
-        self.remember_click(ctx);
         // After Stop, that is where it says "Stopping".
         if let Some(back) = asked.back {
             ctx.memory_mut(|memory| memory.request_focus(back));
@@ -329,11 +275,6 @@ impl LodestoneApp {
     /// must close. That can be behind Lodestone.
     pub(super) fn show_stopping(&mut self, ctx: &Context) {
         let now = ctx.input(|i| i.time);
-        if std::mem::take(&mut self.went_away) {
-            // A click that comes now was still meant for the question.
-            let place = ctx.input(|i| i.pointer.latest_pos());
-            self.turned = place.map(|place| Turned { at: now, place });
-        }
         let mut is_shown = false;
         for game in &mut self.running {
             let Some(at) = game.show_at else { continue };

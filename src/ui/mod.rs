@@ -21,6 +21,7 @@ mod settings;
 mod simple;
 mod status;
 mod steam;
+mod stray;
 mod surface;
 mod theme;
 mod top_bar;

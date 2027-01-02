@@ -26,9 +26,10 @@ use super::makeover::Part;
 use super::outside::{MakeShortcut, Outside};
 use super::pad::{self, Pad};
 use super::ready::Ready;
-use super::running::{AskedToStop, Turned};
+use super::running::AskedToStop;
 use super::settings::{self, Page};
 use super::status::Light;
+use super::stray::StrayClicks;
 use super::updating::Updating;
 use super::wear::Wearing;
 use super::what_happened::History;
@@ -304,7 +305,7 @@ pub struct LodestoneApp {
     /// The window is hidden, so nothing has to be drawn or loaded.
     pub(super) in_tray: bool,
     /// The newest Lodestone, also when it is this one.
-    newest: Option<Version>,
+    pub(super) newest: Option<Version>,
     newest_asked_at: Option<f64>,
     pub(super) check: Check,
     pub(super) checked_at: Option<f64>,
@@ -326,9 +327,6 @@ pub struct LodestoneApp {
     pub(super) running: Vec<RunningGame>,
     /// Which games the user may want to stop.
     pub(super) asked_to_stop: Option<AskedToStop>,
-    pub(super) turned: Option<Turned>,
-    /// The question did, because its game closed.
-    pub(super) went_away: bool,
     /// Those that stopped by themselves, until the user closes the message.
     pub(super) crashes: Vec<Crash>,
     /// The space that their message takes.
@@ -410,6 +408,7 @@ pub struct LodestoneApp {
 impl LodestoneApp {
     pub fn new(ctx: &egui::Context, parts: Parts) -> Self {
         theme::apply(ctx, &parts.prefs);
+        ctx.add_plugin(StrayClicks::default());
         let mut app = Self {
             commands: parts.commands,
             events: parts.events,
@@ -451,8 +450,6 @@ impl LodestoneApp {
             old_school_version: None,
             running: vec![],
             asked_to_stop: None,
-            turned: None,
-            went_away: false,
             crashes: vec![],
             crash_height: 0.0,
             bottom: 0.0,
@@ -1651,6 +1648,7 @@ impl LodestoneApp {
         body.min.y += self.notice_bar(ui, body);
         let is_first = body.top() == bar.bottom();
         body.min.y += self.update_bar(ui, body, is_first);
+        let top = body.top();
         let side = if wide { 310.0 } else { 270.0 };
         let (left, right) = body.split_left_right_at_x(body.right() - side);
         self.background(ui.painter(), body);
@@ -1676,6 +1674,7 @@ impl LodestoneApp {
 
         self.dialogs(&ctx);
         self.messages(&ctx);
+        self.look_for_changes(&ctx, top);
         surface::shadows(&ctx);
     }
 

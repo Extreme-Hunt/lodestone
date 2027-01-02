@@ -70,7 +70,7 @@ pub(super) struct GroupDraft {
     group: Group,
     /// What it is called without a name.
     otherwise: String,
-    asks_to_delete: bool,
+    pub(super) asks_to_delete: bool,
     /// How many groups there were when the window opened.
     count: usize,
     /// The button that was used is gone; another one gets the keyboard.
@@ -202,9 +202,9 @@ impl LodestoneApp {
                 Action::Stop => widgets::quiet_button(ui, &text, &spoken),
                 _ => widgets::button(ui, &text, &spoken),
             });
-            if works && main.clicked() && !self.is_second_click(ui.ctx()) {
+            if works && main.clicked() {
                 match action {
-                    Action::Stop => self.ask_to_stop_group(ui, at, now.games.clone(), &main),
+                    Action::Stop => self.ask_to_stop_group(at, now.games.clone(), &main),
                     _ => self.start_all(now.ready),
                 }
             }
@@ -217,7 +217,6 @@ impl LodestoneApp {
                     count: self.prefs.groups.len(),
                     ..Default::default()
                 };
-                self.remember_click(ui.ctx());
                 self.open_dialog(Dialog::Group, &change, change.id);
             }
         });
@@ -257,7 +256,6 @@ impl LodestoneApp {
                     count: self.prefs.groups.len(),
                     ..Default::default()
                 };
-                self.remember_click(ui.ctx());
                 self.open_dialog(Dialog::Group, &make, make.id);
             }
         });
@@ -270,13 +268,8 @@ impl LodestoneApp {
         };
         let take_keyboard = std::mem::take(&mut self.focus_dialog);
         let before = self.group_draft.count;
-        // The second click of two was for what was here before.
-        let is_second = self.is_second_click(ctx);
         let mut done = false;
         let close = dialog(ctx, title, SIZE, take_keyboard, |ui, rect| {
-            if is_second {
-                ui.disable();
-            }
             let (above, below) = rect.split_top_bottom_at_y(rect.bottom() - BOTTOM);
             ui.scope_builder(UiBuilder::new().max_rect(above), |ui| {
                 ScrollArea::vertical()
@@ -288,12 +281,10 @@ impl LodestoneApp {
             ui.painter().hline(below.x_range(), below.top(), line);
             done = self.group_buttons(ui, below.shrink2(vec2(22.0, 12.0)));
         });
-        if (!close || is_second) && !done {
+        if !close && !done {
             self.dialog = Some(Dialog::Group);
             return;
         }
-        // The second click of two would start what is behind the window.
-        self.remember_click(ctx);
         // With another number of lines, the button that opened it is gone or
         // somewhere else.
         if self.prefs.groups.len() != before && self.opened_from.take().is_some() {
@@ -381,7 +372,6 @@ impl LodestoneApp {
                     keep.request_focus();
                 }
                 if keep.clicked() {
-                    self.remember_click(ui.ctx());
                     self.group_draft.asks_to_delete = false;
                     self.group_draft.gives_keyboard = keep.has_focus();
                 }
@@ -410,7 +400,6 @@ impl LodestoneApp {
                         delete.request_focus();
                     }
                     if delete.clicked() {
-                        self.remember_click(ui.ctx());
                         self.group_draft.asks_to_delete = true;
                         self.group_draft.gives_keyboard = delete.has_focus();
                     }

@@ -4,7 +4,7 @@ use eframe::egui::Ui;
 
 use super::app::LodestoneApp;
 use super::settings::entry;
-use super::widgets;
+use super::{stray, widgets};
 use crate::feeds::loader::{Got, Want};
 use crate::log;
 use crate::steam::SteamError;
@@ -48,8 +48,8 @@ impl LodestoneApp {
         entry(ui, title, detail, |ui| {
             let button = widgets::quiet_button(ui, button, button);
             // The other button comes in the same place.
-            if button.clicked() && !self.is_second_click(ui.ctx()) {
-                self.remember_click(ui.ctx());
+            if button.clicked() {
+                stray::after_click(ui.ctx());
                 self.loader.ask(Want::SetSteam(!has_us));
             }
         });

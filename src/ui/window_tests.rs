@@ -125,6 +125,7 @@ mod graphics;
 mod groups;
 mod outside;
 mod pad;
+mod readme;
 mod ready;
 mod runescape;
 mod running;
@@ -4343,45 +4344,6 @@ fn pictures_of_the_makeover() {
             w.press(Key::Escape);
         }
     }
-}
-
-/// Makes the pictures in README.md. The news in them is made up, and its
-/// pictures are Lodestone's own.
-#[test]
-#[ignore = "writes the pictures in docs"]
-fn readme_images() {
-    let docs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs");
-    let home = |theme, file: &str| {
-        let prefs = Preferences {
-            theme,
-            ..Default::default()
-        };
-        let mut w =
-            Window::remembering(FakeWeb::default(), ExampleWeb, SIZE, &prefs).with_accounts();
-        w.settle();
-        w.click("Character: Stonecutter, Main#1234");
-        w.settle();
-        let picture = w.harness.render().unwrap();
-        picture.save(docs.join(file)).unwrap();
-        w
-    };
-    home(Theme::OldSchool, "full-view-old-school.png");
-    let mut w = home(Theme::RuneScape, "full-view.png");
-    w.press(Key::Escape);
-    w.click("Quick launch");
-    w.harness.set_size(SIMPLE_SIZE);
-    w.settle();
-    let picture = w.harness.render().unwrap();
-    picture.save(docs.join("simple-view.png")).unwrap();
-
-    let mut w = with_god(God::Zamorak, GodStyle::Subtle, Preferences::default());
-    open_settings(&mut w, "Banner");
-    w.harness.run_steps(40);
-    w.harness
-        .hover_at(w.harness.get_by_label("Banner: Zamorak").rect().center());
-    w.settle();
-    let picture = w.harness.render().unwrap();
-    picture.save(docs.join("makeover-mage.png")).unwrap();
 }
 
 /// `cargo test pictures_of_every_state -- --ignored` with LODESTONE_PICTURES

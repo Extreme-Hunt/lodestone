@@ -148,3 +148,6 @@
    - [x] Second round: 3 important points about the controller, all fixed
    - [x] Third check of those fixes: 1 important and 5 small points; all but one fixed (a frame longer than a tenth of a second)
    - [ ] Tried by hand (smoke test P83 to P86)
+20. **README: shorter, in a new order, with six pictures**
+   - [x] Text, `docs/files.md`, `docs/settings.md` and the pictures
+   - [x] Approved

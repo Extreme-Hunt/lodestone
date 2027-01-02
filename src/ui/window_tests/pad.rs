@@ -19,7 +19,7 @@ fn in_quick_launch() -> Window {
 }
 
 impl Window {
-    fn pad(&mut self, presses: impl IntoIterator<Item = Press>) {
+    pub(super) fn pad(&mut self, presses: impl IntoIterator<Item = Press>) {
         self.gamepad.1.lock().unwrap().extend(presses);
         self.harness.run_steps(8);
     }

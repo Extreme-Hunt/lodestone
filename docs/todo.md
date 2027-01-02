@@ -151,4 +151,3 @@
 20. **README: shorter, in a new order, with six pictures**
    - [x] Text, `docs/files.md`, `docs/settings.md` and the pictures
    - [x] Approved
-   - [ ] At the release: take out that it is about the next version

@@ -8,9 +8,6 @@ account, then start any of your characters with one click, on Windows, Linux and
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
 a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.
 
-**This page is about the next version**, which isn't out yet. The download is still 0.5.0, which doesn't have everything
-that you read here: see [what is new](CHANGELOG.md).
-
 ## What it does
 
 - **All your accounts:** it keeps several Jagex accounts signed in, and you can play with several characters
@@ -38,7 +35,7 @@ nowhere else:
 | Fedora | `lodestone-<version>-linux-x86_64.rpm` |
 | Arch and other Linux, x86-64 | `lodestone-<version>-linux-x86_64.tar.gz` |
 | Any of these Linux systems, without installing | `lodestone-<version>-linux-x86_64.AppImage` |
-| Linux with Flatpak, from the next version | `lodestone-<version>-linux-x86_64.flatpak` |
+| Linux with Flatpak | `lodestone-<version>-linux-x86_64.flatpak` |
 | Mac with Apple Silicon or Intel, macOS 15 or newer | `lodestone-<version>-macos-universal.dmg` |
 
 Click your system for the steps:

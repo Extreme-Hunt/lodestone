@@ -154,4 +154,6 @@
    - [x] Round 4: seven reviewers, nothing critical or important, 5 small points, 4 of them in or next to the newest
      fixes, all fixed
    - [x] Round 5: seven reviewers, nothing critical or important, 3 small points about the newest fixes, all fixed
+   - [x] Round 6: seven reviewers, nothing critical or important, 4 small points, 3 of them about AppImages that unpack
+     themselves, all fixed
    - [ ] Further rounds, until one finds nothing real

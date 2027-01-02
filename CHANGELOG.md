@@ -5,10 +5,11 @@ text of its release.
 
 ## 0.6.1
 
+- **RuneLite starts again** after you press Save in **Configure RuneLite**. With RuneLite's normal launch mode, Lodestone refused it for all your accounts.
 - **Clicks that hit something else:** when something changed or moved just as you clicked, such as a bar that appeared above, the click could start another character or do something you didn't ask for. Lodestone now leaves such a click out.
-- **Choices and logs:** a damaged part of your choices no longer takes the rest of them along. After you delete a damaged settings file, your logs stay. Logs of games that write a lot stay small.
+- **Choices and logs:** a damaged part of your choices no longer takes the rest of them along. After you delete a damaged settings file and add your accounts again, your logs are still there. Logs of games that write a lot stay small.
 - **A new login** can no longer get lost when Lodestone closes at the wrong moment.
-- **Clearer messages** when a game or its download doesn't work, and the cause is always in `log.txt`.
+- **Clearer messages** when a game or its download doesn't work, and more of the causes are in `log.txt`.
 - **Long maintenance notices:** click one to read all of it.
 - **Mac:** HDOS can be started again for a character whose HDOS is still open, also after it got its icon. Quitting during an update no longer leaves a hidden disk behind.
 - **Windows:** a virus scanner that holds your login for a moment no longer counts as an error. An update also works while another user of the PC has Lodestone open. A game that hangs can't make Lodestone hang.

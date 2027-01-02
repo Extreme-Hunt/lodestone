@@ -18,6 +18,7 @@ impl LodestoneApp {
                 ctx.request_repaint_after_secs(left as f32);
             }
         }
+        self.card = None;
         self.crash_card(ctx);
         // Launches and updates show their progress where they were started.
         let busy = self.task == Some(Task::Other) && !self.busy_text.is_empty();
@@ -28,7 +29,7 @@ impl LodestoneApp {
         };
         let is_busy = busy && self.message.is_none();
         let mut close = false;
-        Area::new(egui::Id::unique("message"))
+        let shown = Area::new(egui::Id::unique("message"))
             .order(Order::Tooltip)
             .anchor(
                 Align2::CENTER_BOTTOM,
@@ -78,6 +79,8 @@ impl LodestoneApp {
                     });
                 });
             });
+        let card = shown.response.rect;
+        self.card = Some(self.card.map_or(card, |below| below.union(card)));
         if close {
             self.message = None;
         }
@@ -117,6 +120,7 @@ impl LodestoneApp {
                 });
             });
         self.crash_height = shown.response.rect.height() + 10.0;
+        self.card = Some(shown.response.rect);
         if close {
             self.crashes.clear();
         }

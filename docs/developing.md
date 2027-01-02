@@ -149,14 +149,16 @@ When a job hangs or a server of others fails, such as one of a Linux system: can
 Lodestone only updates itself to a higher version, and takes the newest release. So:
 
 1. Make the one before the newest again, so that nobody else gets the bad one:
-   `gh release edit v<the one before> --latest`. Don't delete the bad one: who has it may need its files.
+   `gh release edit v<the one before> --latest`. A Lodestone that was open may know the bad one already. So also remove
+   its list, without which nothing installs itself: `gh release delete-asset v<bad> lodestone-<bad>-update.txt`.
+   Leave its other files.
 2. Publish a higher version without the fault. If that takes long, take the code of the good version and only raise
    its number. Who has the bad one then gets it by itself.
 3. Write in the notes of the bad one what is wrong, and how to go back by hand: download the one before and install
    it. On Windows, first remove Lodestone under Apps, because the installer refuses an older one. That keeps
    the logins, the settings and the games.
 
-Older versions read the settings and logins of newer ones, except on a Mac before 0.6.0: there you sign in again.
+Don't go back further than 0.6.0: 0.5.0 can't read the settings of newer ones, so there you add your accounts again.
 
 The signature is for Lodestone, which refuses to update itself without one. GitHub needs the key of
 `packaging/signing/new-key.ps1` for that, as two secrets of the environment `release`, which only the branch `release`

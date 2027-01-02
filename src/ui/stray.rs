@@ -6,7 +6,7 @@
 
 use std::mem::Discriminant;
 
-use eframe::egui::{Context, Event, PointerButton, Pos2, RawInput, plugin::Plugin};
+use eframe::egui::{Context, Event, PointerButton, Pos2, RawInput, Rect, plugin::Plugin};
 
 use super::app::{Dialog, LodestoneApp};
 
@@ -20,6 +20,8 @@ enum Place {
     Around(Pos2),
     /// Everything that moved up or down together.
     Below(f32),
+    /// Where something floats, or did.
+    In(Rect),
 }
 
 impl Place {
@@ -27,6 +29,7 @@ impl Place {
         match self {
             Self::Around(place) => place.distance(click) < SAME_PLACE,
             Self::Below(top) => click.y > top,
+            Self::In(card) => card.contains(click),
         }
     }
 }
@@ -34,11 +37,13 @@ impl Place {
 /// What decides which button is under the mouse.
 #[derive(PartialEq)]
 pub(super) struct Shown {
-    /// Where the part below the bars starts, and how many accounts and
-    /// characters it has.
+    /// Where the part below the bars starts, and how many rows each account
+    /// has there.
     top: f32,
-    rows: (usize, usize),
-    has_message: bool,
+    rows: Vec<usize>,
+    /// The messages, which float over the rest, and how many games stopped by
+    /// themselves.
+    card: Option<Rect>,
     crashes: usize,
     has_menu: bool,
     dialog: Option<(Discriminant<Dialog>, bool)>,
@@ -50,7 +55,7 @@ pub(super) struct Shown {
 #[derive(Default)]
 pub(super) struct StrayClicks {
     shown: Option<Shown>,
-    changed: Option<(f64, Place)>,
+    changed: Vec<(f64, Place)>,
     /// The button went down in a click that is dropped.
     is_down: bool,
 }
@@ -64,6 +69,7 @@ impl Plugin for StrayClicks {
         // As egui counts it.
         let time = ctx.input(|i| i.time) + f64::from(input.predicted_dt);
         let now = input.time.unwrap_or(time);
+        self.changed.retain(|(at, _)| now - at < SECONDS);
         input.events.retain(|event| {
             let Event::PointerButton {
                 pos,
@@ -77,13 +83,7 @@ impl Plugin for StrayClicks {
             if !pressed {
                 return !std::mem::take(&mut self.is_down);
             }
-            self.is_down = self
-                .changed
-                .is_some_and(|(at, place)| now - at < SECONDS && place.contains(*pos));
-            if self.is_down {
-                // There can be a third.
-                self.changed = Some((now, Place::Around(*pos)));
-            }
+            self.is_down = self.changed.iter().any(|(_, place)| place.contains(*pos));
             !self.is_down
         });
     }
@@ -95,19 +95,44 @@ pub(super) fn after_click(ctx: &Context) {
         let place = i.pointer.interact_pos().filter(|_| i.pointer.any_click())?;
         Some((i.time, Place::Around(place)))
     });
-    if click.is_some() {
-        ctx.with_plugin(|stray: &mut StrayClicks| stray.changed = click);
+    ctx.with_plugin(|stray: &mut StrayClicks| stray.changed.extend(click));
+}
+
+/// Where something changed while nobody clicked.
+fn by_itself(shown: &Shown, before: &mut Shown, mouse: Option<Pos2>) -> Vec<Place> {
+    let mut places = vec![];
+    // Not behind a window that stays where it is.
+    if shown.dialog.is_none() && (shown.top, &shown.rows) != (before.top, &before.rows) {
+        places.push(Place::Below(shown.top.min(before.top)));
     }
+    if (shown.card, shown.crashes) != (before.card, before.crashes) {
+        places.extend(
+            [shown.card, before.card]
+                .into_iter()
+                .flatten()
+                .map(Place::In),
+        );
+    }
+    (before.top, before.card, before.crashes) = (shown.top, shown.card, shown.crashes);
+    before.rows.clone_from(&shown.rows);
+    if shown != before {
+        places.extend(mouse.map(Place::Around));
+    }
+    places
 }
 
 impl LodestoneApp {
     /// At the end of every frame. `top` is where the part below the bars starts.
     pub(super) fn look_for_changes(&self, ctx: &Context, top: f32) {
-        let characters = self.accounts.iter().map(|a| a.characters.len()).sum();
+        let rows = self.shown_accounts().into_iter().map(|account| {
+            // Instead of them there can be a line that says why not.
+            let characters = account.characters.len().max(1);
+            if account.needs_sign_in { 1 } else { characters }
+        });
         let shown = Shown {
             top,
-            rows: (self.accounts.len(), characters),
-            has_message: self.message.is_some(),
+            rows: rows.collect(),
+            card: self.card,
             crashes: self.crashes.len(),
             has_menu: ctx.any_popup_open(),
             dialog: self.dialog.as_ref().map(|dialog| {
@@ -127,25 +152,19 @@ impl LodestoneApp {
             (i.time, mouse.filter(|_| i.pointer.any_click()), mouse)
         });
         ctx.with_plugin(|stray: &mut StrayClicks| {
-            let Some(before) = stray.shown.replace(shown) else {
+            let Some(mut before) = stray.shown.take() else {
+                stray.shown = Some(shown);
                 return;
             };
-            let shown = stray.shown.as_ref();
-            if shown == Some(&before) {
-                return;
+            if shown != before {
+                let places = match click {
+                    Some(click) => vec![Place::Around(click)],
+                    None => by_itself(&shown, &mut before, mouse),
+                };
+                let places = places.into_iter().map(|place| (now, place));
+                stray.changed.extend(places);
             }
-            // By itself, and not behind a window that stays where it is.
-            let has_moved = shown.is_some_and(|shown| {
-                shown.dialog.is_none() && (shown.top, shown.rows) != (before.top, before.rows)
-            });
-            let place = match (click, mouse) {
-                (Some(click), _) => Some(Place::Around(click)),
-                _ if has_moved => Some(Place::Below(top.min(before.top))),
-                (None, mouse) => mouse.map(Place::Around),
-            };
-            if let Some(place) = place {
-                stray.changed = Some((now, place));
-            }
+            stray.shown = Some(shown);
         });
     }
 }

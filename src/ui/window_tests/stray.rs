@@ -132,3 +132,87 @@ fn choosing_a_background_twice_keeps_it() {
         w.settle();
     }
 }
+
+/// Messages float, so the buttons beside them stay what they were.
+#[test]
+fn a_message_that_comes_or_goes_drops_no_click_beside_it() {
+    let button = "Play RuneLite as Character 2";
+    for wait in [0.1, 0.4] {
+        let mut w = quick_launch(SIZE);
+        let at = place(&w, button);
+        w.harness.hover_at(at);
+        w.harness.state_mut().say("Launched Character 1");
+        pass(&mut w, wait);
+        assert!(w.sees("Close message"));
+        click(&mut w, at);
+        assert!(w.commands.try_recv().is_ok(), "{wait} after it came");
+    }
+}
+
+#[test]
+fn a_message_that_comes_under_the_mouse_isnt_clicked() {
+    let mut w = quick_launch(SIZE);
+    w.tell([Event::Error("Something went wrong".into())]);
+    w.settle();
+    let at = place(&w, "Close message");
+    w.harness.state_mut().message = None;
+    pass(&mut w, 1.0);
+    w.harness.state_mut().error("Something went wrong");
+    pass(&mut w, 0.1);
+    click(&mut w, at);
+    assert!(w.sees("Close message"));
+    // And that doesn't go on for ever.
+    for _ in 0..3 {
+        pass(&mut w, 0.2);
+        click(&mut w, at);
+    }
+    assert!(!w.sees("Close message"));
+}
+
+#[test]
+fn rows_that_become_one_dont_make_a_click_start_another_character() {
+    let mut w = quick_launch(SIZE);
+    let mut all = many();
+    all[0].characters.truncate(3);
+    w.tell([Event::AccountsChanged(all.clone())]);
+    w.settle();
+    pass(&mut w, 1.0);
+    let at = place(&w, "Play RuneLite as Character 2");
+    all[0].needs_sign_in = true;
+    w.harness.hover_at(egui::pos2(5.0, 300.0));
+    w.events.send(Event::AccountsChanged(all)).unwrap();
+    pass(&mut w, 0.1);
+    for y in [0.0, 54.0, 108.0, 162.0, 216.0] {
+        click(&mut w, at + vec2(0.0, y));
+    }
+    assert!(w.commands.try_recv().is_err());
+}
+
+#[test]
+fn a_button_that_gets_another_meaning_is_clicked_once() {
+    let mut w = Window::with_update();
+    let at = place(&w, "Update Lodestone and open it again");
+    click_twice(&mut w, at, 0.2);
+    assert!(w.sees("Cancel the update"));
+    pass(&mut w, 1.0);
+    let at = place(&w, "Cancel the update");
+    click_twice(&mut w, at, 0.2);
+    assert!(!w.sees("Cancel the update"));
+
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "General");
+    let ahead = |state| Event::Ahead {
+        client: Client::RuneScape,
+        state,
+    };
+    w.tell([ahead(State::Downloading(0.42))]);
+    w.stopper.begin(Client::RuneScape);
+    let at = place(&w, "Pause the download of RuneScape");
+    click(&mut w, at);
+    w.events.send(ahead(State::Paused)).unwrap();
+    pass(&mut w, 0.1);
+    assert!(w.sees("Continue the download of RuneScape"));
+    while w.commands.try_recv().is_ok() {}
+    click(&mut w, at);
+    assert!(w.commands.try_recv().is_err());
+}

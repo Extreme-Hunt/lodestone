@@ -288,8 +288,8 @@ When a game stops by itself, Lodestone says so. **See what happened** shows what
 - `log.txt` in the [settings folder](docs/files.md#where-things-are) has the cause of what went wrong, without your logins
   or account names. It stays on your computer and is at most 200 KB. Look through it before you add it to a report.
 - Ctrl (on a Mac Cmd) and + make everything in the window larger, with - smaller.
-- Settings file damaged: Lodestone names the file. Delete it and add the accounts again. Your other choices, logs and
-  games stay.
+- Settings file damaged: Lodestone names the file. Delete it and add all your accounts again before you close
+  Lodestone. Then your other choices and your logs stay.
 - Overlays that work through `LD_PRELOAD` don't reach the games on Linux:
   Lodestone removes it, since it can load any code into them.
 - Anything else: [report it](https://github.com/Extreme-Hunt/lodestone/issues). Leave out your logins and

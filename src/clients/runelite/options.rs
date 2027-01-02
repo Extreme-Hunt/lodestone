@@ -148,7 +148,7 @@ pub fn check(home: &Path) -> Result<(), VerifyError> {
             )
         } else if key == "launchMode" {
             matches!(value, serde_json::Value::Null)
-                || matches!(value.as_str(), Some("FORK" | "JVM" | "REFLECT"))
+                || matches!(value.as_str(), Some("AUTO" | "FORK" | "JVM" | "REFLECT"))
         } else {
             true
         };
@@ -254,6 +254,12 @@ mod tests {
             Some(r#"{"jvmArguments":"-Xmx512m -Xss2m","clientArguments":"","debug":false}"#),
             Some(r#"{"jvmArguments":["-Xmx512m"],"launchMode":"JVM","skipTlsVerification":false}"#),
             Some(r#"{"theme":"dark","clientArguments":[]}"#),
+            // As RuneLite writes it after Save, with nothing changed.
+            Some(
+                r#"{"lastUpdateAttemptTime":0,"lastUpdateAttemptNum":0,"debug":false,"nodiffs":false,
+                "skipTlsVerification":false,"noupdates":false,"safemode":false,"ipv4":false,"clientArguments":[],
+                "jvmArguments":[],"hardwareAccelerationMode":"AUTO","launchMode":"AUTO"}"#,
+            ),
         ] {
             let d = home_with(ok);
             assert!(check(d.path()).is_ok(), "{ok:?}");

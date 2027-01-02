@@ -7,7 +7,7 @@ use eframe::egui::{RichText, Ui, vec2};
 
 use super::app::{Download, LodestoneApp, Task};
 use super::settings::{entry, small};
-use super::{theme, widgets};
+use super::{stray, theme, widgets};
 use crate::clients::Client;
 use crate::clients::ahead::{State, Stopper};
 use crate::controller::Command;
@@ -168,6 +168,7 @@ impl LodestoneApp {
                             if !widgets::quiet_button(ui, text, &spoken).clicked() {
                                 return;
                             }
+                            stray::after_click(ui.ctx());
                             if text == "Pause" {
                                 self.ready.stopper.pause(client);
                             } else {

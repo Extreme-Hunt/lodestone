@@ -26,7 +26,7 @@ pub struct Steam {
 #[derive(Debug, thiserror::Error)]
 pub enum SteamError {
     /// It would write its own list over ours.
-    #[error("Steam is still open. Close it and try again.")]
+    #[error("Steam is still open. Close it and try again")]
     Open,
     #[error("Steam’s list of games is not what Lodestone expects, so it stays as it is")]
     Unknown,

@@ -331,6 +331,8 @@ pub struct LodestoneApp {
     pub(super) crashes: Vec<Crash>,
     /// The space that their message takes.
     pub(super) crash_height: f32,
+    /// Where the messages are.
+    pub(super) card: Option<Rect>,
     /// What the messages leave free below them.
     pub(super) bottom: f32,
     pub(super) history: History,
@@ -454,6 +456,7 @@ impl LodestoneApp {
             asked_to_stop: None,
             crashes: vec![],
             crash_height: 0.0,
+            card: None,
             bottom: 0.0,
             history: History::default(),
             game_files: GameFiles::default(),

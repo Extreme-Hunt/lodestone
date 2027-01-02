@@ -704,9 +704,9 @@ impl Worker {
             Ok(s) => {
                 self.publish(&s);
                 // Those that were still in use when their account went. Without
-                // any, the user may be about to add the accounts of a damaged
-                // file again.
-                if !s.accounts.is_empty() {
+                // the file, the user may have removed a damaged one, and is
+                // about to add the accounts again.
+                if self.deps.settings_path.exists() {
                     self.keep_copies(&s);
                 }
             }
@@ -1652,6 +1652,7 @@ mod tests {
         clock: Arc<AtomicI64>,
         /// Clients of Jagex that are there already.
         installed: Vec<&'static str>,
+        has_settings: bool,
     }
 
     /// Neither the keys nor anything else can be read.
@@ -1690,6 +1691,7 @@ mod tests {
                 keep_ready: false,
                 clock: Arc::new(NOW.into()),
                 installed: vec![],
+                has_settings: true,
             }
         }
 
@@ -1721,12 +1723,13 @@ mod tests {
             let settings_path = dir.path().join("settings.json");
             let home = dir.path().join("home");
             std::fs::create_dir(&home).unwrap();
-            Settings {
+            let settings = Settings {
                 accounts: self.accounts,
                 ..Default::default()
+            };
+            if self.has_settings {
+                settings.save(&settings_path).unwrap();
             }
-            .save(&settings_path)
-            .unwrap();
             for program in self.installed {
                 let program = dir.path().join("rs3").join(program);
                 std::fs::create_dir_all(program.parent().unwrap()).unwrap();
@@ -2127,11 +2130,13 @@ mod tests {
     /// Such as after the settings file was damaged and the user removed it.
     #[test]
     fn a_list_without_accounts_removes_nothing_of_the_characters() {
-        for (accounts, stays) in [(0, true), (1, false)] {
+        // The last one is after the user removed the only account.
+        for (is_gone, accounts, stays) in [(true, 0, true), (false, 1, false), (false, 0, false)] {
             let mut s = Setup::new();
             if accounts == 1 {
                 s = s.with_account("session");
             }
+            s.has_settings = !is_gone;
             let launcher = s.launcher.clone();
             *launcher.kept.lock().unwrap() = vec!["not asked".into()];
             let dir = tempfile::tempdir().unwrap();

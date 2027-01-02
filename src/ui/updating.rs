@@ -9,7 +9,7 @@ use std::time::Duration;
 use eframe::egui::{self, Ui};
 
 use super::app::LodestoneApp;
-use super::{theme, widgets};
+use super::{stray, theme, widgets};
 use crate::feeds::update::{PAGE, Version};
 use crate::log;
 use crate::update::{Update, UpdateError};
@@ -73,6 +73,7 @@ impl LodestoneApp {
         match self.updating.as_ref().map(|updating| &updating.stage) {
             Some(Stage::Fetching(..) | Stage::Waiting(_)) => {
                 if widgets::quiet_button(ui, "Cancel", "Cancel the update").clicked() {
+                    stray::after_click(ui.ctx());
                     self.updating = None;
                 }
             }
@@ -83,6 +84,7 @@ impl LodestoneApp {
             None if self.can_update() => {
                 let name = "Update Lodestone and open it again";
                 if widgets::quiet_button(ui, "Update", name).clicked() {
+                    stray::after_click(ui.ctx());
                     self.start_update(ui.ctx(), version);
                 }
                 ui.add_space(4.0);

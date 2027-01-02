@@ -104,7 +104,6 @@ impl Wrapper {
 
     /// Whether the user gives this option to the game, as `--name value` or
     /// `--name=value`.
-    #[cfg(target_os = "macos")]
     pub fn gives(&self, name: &str) -> bool {
         let mut words = self.after.iter().take_while(|word| *word != "--");
         words.any(|word| {

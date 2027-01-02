@@ -13,7 +13,9 @@ esac
 # Lodestone then opens itself that way too, such as after an update.
 export LODESTONE_UNPACKED=1
 own="$(mktemp -d "${here%/*}/lodestone-XXXXXX")" || exec "$here/usr/bin/lodestone" "$@"
-trap 'rm -rf "$own"' EXIT
+# The AppImage reports an error when there is nothing left for it to remove.
+unpacked="$here"
+trap 'rm -rf "$own"; mkdir -p "$unpacked"' EXIT
 trap 'exit 1' HUP INT TERM
 if mv "$here" "$own/app"; then
     here="$own/app"

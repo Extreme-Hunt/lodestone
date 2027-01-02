@@ -133,13 +133,24 @@ pub fn folder(home: &Path) -> PathBuf {
 }
 
 /// Guard on `settings.json` in that folder, which can inject JVM or client
-/// arguments. Call right before launch. Gives the option that every Java of
-/// RuneLite needs for what the user chose: its launcher passes [`IPV4`] only
-/// to the game, and would itself need it from the start.
-pub fn check(home: &Path) -> Result<Option<&'static str>, VerifyError> {
+/// arguments. Call right before launch.
+pub fn check(home: &Path) -> Result<Chosen, VerifyError> {
     let entries = checked(&folder(home).join("settings.json"))?;
-    let is_ipv4 = |(key, value): &(String, Value)| key == "ipv4" && *value == Value::Bool(true);
-    Ok(entries.iter().any(is_ipv4).then_some(IPV4))
+    let has = |key: &str, value: Value| entries.iter().any(|(k, v)| k == key && *v == value);
+    Ok(Chosen {
+        is_ipv4: has("ipv4", true.into()),
+        forks: has("launchMode", "FORK".into()),
+    })
+}
+
+/// What RuneLite's launcher, started with a Java of our own, can't do itself.
+#[derive(Debug, Default, PartialEq)]
+pub struct Chosen {
+    /// Every Java needs [`IPV4`] from the start. The launcher passes it only to
+    /// the game.
+    pub is_ipv4: bool,
+    /// Only RuneLite's own program can do that: with a Java nothing opens.
+    pub forks: bool,
 }
 
 /// What is in this file, if it is there and safe.

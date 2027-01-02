@@ -156,4 +156,6 @@
    - [x] Round 5: seven reviewers, nothing critical or important, 3 small points about the newest fixes, all fixed
    - [x] Round 6: seven reviewers, nothing critical or important, 4 small points, 3 of them about AppImages that unpack
      themselves, all fixed
+   - [x] Round 7: seven reviewers, nothing critical or important, 3 small points (starting by itself from an AppImage
+     that unpacks itself, the launch mode FORK, an error code when such an AppImage closes) and a detail, all fixed
    - [ ] Further rounds, until one finds nothing real

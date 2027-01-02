@@ -5,7 +5,7 @@ text of its release.
 
 ## 0.6.1
 
-- **RuneLite starts again** after you press Save in **Configure RuneLite**. With RuneLite's normal launch mode, Lodestone refused it for all your accounts.
+- **RuneLite starts again** after you press Save in **Configure RuneLite**. With RuneLite's normal launch mode, Lodestone refused it for all your accounts. On Windows and Linux it now also starts with the launch mode FORK, which needs RuneLite's own program: Lodestone uses JVM instead.
 - **Clicks that hit something else:** when something changed or moved just as you clicked, such as a bar that appeared above, the click could start another character or do something you didn't ask for. Lodestone now leaves such a click out.
 - **Choices and logs:** a damaged part of your choices no longer takes the rest of them along. After you delete a damaged settings file and add your accounts again, your logs are still there. Logs of games that write a lot stay small.
 - **A new login** can no longer get lost when Lodestone closes at the wrong moment.

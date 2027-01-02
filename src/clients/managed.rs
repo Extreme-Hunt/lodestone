@@ -9,6 +9,7 @@ use super::hdos::{Hdos, HdosError};
 use super::launch::{LaunchError, LaunchIdentity, Running, Way, spawn_detached};
 use super::runelite::install::Installed;
 use super::runelite::{self, RuneLiteError, install, options, release};
+use super::wrapper::Wrapper;
 use super::{Launcher, RuneLite, Step};
 use crate::platform;
 
@@ -45,6 +46,7 @@ impl ManagedLauncher {
         own_jar: Option<&Path>,
         home: &Path,
         id: Option<&LaunchIdentity>,
+        command: &Wrapper,
         tell: &dyn Fn(Step),
     ) -> Result<Command, RuneLiteError> {
         if own_jar.is_some_and(|jar| !jar.is_file()) {
@@ -74,11 +76,16 @@ impl ManagedLauncher {
             }
         }
         // Without a login the window to change them must still open.
-        if id.is_some()
-            && let Some(option) = options::check(home)?
-        {
-            let home = runelite::home_option(home)?;
-            cmd.env("JAVA_TOOL_OPTIONS", format!("{home} {option}"));
+        if id.is_some() {
+            let chosen = options::check(home)?;
+            if chosen.is_ipv4 {
+                let home = runelite::home_option(home)?;
+                cmd.env("JAVA_TOOL_OPTIONS", format!("{home} {}", options::IPV4));
+            }
+            // What RuneLite itself chooses without its own program.
+            if chosen.forks && !command.gives("launch-mode") {
+                cmd.arg("--launch-mode=JVM");
+            }
         }
         Ok(cmd)
     }
@@ -97,7 +104,7 @@ impl Launcher for ManagedLauncher {
         id: &LaunchIdentity,
         tell: &dyn Fn(Step),
     ) -> Result<Running, LaunchError> {
-        let cmd = self.prepare(which.jar, which.home, Some(id), tell)?;
+        let cmd = self.prepare(which.jar, which.home, Some(id), which.way.wrapper, tell)?;
         which.way.start(cmd)
     }
 
@@ -107,7 +114,7 @@ impl Launcher for ManagedLauncher {
         home: &Path,
         tell: &dyn Fn(Step),
     ) -> Result<(), LaunchError> {
-        let mut cmd = self.prepare(None, home, None, tell)?;
+        let mut cmd = self.prepare(None, home, None, &Wrapper::NONE, tell)?;
         cmd.arg("--configure");
         spawn_detached(cmd).map(drop)
     }
@@ -177,7 +184,9 @@ mod tests {
             start_old_school: |_, _, _| unreachable!(),
         };
         let home = dir.path().join("new home");
-        let cmd = launcher.prepare(None, &home, Some(&id()), &|_| {}).unwrap();
+        let cmd = launcher
+            .prepare(None, &home, Some(&id()), &Wrapper::NONE, &|_| {})
+            .unwrap();
         let work = home.join(".runelite").join("launcher");
         assert_eq!(cmd.get_current_dir(), Some(work.as_path()));
         assert!(work.is_dir());
@@ -185,19 +194,37 @@ mod tests {
         // What Configure RuneLite saves there is kept, but checked.
         let options = work.join("settings.json");
         std::fs::write(&options, r#"{"scale":2.0}"#).unwrap();
-        let cmd = launcher.prepare(None, &home, Some(&id()), &|_| {}).unwrap();
+        let cmd = launcher
+            .prepare(None, &home, Some(&id()), &Wrapper::NONE, &|_| {})
+            .unwrap();
         let kept = std::fs::read_to_string(&options).unwrap();
         assert_eq!(kept, r#"{"scale":2.0}"#);
         let java = |cmd: &Command| env_of(cmd, "JAVA_TOOL_OPTIONS").flatten().unwrap();
         let before = java(&cmd).into_string().unwrap();
         std::fs::write(&options, r#"{"ipv4":true}"#).unwrap();
-        let cmd = launcher.prepare(None, &home, Some(&id()), &|_| {}).unwrap();
+        let cmd = launcher
+            .prepare(None, &home, Some(&id()), &Wrapper::NONE, &|_| {})
+            .unwrap();
         let ipv4 = format!("{before} -Djava.net.preferIPv4Stack=true");
         assert_eq!(java(&cmd), ipv4.as_str());
+        std::fs::write(&options, r#"{"launchMode":"FORK"}"#).unwrap();
+        let last = |text| {
+            let command = Wrapper::parse(text).unwrap();
+            let cmd = launcher.prepare(None, &home, Some(&id()), &command, &|_| {});
+            cmd.unwrap().get_args().last().unwrap().to_owned()
+        };
+        assert_eq!(last("%command%"), "--launch-mode=JVM");
+        let own_mode = last("%command% --launch-mode REFLECT");
+        assert!(
+            own_mode.to_string_lossy().ends_with(".jar"),
+            "RuneLite refuses it twice"
+        );
         std::fs::write(&options, r#"{"jvmArguments":"-javaagent:x"}"#).unwrap();
-        let result = launcher.prepare(None, &home, Some(&id()), &|_| {});
+        let result = launcher.prepare(None, &home, Some(&id()), &Wrapper::NONE, &|_| {});
         assert!(matches!(result, Err(RuneLiteError::Options(_))));
-        launcher.prepare(None, &home, None, &|_| {}).unwrap();
+        launcher
+            .prepare(None, &home, None, &Wrapper::NONE, &|_| {})
+            .unwrap();
         std::fs::remove_file(&options).unwrap();
         assert!(Path::new(cmd.get_program()).starts_with(&launcher.dir));
         assert!(home.is_dir());
@@ -206,12 +233,18 @@ mod tests {
         // A folder inside a file can't be made.
         let blocked = dir.path().join("file");
         std::fs::write(&blocked, "x").unwrap();
-        let result = launcher.prepare(None, &blocked.join("home"), Some(&id()), &|_| {});
+        let result = launcher.prepare(
+            None,
+            &blocked.join("home"),
+            Some(&id()),
+            &Wrapper::NONE,
+            &|_| {},
+        );
         assert!(matches!(result, Err(RuneLiteError::HomeUnusable(_))));
 
         // The user's own jar runs with the same Java.
         let own = dir.path().join("own.jar");
-        let with_own = || launcher.prepare(Some(&own), &home, Some(&id()), &|_| {});
+        let with_own = || launcher.prepare(Some(&own), &home, Some(&id()), &Wrapper::NONE, &|_| {});
         assert!(matches!(with_own(), Err(RuneLiteError::OwnJarGone)));
         std::fs::write(&own, "jar").unwrap();
         let own_cmd = with_own().unwrap();
@@ -225,11 +258,11 @@ mod tests {
             start_rs3: |_, _, _| unreachable!(),
             start_old_school: |_, _, _| unreachable!(),
         };
-        let own_cmd = without.prepare(Some(&own), &home, Some(&id()), &|_| {});
+        let own_cmd = without.prepare(Some(&own), &home, Some(&id()), &Wrapper::NONE, &|_| {});
         assert_eq!(own_cmd.unwrap().get_args().last(), Some(own.as_os_str()));
         let strange = dir.path().join("Жук 日本.jar");
         std::fs::write(&strange, "jar").unwrap();
-        let result = launcher.prepare(Some(&strange), &home, Some(&id()), &|_| {});
+        let result = launcher.prepare(Some(&strange), &home, Some(&id()), &Wrapper::NONE, &|_| {});
         let readable = platform::java_can_read(strange.to_str().unwrap());
         assert_eq!(result.is_ok(), readable);
     }

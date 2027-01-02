@@ -17,8 +17,21 @@ pub struct StartupFile {
     pub path: std::path::PathBuf,
     /// What belongs in the file, or why this Lodestone can't be on the list.
     pub text: Result<String, &'static str>,
-    /// Another text that starts this Lodestone too.
-    pub or: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
+impl StartupFile {
+    /// Writes the file again when it has `other`, which was right for this
+    /// Lodestone before.
+    pub fn instead_of(self, other: &str) -> Self {
+        let found = std::fs::read_to_string(&self.path).ok();
+        if found.as_deref() == Some(other)
+            && let Err(e) = self.set(true)
+        {
+            crate::log::note("starting when the user signs in", &e);
+        }
+        self
+    }
 }
 
 #[cfg(unix)]
@@ -27,7 +40,7 @@ impl Startup for StartupFile {
     /// Lodestone isn't ours either.
     fn is_on(&self) -> bool {
         let found = std::fs::read_to_string(&self.path).ok();
-        found.is_some() && (found.as_ref() == self.text.as_ref().ok() || found == self.or)
+        found.is_some() && found.as_ref() == self.text.as_ref().ok()
     }
 
     fn set(&self, on: bool) -> io::Result<()> {
@@ -56,7 +69,6 @@ mod tests {
         let startup = |text| StartupFile {
             path: path.clone(),
             text,
-            or: Some("ours too".into()),
         };
         let ours = startup(Ok("ours".into()));
         assert!(!ours.is_on());
@@ -69,10 +81,20 @@ mod tests {
         assert!(!ours.is_on());
         ours.set(true).unwrap();
         assert!(ours.is_on());
-        std::fs::write(&path, "ours too").unwrap();
-        assert!(ours.is_on());
         ours.set(false).unwrap();
         assert!(!path.exists());
+
+        #[cfg(target_os = "linux")]
+        {
+            // Nothing is switched on or changed but what is right otherwise.
+            let corrected = || startup(Ok("ours".into())).instead_of("before");
+            assert!(!corrected().is_on());
+            std::fs::write(&path, "before\nHidden=true").unwrap();
+            assert!(!corrected().is_on());
+            std::fs::write(&path, "before").unwrap();
+            assert!(corrected().is_on());
+            ours.set(false).unwrap();
+        }
 
         let impossible = startup(Err("no"));
         assert!(!impossible.is_on());

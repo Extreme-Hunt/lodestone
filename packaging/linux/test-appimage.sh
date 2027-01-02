@@ -60,6 +60,8 @@ kill \$other
 wait \$second
 there() { [[ -e \$(readlink /proc/\$first/exe) ]]; }
 there && echo "the first keeps its files"
+# A shortcut's, which passes on what it asks and ends.
+"$APP" --start runelite 1 && echo "the end is no error"
 folder=\$(readlink /proc/\$first/exe)
 kill \$first
 wait
@@ -67,7 +69,7 @@ wait
 EOF
 result="$(su player -c "export HOME=/home/player $unpacks; cd ~
     timeout 90 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x1024x24' bash /tmp/twice.sh" 2>&1)" || fail "opening it twice: $result"
-[[ "$result" == *"keeps its files"*"nothing stays behind"* ]] || fail "opening it twice: $result"
+[[ "$result" == *"keeps its files"*"the end is no error"*"nothing stays behind"* ]] || fail "opening it twice: $result"
 say "opening it again leaves the first one its files"
 
 # As Lodestone does it itself, told where it is by the AppImage.

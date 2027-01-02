@@ -465,7 +465,8 @@ impl LodestoneApp {
             let names = self.crashes.iter().map(|crash| &*crash.game.character);
             let mut names: Vec<_> = names.collect();
             let title = format!("{} games stopped by themselves", names.len());
-            names.dedup();
+            let mut seen = std::collections::HashSet::new();
+            names.retain(|name| seen.insert(*name));
             return (title, names.join(", "));
         };
         let after = match end.seconds {

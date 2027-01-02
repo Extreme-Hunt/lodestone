@@ -33,6 +33,7 @@ use crate::startup::{Startup, StartupFile};
 use crate::store::SecretStore;
 use crate::tray::{Asked, Offer, Tray};
 use crate::update::IS_PACKAGED;
+pub use appdir::file as opened_file;
 pub use graphics::{graphics, use_graphics};
 pub use motion::wants_less_motion;
 pub use shortcut::make as make_shortcut;
@@ -138,6 +139,20 @@ pub fn tray(dir: &Path, wake: impl Fn() + Clone + Send + Sync + 'static) -> Opti
 /// desktop shows what is on it, but all have a menu.
 pub const SHORTCUT: &str = "Add to your applications menu, to start with";
 pub const SHORTCUT_MADE: &str = "It’s in your applications menu";
+
+/// None in the sandbox: what Steam would start there isn't in it.
+pub fn steam_folders() -> Vec<PathBuf> {
+    if flatpak::id().is_some() {
+        return vec![];
+    }
+    [".steam/steam", ".local/share/Steam"]
+        .map(|folder| games_home().join(folder))
+        .into()
+}
+
+pub fn is_steam_open() -> bool {
+    runs("steam")
+}
 
 /// The desktop's own menu isn't in the sandbox.
 pub fn has_shortcuts() -> bool {

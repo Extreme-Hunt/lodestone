@@ -47,6 +47,7 @@ use crate::preferences::{Background, Chosen, Lost, Preferences, Theme};
 use crate::settings::AccountEntry;
 use crate::shortcut::Wish;
 use crate::startup::Startup;
+use crate::steam::Steam;
 use crate::tray::{Asked, Offer, Tray};
 use crate::update::{Update, UpdateError, Updater};
 
@@ -125,6 +126,7 @@ mod outside;
 mod ready;
 mod runescape;
 mod running;
+mod steam;
 
 const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";
 
@@ -153,6 +155,7 @@ struct Window {
     stopper: Stopper,
     /// Started by something else.
     has_rs3_open: Arc<AtomicBool>,
+    has_steam_open: Arc<AtomicBool>,
     /// What the calendar says.
     today: Rc<Cell<i64>>,
     dir: TempDir,
@@ -278,6 +281,7 @@ impl Window {
         let opened: Arc<Mutex<Vec<String>>> = Arc::default();
         let graphics: Arc<Mutex<Found>> = Arc::default();
         let has_rs3_open = Arc::new(AtomicBool::new(false));
+        let has_steam_open = Arc::new(AtomicBool::new(false));
         let sources = Sources {
             web: Box::new(source),
             answers: {
@@ -292,6 +296,15 @@ impl Window {
             has_rs3_open: {
                 let is_open = has_rs3_open.clone();
                 Box::new(move |_| is_open.load(Ordering::Relaxed))
+            },
+            steam: Steam {
+                folders: vec![dir.path().join("Steam")],
+                exe: dir.path().join("Lodestone"),
+                settings: dir.path().to_owned(),
+                is_open: {
+                    let is_open = has_steam_open.clone();
+                    Box::new(move || is_open.load(Ordering::Relaxed))
+                },
             },
             graphics: {
                 let graphics = graphics.clone();
@@ -366,6 +379,7 @@ impl Window {
             reopen,
             stopper,
             has_rs3_open,
+            has_steam_open,
             today,
             dir,
         };

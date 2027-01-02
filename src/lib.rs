@@ -18,6 +18,7 @@ pub mod secret;
 pub mod settings;
 pub mod shortcut;
 pub mod startup;
+pub mod steam;
 pub mod store;
 pub mod tray;
 pub mod ui;

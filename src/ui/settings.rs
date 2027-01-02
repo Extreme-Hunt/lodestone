@@ -293,9 +293,17 @@ impl LodestoneApp {
             self.prefs.minimise_on_launch ^= true;
             self.save_preferences();
         }
-        if !platform::HAS_TRAY {
-            return;
+        if platform::HAS_TRAY {
+            self.closing(ui);
         }
+        if self.in_steam.is_some() {
+            ui.add_space(18.0);
+            heading(ui, "Steam");
+            self.steam_entry(ui);
+        }
+    }
+
+    fn closing(&mut self, ui: &mut Ui) {
         ui.add_space(14.0);
         let label = "When you close Lodestone";
         ui.label(label);

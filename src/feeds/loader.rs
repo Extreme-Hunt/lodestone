@@ -23,6 +23,7 @@ use crate::clients::rs3;
 use crate::gods::{God, GodWall};
 use crate::graphics::Found;
 use crate::preferences::Background;
+use crate::steam::{Steam, SteamError};
 use crate::{files, log, platform};
 
 const THREADS: usize = 4;
@@ -85,6 +86,9 @@ pub enum Want {
     /// How much RuneScape has downloaded.
     GameFiles,
     ClearGameFiles,
+    /// Whether Lodestone is in the user's library.
+    Steam,
+    SetSteam(bool),
     Graphics,
 }
 
@@ -107,6 +111,11 @@ pub enum Got {
         left: u64,
         /// See `rs3::files::clear`.
         result: std::io::Result<bool>,
+    },
+    Steam {
+        /// See `Steam::has_us`.
+        has_us: Option<bool>,
+        result: Result<(), SteamError>,
     },
     Graphics {
         found: Found,
@@ -197,7 +206,9 @@ impl Loader {
             | Want::GameLog(_)
             | Want::Folders(_)
             | Want::GameFiles
-            | Want::ClearGameFiles => &self.local,
+            | Want::ClearGameFiles
+            | Want::Steam
+            | Want::SetSteam(_) => &self.local,
             Want::Graphics => &self.cards,
             Want::News(_)
             | Want::Notice(_)
@@ -246,6 +257,7 @@ pub struct Sources {
     pub game_files: PathBuf,
     /// Whether the game runs, and may use these files of it.
     pub has_rs3_open: IsOpen,
+    pub steam: Steam,
     /// Looks for the graphics cards.
     pub graphics: Box<dyn Fn() -> Found + Send + Sync>,
 }
@@ -317,11 +329,18 @@ impl Sources {
                 let left = rs3::files::size(&self.game_files);
                 Some(Got::Cleared { left, result })
             }
+            Want::Steam => Some(self.steam(Ok(()))),
+            Want::SetSteam(on) => Some(self.steam(self.steam.set(*on))),
             Want::Graphics => Some(Got::Graphics {
                 found: (self.graphics)(),
                 runelite: self.logs.card_of_runelite(),
             }),
         }
+    }
+
+    fn steam(&self, result: Result<(), SteamError>) -> Got {
+        let has_us = self.steam.has_us();
+        Got::Steam { has_us, result }
     }
 
     fn download(&self, url: &str, limit: u64) -> Option<Vec<u8>> {
@@ -495,6 +514,12 @@ mod tests {
             logs: Logs::new(dir.join("logs"), dir),
             game_files: dir.join("none"),
             has_rs3_open: Box::new(|_| false),
+            steam: Steam {
+                folders: vec![],
+                exe: dir.join("lodestone"),
+                settings: dir.to_owned(),
+                is_open: Box::new(|| false),
+            },
             failing: Failing::default(),
         };
         (sources, asked)

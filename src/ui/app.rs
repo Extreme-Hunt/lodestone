@@ -332,6 +332,8 @@ pub struct LodestoneApp {
     pub(super) crash_height: f32,
     pub(super) history: History,
     pub(super) game_files: GameFiles,
+    /// See `Steam::has_us`.
+    pub(super) in_steam: Option<bool>,
     /// Where Play on Home goes to for RuneScape, until Lodestone closes.
     pub(super) world: World,
     /// Those of `settings::folders` that are there.
@@ -449,6 +451,7 @@ impl LodestoneApp {
             crash_height: 0.0,
             history: History::default(),
             game_files: GameFiles::default(),
+            in_steam: None,
             world: World::default(),
             folders: vec![],
             has_graphics: parts.has_graphics,
@@ -846,6 +849,7 @@ impl LodestoneApp {
                     }
                 }
                 Want::GameFiles | Want::ClearGameFiles => self.take_game_files(got),
+                Want::Steam | Want::SetSteam(_) => self.take_steam(&want, got),
                 Want::Graphics => self.graphics.take(got),
                 Want::Wall(wall) => self.take_wall(wall, picture(got, "wall")),
                 Want::NewWall(path) => {
@@ -1725,6 +1729,7 @@ impl LodestoneApp {
             Dialog::Settings(_) => {
                 self.loader.ask(Want::Folders(settings::folders()));
                 self.loader.ask(Want::GameFiles);
+                self.loader.ask(Want::Steam);
                 self.graphics.is_old = true;
             }
             Dialog::WhatHappened => self.history.is_old = true,

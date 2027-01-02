@@ -13,6 +13,7 @@ mod messages;
 mod news;
 mod order;
 mod outside;
+mod pad;
 mod play_panel;
 mod ready;
 mod running;
@@ -46,6 +47,7 @@ use crate::controller::{self, Deps};
 use crate::feeds::loader::{Loader, Sources};
 use crate::feeds::servers;
 use crate::files;
+use crate::gamepad::Gamepads;
 use crate::instance;
 use crate::ipc::{self, HelperResponse};
 use crate::log;
@@ -148,6 +150,7 @@ pub fn run(wish: Option<Wish>) {
             wish,
             shortcuts: shortcuts(&exe),
             tray: platform::tray(&platform::settings_dir(), wake()),
+            gamepad: Box::new(Gamepads::new(wake())),
             updater: updater(&exe),
             updated_by_system: platform::is_updated_by_system(),
             reopen: reopen.clone(),

@@ -4,6 +4,7 @@ pub mod clients;
 pub mod controller;
 pub mod feeds;
 pub mod files;
+pub mod gamepad;
 pub mod gods;
 pub mod graphics;
 pub mod helper;

@@ -38,6 +38,7 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 eframe = { version = "0.38.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "clipboard", "system_fonts"] }
 pollster = "1.0.3"
 rfd = "0.18.0"
+gilrs = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10.1"

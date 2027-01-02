@@ -134,6 +134,8 @@ pub struct Preferences {
     #[serde(deserialize_with = "those_that_fit")]
     pub groups: Vec<Group>,
     pub minimise_on_launch: bool,
+    /// Whether Lodestone itself can be used with a controller.
+    pub controller: bool,
     /// Closing the window leaves Lodestone in the system tray.
     pub close_to_tray: bool,
     pub show_notices: bool,
@@ -186,6 +188,7 @@ impl Default for Preferences {
             simple_view: false,
             groups: vec![],
             minimise_on_launch: false,
+            controller: true,
             close_to_tray: false,
             show_notices: true,
             buttons: None,

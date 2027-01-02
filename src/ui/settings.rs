@@ -296,11 +296,22 @@ impl LodestoneApp {
         if platform::HAS_TRAY {
             self.closing(ui);
         }
-        if self.in_steam.is_some() {
-            ui.add_space(18.0);
-            heading(ui, "Steam");
-            self.steam_entry(ui);
+        ui.add_space(18.0);
+        let title = match self.in_steam {
+            Some(_) => "Steam and controllers",
+            None => "Controllers",
+        };
+        heading(ui, title);
+        ui.add_space(6.0);
+        self.steam_entry(ui);
+        let text = "Use Lodestone with a controller";
+        if widgets::checkbox(ui, self.prefs.controller, text).clicked() {
+            self.prefs.controller ^= true;
+            self.save_preferences();
         }
+        ui.label(small(
+            "The arrows or stick move, A chooses and B goes back. This is for Lodestone; Steam handles the controller in a game.",
+        ));
     }
 
     fn closing(&mut self, ui: &mut Ui) {

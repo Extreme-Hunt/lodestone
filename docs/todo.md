@@ -134,3 +134,10 @@
    - [x] Review: one reviewer, 2 important and 6 small points, all fixed
    - [x] Second round: nothing important, 4 small points and 5 details, all but one fixed
    - [ ] Tried by hand (smoke test P81 and P82)
+19. **Steam and controllers**: [design](plans/2027-01-02-steam-and-controller-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] Adding to Steam
+   - [x] The controller, and the bar in Quick launch
+   - [x] Packages, README, CHANGELOG and smoke test
+   - [ ] Review
+   - [ ] Tried by hand (smoke test P83 to P86)

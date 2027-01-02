@@ -24,6 +24,7 @@ use super::graphics::Checked;
 use super::groups::{self, GroupDraft};
 use super::makeover::Part;
 use super::outside::{MakeShortcut, Outside};
+use super::pad::{self, Pad};
 use super::ready::Ready;
 use super::running::{AskedToStop, Turned};
 use super::settings::{self, Page};
@@ -46,6 +47,7 @@ use crate::feeds::notice::{Notice, Restart};
 use crate::feeds::servers::Servers;
 use crate::feeds::update::Version;
 use crate::feeds::{DRAGONWILDS_IN_STEAM, Game};
+use crate::gamepad::Gamepad;
 use crate::gods::GodWall;
 use crate::platform;
 use crate::preferences::{Background, Chosen, Lost, Preferences, Saver, Start, Theme};
@@ -121,6 +123,7 @@ pub struct Parts {
     pub has_graphics: bool,
     pub startup: Box<dyn Startup>,
     pub tray: Option<Box<dyn Tray>>,
+    pub gamepad: Box<dyn Gamepad>,
     /// What this Lodestone was started for.
     pub wish: Option<Wish>,
     /// `None` where no shortcut can be made.
@@ -330,10 +333,13 @@ pub struct LodestoneApp {
     pub(super) crashes: Vec<Crash>,
     /// The space that their message takes.
     pub(super) crash_height: f32,
+    /// What the messages leave free below them.
+    pub(super) bottom: f32,
     pub(super) history: History,
     pub(super) game_files: GameFiles,
     /// See `Steam::has_us`.
     pub(super) in_steam: Option<bool>,
+    pub(super) pad: Pad,
     /// Where Play on Home goes to for RuneScape, until Lodestone closes.
     pub(super) world: World,
     /// Those of `settings::folders` that are there.
@@ -449,9 +455,11 @@ impl LodestoneApp {
             went_away: false,
             crashes: vec![],
             crash_height: 0.0,
+            bottom: 0.0,
             history: History::default(),
             game_files: GameFiles::default(),
             in_steam: None,
+            pad: Pad::new(parts.gamepad),
             world: World::default(),
             folders: vec![],
             has_graphics: parts.has_graphics,
@@ -1646,8 +1654,16 @@ impl LodestoneApp {
         let side = if wide { 310.0 } else { 270.0 };
         let (left, right) = body.split_left_right_at_x(body.right() - side);
         self.background(ui.painter(), body);
+        self.bottom = 0.0;
         if self.prefs.simple_view {
+            if self.pad.is_used {
+                self.bottom = pad::BAR;
+            }
+            let (body, bar) = body.split_top_bottom_at_y(body.bottom() - self.bottom);
             region(ui, "simple", body, |ui| self.simple_view(ui));
+            if self.pad.is_used {
+                region(ui, "gamepad", bar, |ui| self.gamepad_bar(ui, bar));
+            }
         } else {
             // The play panel comes first for the keyboard and screen readers.
             region(ui, "play", right, |ui| self.play_panel(ui));
@@ -1723,8 +1739,13 @@ impl LodestoneApp {
 
     /// `clicked` opened it; `back` gets the keyboard afterwards.
     pub(super) fn open_dialog(&mut self, dialog: Dialog, clicked: &egui::Response, back: Id) {
-        self.focus_dialog = clicked.has_focus();
-        self.opened_from = self.focus_dialog.then_some(back);
+        self.open_dialog_from(dialog, clicked.has_focus().then_some(back));
+    }
+
+    /// `back` is there when it was opened without the mouse.
+    pub(super) fn open_dialog_from(&mut self, dialog: Dialog, back: Option<Id>) {
+        self.focus_dialog = back.is_some();
+        self.opened_from = back;
         match dialog {
             Dialog::Settings(_) => {
                 self.loader.ask(Want::Folders(settings::folders()));
@@ -1775,6 +1796,7 @@ impl eframe::App for LodestoneApp {
             self.open_again(ctx);
         }
         self.continue_update(ctx);
+        self.follow_gamepad(ctx);
     }
 
     fn on_exit(&mut self) {

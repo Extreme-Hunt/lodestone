@@ -28,6 +28,7 @@ a window that Lodestone opens, and Jagex sees it as a sign-in by its own launche
 - Gives all your accounts the same RuneLite plugins and settings.
 - Shows whether the servers work, how many people are playing, the news, and maintenance notices.
 - Has a Quick launch view, with only your characters and their buttons.
+- Works with a controller, and adds itself to your Steam library when you ask for it.
 
 ## Install
 
@@ -169,6 +170,17 @@ character in Quick launch.
 In **Settings**, **Startup and closing**, you can let Lodestone open by itself when you sign in to your computer. On
 Windows it can also stay in the system tray when you close it: its icon is then always next to the clock. Click it to
 open Lodestone again, or right-click it to quit.
+
+## Steam and controllers
+
+**Settings**, **Startup and closing** has **Add to Steam**. Close Steam first: it would undo the change. Then Lodestone is in
+your library, also on a Steam Deck (add it in desktop mode). The same button removes it. Add it again after you move
+Lodestone. In Lodestone's Flatpak, and with Steam as a Flatpak, the button isn't there; in Steam itself, **Add a Non-Steam
+Game** does the same.
+
+With a controller, the arrows or the left stick move, **A** chooses, **B** goes back, **X** stops a game after a question, and
+**Y** opens Settings. Those are the places of the buttons on an Xbox controller. It only works while Lodestone's own window
+is in front; in a game, Steam or the game handles the controller. You can switch it off on the same page.
 
 ## Graphics cards
 

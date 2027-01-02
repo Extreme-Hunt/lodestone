@@ -10,6 +10,9 @@ command: lodestone
 finish-args:
   - --share=network
   - --device=dri
+  # Controllers, and no other devices. As --device=input, which the flatpak of
+  # older systems refuses to build and to install; written like this it ignores it.
+  - --metadata=Context=devices=dri;input;
   - --socket=wayland
   # Also on Wayland: the games only know X11.
   - --socket=x11

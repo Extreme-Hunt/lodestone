@@ -112,17 +112,25 @@ impl LodestoneApp {
             if std::mem::take(&mut self.game_files.gives_keyboard) {
                 keep.request_focus();
             }
-            let by_keyboard = clear.has_focus() || keep.has_focus();
-            (clear.clicked(), keep.clicked(), by_keyboard)
+            let used = [&clear, &keep].into_iter().find(|b| b.has_focus());
+            (
+                clear.clicked(),
+                keep.clicked(),
+                used.map(|button| button.id),
+            )
         });
         ui.add_space(8.0);
-        let (clear, keep, by_keyboard) = answer.inner;
+        let (clear, keep, used) = answer.inner;
         if !(clear || keep) || self.is_second_click(ui.ctx()) {
             return;
         }
         self.remember_click(ui.ctx());
         self.game_files.asks = false;
-        self.game_files.gives_keyboard = by_keyboard;
+        self.game_files.gives_keyboard = used.is_some();
+        if let Some(used) = used {
+            // It would keep the keyboard for one frame more.
+            ui.memory_mut(|memory| memory.surrender_focus(used));
+        }
         if clear {
             self.game_files.is_clearing = true;
             self.loader.ask(Want::ClearGameFiles);

@@ -115,5 +115,5 @@
 18. **50 more banners**: [design](plans/2027-01-02-more-banners-design.md)
    - [x] The pictures, their colours and the four groups in the list
    - [x] README and its picture, CHANGELOG and smoke test
-   - [ ] Review
+   - [x] Review: one reviewer, nothing important, 2 minor points fixed
    - [ ] Tried by hand (smoke test P58)

@@ -311,10 +311,17 @@ impl LodestoneApp {
         let is_chosen = self.prefs.background == Background::Plain && self.prefs.god_wall == wall;
         let detail = match (god, wall) {
             // One sentence over its three walls.
-            (God::KreathTakla, GodWall::Smooth) => "It spreads...".into(),
-            (God::KreathTakla, GodWall::Stone) => "From beyond...".into(),
-            (God::KreathTakla, GodWall::Rough) => "It consumes... all...".into(),
-            _ => format!("Of {}", god.name()),
+            (God::KreathTakla, GodWall::Smooth) => vec!["It spreads...".into()],
+            (God::KreathTakla, GodWall::Stone) => vec!["From beyond...".into()],
+            (God::KreathTakla, GodWall::Rough) => vec!["It consumes... all...".into()],
+            _ => {
+                let name = god.name();
+                // Of "Dragonkin (Nodon)", that says which one it is.
+                let inside = name.rsplit_once('(').map(|(_, inside)| inside);
+                let short = inside.map(|name| format!("Of {}", name.trim_end_matches(')')));
+                let all = [format!("Of {name}"), name.to_owned()];
+                all.into_iter().chain(short).collect()
+            }
         };
         let (tile, picture) = tile_frame(ui, wall.name(), &detail, is_chosen, width);
         let painted = self.god_piece(Piece::Wall(wall));
@@ -353,7 +360,7 @@ impl LodestoneApp {
             true => "Loading…".into(),
             false => detail,
         };
-        let (response, picture) = tile_frame(ui, name, &detail, is_chosen, width);
+        let (response, picture) = tile_frame(ui, name, &[detail], is_chosen, width);
         self.preview(ui, wall, picture, own.is_some());
         if !response.clicked() {
             return;
@@ -410,18 +417,19 @@ impl LodestoneApp {
     }
 }
 
-/// A picture with a name and a detail below it. Returns where the picture goes.
+/// A picture with a name and a detail below it: the first of `details` that
+/// fits. Returns where the picture goes.
 fn tile_frame(
     ui: &mut Ui,
     name: &str,
-    detail: &str,
+    details: &[String],
     is_chosen: bool,
     width: f32,
 ) -> (Response, Rect) {
     let picture_height = width * 9.0 / 16.0;
     let size = vec2(width, picture_height + 54.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let spoken = format!("{name} {detail}");
+    let spoken = format!("{name} {}", details[0]);
     response.widget_info(|| WidgetInfo::labeled(Role::RadioButton, true, spoken.trim_end()));
     widgets::chosen(&response, Role::RadioButton, is_chosen);
     ui.painter().rect_filled(rect, 0.0, theme::now().plate);
@@ -433,14 +441,13 @@ fn tile_frame(
     let title = theme::semibold(16.0);
     widgets::line_in(ui, first, Align::Min, name, title, theme::now().text);
     let small = theme::regular(14.0);
-    widgets::line_in(
-        ui,
-        second,
-        Align::Min,
-        detail,
-        small,
-        theme::now().weak_text,
-    );
+    let color = theme::now().weak_text;
+    let fits = |detail: &&String| {
+        !widgets::lines(ui, detail, small.clone(), color, second.width(), 1).elided
+    };
+    let detail = details.iter().find(fits).or(details.last());
+    let detail = detail.map_or("", String::as_str);
+    widgets::name_in(ui, second, detail, small.size, color);
     let (thick, color) = match (is_chosen, response.hovered()) {
         (true, _) => (3.0, theme::now().link),
         (false, true) => (2.0, theme::now().frame_hover),

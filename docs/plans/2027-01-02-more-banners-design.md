@@ -9,13 +9,13 @@ elven clans, 8 vampyre houses and 12 goblin tribes. They come next to the 38 tha
   powers, Elven clans, Vampyre houses, Goblin tribes. "None" stays the first one. In a group they are in the order of
   their names.
 - The page still opens at the banner that hangs.
-- The names are those of the gallery. Only "Dragonkin (compass star)" is "Dragonkin (star)" here, to fit below its banner.
+- The new names are those of the gallery. Only "Dragonkin (compass star)" is "Dragonkin (star)" here, to fit below its banner.
 - Without a choice nothing changes.
 
 ## How
 
 - The symbols are made as the 38 were: at most 320 pixels, WebP. Making those again gave exactly the same files. Together
-  they are 0.8 MB more to download.
+  they are 0.7 MB more to download.
 - The cloth and the wall have the colours of the gallery. That of the symbol, for letters and frames, is measured from the
   picture. Six with several colours have the one that stands out most: both of H.A.M., Queen of Ashes, Iorwerth,
   Lowerniel Drakan and Ithell.

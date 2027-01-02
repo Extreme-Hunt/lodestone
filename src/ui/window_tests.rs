@@ -3265,6 +3265,27 @@ fn a_whole_choice_fits_in_every_window() {
 }
 
 #[test]
+fn a_wall_says_whose_it_is_in_every_window() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        let mut w = with_god(God::MenaphitePantheon, GodStyle::Subtle, prefs);
+        open_settings(&mut w, "Background");
+        for size in [vec2(650.0, 460.0), vec2(720.0, 560.0), SIZE] {
+            w.harness.set_size(size);
+            for god in God::ALL {
+                w.harness.state_mut().prefs.god = Some(*god);
+                w.harness.run_steps(2);
+                let cut = cut_off(&w);
+                assert!(cut.is_empty(), "{theme:?}, {size}: {cut:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_makeover_itself_never_scrolls() {
     for height in [460.0, 560.0, 590.0, 600.0, 610.0, 700.0] {
         let mut w = with_god(God::Seren, GodStyle::Subtle, Preferences::default());

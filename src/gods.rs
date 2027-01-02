@@ -102,6 +102,13 @@ macro_rules! gods {
                 Colors { symbol, cloth, wall }
             }
 
+            #[cfg(test)]
+            fn file(self) -> &'static str {
+                match self {
+                    $($(God::$god => $file,)*)*
+                }
+            }
+
             /// A WebP with a transparent background.
             pub fn symbol(self) -> &'static [u8] {
                 match self {
@@ -226,6 +233,15 @@ mod tests {
         assert_eq!(counts, [58, 10, 8, 12]);
         let names: std::collections::HashSet<_> = God::ALL.iter().map(|god| god.name()).collect();
         assert_eq!(names.len(), God::ALL.len(), "two with one name");
+    }
+
+    /// Another name in the settings file would make users lose their choice.
+    #[test]
+    fn they_are_saved_under_the_name_of_their_file() {
+        for god in God::ALL {
+            let saved = serde_json::to_value(god).unwrap();
+            assert_eq!(saved, god.file().replace('-', "_"));
+        }
     }
 
     #[test]

@@ -795,7 +795,7 @@ impl LodestoneApp {
         };
         ui.horizontal(|ui| {
             ui.set_min_height(24.0);
-            widgets::announce(&ui.label(text), Live::Polite);
+            self.announce_update(&ui.label(text));
             if is_checking {
                 ui.add(egui::Spinner::new().size(16.0).color(theme::now().gold));
             }

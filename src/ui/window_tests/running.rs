@@ -343,6 +343,30 @@ fn a_log_scrolls_with_the_keyboard() {
 }
 
 #[test]
+fn a_log_keeps_the_keyboard_when_another_game_closes() {
+    let mut w = Window::new().with_accounts();
+    let [mut game, other, _] = three();
+    let said: String = (1..=300).map(|n| format!("line {n}.\n")).collect();
+    logged(&w, &mut game, &said, Some((Ending::ByItself, None)));
+    w.tell([
+        game.started(),
+        other.started(),
+        ended(1, Ending::ByItself, None),
+    ]);
+    w.click("See what happened");
+    w.settle();
+    w.harness.get_by_label_contains("Log. Scroll").focus();
+    w.harness.run_steps(2);
+    w.press(Key::Home);
+    assert!(w.sees("line 1."));
+    w.tell([closed(2)]);
+    w.settle();
+    assert!(w.sees("line 1."));
+    w.press(Key::End);
+    assert!(w.sees("line 300."));
+}
+
+#[test]
 fn a_question_about_a_game_that_closes_goes_away() {
     let mut w = Window::new().with_accounts();
     w.tell([three()[0].started()]);

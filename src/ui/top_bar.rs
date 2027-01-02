@@ -361,7 +361,7 @@ impl LodestoneApp {
         let words = row.with_max_x(buttons.min_rect().left() - 16.0);
         let label = ui.interact(words, ui.scope_id().with("update"), egui::Sense::hover());
         label.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, &text));
-        widgets::announce(&label, Live::Polite);
+        self.announce_update(&label);
         let font = theme::semibold(16.0);
         widgets::line_in(ui, words, egui::Align::Min, &text, font, theme::now().text);
 

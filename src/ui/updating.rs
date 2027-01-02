@@ -6,9 +6,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
+use eframe::egui::accesskit::Live;
 use eframe::egui::{self, Ui};
 
-use super::app::LodestoneApp;
+use super::app::{Dialog, LodestoneApp};
 use super::{stray, theme, widgets};
 use crate::feeds::update::{PAGE, Version};
 use crate::log;
@@ -191,7 +192,19 @@ impl LodestoneApp {
 
     /// Whether closing now interrupts nothing.
     fn is_idle(&self) -> bool {
-        self.worker_gone || self.task.is_none() && self.starts.is_empty() && self.queued == 0
+        // What was chosen in there isn't saved yet.
+        let makes_group = matches!(self.dialog, Some(Dialog::Group));
+        let is_working = self.task.is_some() || !self.starts.is_empty() || self.queued > 0;
+        !makes_group && (self.worker_gone || !is_working)
+    }
+
+    /// For a label with `update_text`. A screen reader doesn't have to say
+    /// every percent.
+    pub(super) fn announce_update(&self, label: &egui::Response) {
+        let stage = self.updating.as_ref().map(|updating| &updating.stage);
+        if !matches!(stage, Some(Stage::Fetching(..))) {
+            widgets::announce(label, Live::Polite);
+        }
     }
 }
 

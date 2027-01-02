@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use eframe::egui::accesskit::{Action, ActionRequest, Role, Toggled};
+use eframe::egui::accesskit::{Action, ActionRequest, Live, Role, Toggled};
 use eframe::egui::{
     self, Color32, Key, Modifiers, Rect, Shape, Vec2, ViewportCommand, ViewportEvent, ViewportId,
     vec2,
@@ -4731,6 +4731,40 @@ fn an_update_waits_for_a_game_that_is_starting() {
     assert!(w.reopen.borrow().is_none());
     w.tell([Event::Idle]);
     assert!(w.reopen.borrow().is_some());
+}
+
+#[test]
+fn an_update_waits_for_a_group_that_is_being_made() {
+    let mut w = Window::with_update();
+    w.click("Quick launch");
+    w.click(UPDATE);
+    w.scroll_and_click("Make a group");
+    *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+    let waiting = "Waiting to install Lodestone 99.0.0…";
+    w.until(waiting);
+    assert!(!w.closes() && w.sees(waiting));
+    w.press(Key::Escape);
+    w.until("Installing Lodestone 99.0.0…");
+}
+
+#[test]
+fn a_screen_reader_doesnt_hear_every_percent_of_an_update() {
+    let mut w = Window::with_update();
+    let is_told = |w: &Window, text: &str| {
+        let all = w.harness.query_all_by_label(text);
+        let mut live = all.map(|node| node.accesskit_node().live());
+        live.any(|live| live != Live::Off)
+    };
+    w.click(UPDATE);
+    open_settings(&mut w, "About");
+    *w.updater.received.lock().unwrap() = 0.425;
+    let percent = "Downloading Lodestone 99.0.0: 42%";
+    w.until(percent);
+    assert!(!is_told(&w, percent));
+    *w.updater.fetched.lock().unwrap() = Some(Ok(()));
+    let installing = "Installing Lodestone 99.0.0…";
+    w.until(installing);
+    assert!(is_told(&w, installing));
 }
 
 #[test]

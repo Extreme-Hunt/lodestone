@@ -49,6 +49,8 @@ struct Log {
     file: String,
     text: String,
     lines: Vec<(Kind, String)>,
+    /// It may have more in it by now.
+    is_old: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,8 +70,10 @@ impl History {
             self.chosen = starts.first().map(|start| start.file.clone());
         }
         self.starts = Some(starts);
-        // It may have more in it by now.
-        self.log = None;
+        // It stays until the new one is there, or it would lose the keyboard.
+        if let Some(log) = &mut self.log {
+            log.is_old = true;
+        }
     }
 
     pub fn take_log(&mut self, file: &str, got: Option<Got>) {
@@ -81,6 +85,7 @@ impl History {
             file: file.to_owned(),
             lines: lines(&text),
             text,
+            is_old: false,
         });
     }
 
@@ -332,10 +337,10 @@ impl LodestoneApp {
         let edge = Stroke::new(1.0, edge);
         ui.painter().rect(rect, 0.0, fill, edge, StrokeKind::Inside);
         let log = self.history.log.as_ref().filter(|log| log.file == file);
-        let Some(log) = log else {
+        if log.is_none_or(|log| log.is_old) {
             self.loader.ask(Want::GameLog(file.to_owned()));
-            return;
-        };
+        }
+        let Some(log) = log else { return };
         let only_problems = self.history.only_problems;
         let wanted = |(kind, _): &&(Kind, String)| !only_problems || *kind != Kind::Plain;
         let shown: Vec<_> = log.lines.iter().filter(wanted).collect();

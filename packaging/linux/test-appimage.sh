@@ -83,11 +83,11 @@ say "it updates"
 
 # The page where signing in starts, opened as Lodestone does it. Nobody signs in.
 # The program that does so needs the same libraries; Lodestone doesn't pass them on.
+# Unpacked by hand, so without the variables of the AppImage.
 cat > /tmp/helper.sh <<EOF
 cd /home/player && "$APP" --appimage-extract >/dev/null
-export APPDIR=/home/player/squashfs-root
-export LD_LIBRARY_PATH="\$APPDIR/usr/lib/x86_64-linux-gnu"
-exec "$DIST/sign_in_window" "\$APPDIR/usr/bin/lodestone"
+export LD_LIBRARY_PATH=/home/player/squashfs-root/usr/lib/x86_64-linux-gnu
+exec "$DIST/sign_in_window" /home/player/squashfs-root/usr/bin/lodestone
 EOF
 opens Sign "$PICTURES/sign-in.png" 25 bash /tmp/helper.sh
 [[ "$result" == *WebKitNetworkProcess*WebKitWebProcess* ]] || fail "WebKit doesn't work: $result"

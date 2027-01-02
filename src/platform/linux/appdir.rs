@@ -55,12 +55,23 @@ pub fn is_unpacked() -> bool {
         .any(|name| std::env::var_os(name).is_some())
 }
 
+/// What the AppImage has and no other package does (packaging/linux/appimage.sh).
+const EMPTY: &str = "usr/share/lodestone/empty";
+
+/// The folder with the libraries that came with `exe`, which is this program.
+/// Also there when the user unpacked the AppImage by hand: nothing sets the
+/// variables then.
+pub fn libraries(exe: &Path) -> Option<&Path> {
+    let root = exe.ancestors().nth(3)?;
+    root.join(EMPTY).is_file().then_some(root)
+}
+
 /// The sign-in window uses the libraries in `root` and what belongs to them.
 /// The system's own could be of another version.
 pub fn configure(helper: &mut Command, root: &Path) {
     let usr = root.join("usr");
     let lib = usr.join("lib/x86_64-linux-gnu");
-    let empty = usr.join("share/lodestone/empty");
+    let empty = root.join(EMPTY);
     // Modules made for the system's own GTK.
     for name in [
         "GIO_EXTRA_MODULES",
@@ -93,6 +104,16 @@ mod tests {
         // Started from within another AppImage, such as a terminal.
         assert_eq!(root(dir, Path::new("/usr/bin/lodestone")), None);
         assert_eq!(root("".into(), Path::new("usr/bin/lodestone")), None);
+    }
+
+    #[test]
+    fn its_libraries_are_found_without_its_variables() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("usr/bin/lodestone");
+        assert_eq!(libraries(&exe), None);
+        std::fs::create_dir_all(dir.path().join("usr/share/lodestone")).unwrap();
+        std::fs::write(dir.path().join(EMPTY), "").unwrap();
+        assert_eq!(libraries(&exe), Some(dir.path()));
     }
 
     #[test]

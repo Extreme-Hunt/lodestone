@@ -1,5 +1,7 @@
 //! The launcher for systems where Lodestone keeps its own RuneLite.
 
+use std::fs::File;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -83,12 +85,27 @@ impl ManagedLauncher {
                 cmd.env("JAVA_TOOL_OPTIONS", format!("{home} {}", options::IPV4));
             }
             // What RuneLite itself chooses without its own program.
-            if chosen.forks && !command.gives("launch-mode") {
+            let knows = own_jar.is_none_or(is_launcher);
+            if chosen.forks && knows && !command.gives("launch-mode") {
                 cmd.arg("--launch-mode=JVM");
             }
         }
         Ok(cmd)
     }
+}
+
+/// Whether this jar is RuneLite's launcher. One that the user built can also be
+/// the client, which stops at an option of the launcher.
+fn is_launcher(jar: &Path) -> bool {
+    let manifest = || {
+        let mut jar = zip::ZipArchive::new(File::open(jar).ok()?).ok()?;
+        let file = jar.by_name("META-INF/MANIFEST.MF").ok()?;
+        let mut text = String::new();
+        file.take(64 * 1024).read_to_string(&mut text).ok()?;
+        Some(text)
+    };
+    let main = "Main-Class: net.runelite.launcher.Launcher";
+    manifest().is_some_and(|text| text.lines().any(|line| line.trim_end() == main))
 }
 
 /// In seconds.
@@ -169,6 +186,8 @@ impl Launcher for ManagedLauncher {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use super::*;
     use crate::clients::launch::tests::{env_of, id};
     use crate::clients::runelite::install::tests::{only_java, published};
@@ -246,6 +265,22 @@ mod tests {
         let own = dir.path().join("own.jar");
         let with_own = || launcher.prepare(Some(&own), &home, Some(&id()), &Wrapper::NONE, &|_| {});
         assert!(matches!(with_own(), Err(RuneLiteError::OwnJarGone)));
+        std::fs::write(&options, r#"{"launchMode":"FORK"}"#).unwrap();
+        for (main, is_told) in [("launcher.Launcher", true), ("client.RuneLite", false)] {
+            let mut jar = zip::ZipWriter::new(std::fs::File::create(&own).unwrap());
+            let plain = zip::write::SimpleFileOptions::default();
+            jar.start_file("META-INF/MANIFEST.MF", plain).unwrap();
+            write!(
+                jar,
+                "Manifest-Version: 1.0\r\nMain-Class: net.runelite.{main}\r\n"
+            )
+            .unwrap();
+            jar.finish().unwrap();
+            let cmd = with_own().unwrap();
+            let told = cmd.get_args().any(|arg| arg == "--launch-mode=JVM");
+            assert_eq!(told, is_told, "only the launcher knows the option");
+        }
+        std::fs::remove_file(&options).unwrap();
         std::fs::write(&own, "jar").unwrap();
         let own_cmd = with_own().unwrap();
         assert_eq!(own_cmd.get_program(), cmd.get_program());

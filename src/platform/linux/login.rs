@@ -1,7 +1,7 @@
 //! The login window's Linux side: WebKitGTK in tao's GTK window.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 
 use tao::platform::unix::WindowExtUnix;
@@ -23,8 +23,9 @@ fn is_browser_var(name: &str) -> bool {
 
 pub fn configure(helper: &mut Command) {
     remove_browser_vars(helper, std::env::vars_os().map(|(name, _)| name));
-    if let Some(root) = appdir::mounted(Path::new(helper.get_program())) {
-        appdir::configure(helper, &root);
+    let exe = PathBuf::from(helper.get_program());
+    if let Some(root) = appdir::libraries(&exe) {
+        appdir::configure(helper, root);
     }
 }
 

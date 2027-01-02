@@ -56,33 +56,6 @@ impl Pad {
         }
     }
 
-    /// Before egui sees them: it moves the focus at once.
-    pub fn drop_typed_presses(&mut self, input: &mut RawInput) {
-        let now = input.time.unwrap_or_default();
-        if !input.focused {
-            // It can be let go elsewhere.
-            self.typed_too = None;
-        }
-        input.events.retain(|event| {
-            let Event::Key { key, pressed, .. } = event else {
-                return true;
-            };
-            if self.typed_too == Some(*key) {
-                self.typed_too.take_if(|_| !pressed);
-                return false;
-            }
-            if !pressed {
-                return true;
-            }
-            if is_just_now(self.pressed, *key, now) {
-                self.typed_too = Some(*key);
-                return false;
-            }
-            self.typed = Some((*key, now));
-            true
-        });
-    }
-
     /// The first of these in a frame is where the focus starts.
     pub fn can_start(&mut self, play: Id) {
         self.start.get_or_insert(play);
@@ -104,6 +77,44 @@ impl Pad {
 }
 
 impl LodestoneApp {
+    /// Before egui sees them: it moves the focus at once.
+    pub(super) fn drop_typed_presses(&mut self, ctx: &Context, input: &mut RawInput) {
+        let now = input.time.unwrap_or_default();
+        if !input.focused {
+            // It can be let go elsewhere.
+            self.pad.typed_too = None;
+        }
+        input.events.retain(|event| {
+            let Event::Key { key, pressed, .. } = event else {
+                return true;
+            };
+            if self.pad.typed_too == Some(*key) {
+                self.pad.typed_too.take_if(|_| !pressed);
+                return false;
+            }
+            if !pressed {
+                return true;
+            }
+            if is_just_now(self.pad.pressed, *key, now) {
+                self.pad.typed_too = Some(*key);
+                return false;
+            }
+            // Otherwise the press still has to do it.
+            self.pad.typed = self.does_the_same(ctx, *key).then_some((*key, now));
+            true
+        });
+    }
+
+    /// Whether this key now does what its press does.
+    fn does_the_same(&self, ctx: &Context, key: Key) -> bool {
+        match key {
+            Key::Escape => self.dialog.is_some() || Popup::is_any_open(ctx),
+            // They scroll there.
+            Key::ArrowLeft | Key::ArrowRight if self.pad.scrolls => false,
+            _ => ctx.memory(|memory| memory.focused().is_some()),
+        }
+    }
+
     /// Before the window is drawn.
     pub(super) fn follow_gamepad(&mut self, ctx: &Context) {
         // The other `focused` is not kept up to date while the window is hidden.
@@ -125,9 +136,9 @@ impl LodestoneApp {
         // One in every frame: the next one depends on what this one does.
         if let Some(press) = self.pad.gamepad.pressed() {
             let key = key_of(press);
-            let is_typed = key.is_some_and(|key| {
-                is_just_now(self.pad.typed, key, now) || ctx.input(|i| i.key_down(key))
-            });
+            let typed = self.pad.typed.filter(|(typed, _)| key == Some(*typed));
+            let is_typed = typed
+                .is_some_and(|(key, at)| now - at < TYPED_TOO || ctx.input(|i| i.key_down(key)));
             if !is_typed {
                 self.pad.is_used = true;
                 self.pad.pressed = key.map(|key| (key, now));
@@ -184,7 +195,11 @@ impl LodestoneApp {
         let is_covered = self.dialog.is_some();
         ctx.memory_mut(|memory| match self.pad.start {
             _ if focused.is_some() => memory.move_focus(towards),
-            Some(play) if !is_covered => memory.request_focus(play),
+            Some(play) if !is_covered => {
+                // Not one further, for a key that came with it.
+                memory.move_focus(FocusDirection::None);
+                memory.request_focus(play);
+            }
             _ => memory.move_focus(FocusDirection::Next),
         });
     }

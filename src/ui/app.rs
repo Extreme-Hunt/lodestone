@@ -1766,8 +1766,8 @@ impl LodestoneApp {
 }
 
 impl eframe::App for LodestoneApp {
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
-        self.pad.drop_typed_presses(input);
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.drop_typed_presses(ctx, input);
     }
 
     /// Also runs while the window is hidden, when nothing is drawn.

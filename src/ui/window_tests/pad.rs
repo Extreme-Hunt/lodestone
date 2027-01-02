@@ -46,8 +46,8 @@ impl Window {
             events: vec![event],
             ..Default::default()
         };
-        let pad = &mut self.harness.state_mut().pad;
-        pad.drop_typed_presses(&mut input);
+        let ctx = self.harness.ctx.clone();
+        eframe::App::raw_input_hook(self.harness.state_mut(), &ctx, &mut input);
         let ours = self.harness.input_mut();
         ours.time = Some(time);
         ours.events.extend(input.events);
@@ -153,8 +153,8 @@ fn a_menu_of_the_mouse_makes_way() {
     assert_eq!(w.sees(ADD), w.is_in_front());
 }
 
-#[test]
-fn up_and_down_scroll_a_log() {
+/// Its log has the focus.
+fn with_a_log() -> Window {
     let mut w = Window::new().with_accounts();
     let mut game = Running::new(1, "a", "Stonecutter", Client::RuneLite);
     let said: String = (1..=300).map(|n| format!("line {n}.\n")).collect();
@@ -165,6 +165,12 @@ fn up_and_down_scroll_a_log() {
     w.settle();
     w.harness.get_by_label_contains("Log. Scroll").focus();
     w.harness.run_steps(2);
+    w
+}
+
+#[test]
+fn up_and_down_scroll_a_log() {
+    let mut w = with_a_log();
     w.pad([Press::Up, Press::Up]);
     assert!(w.sees("What happened") && !w.sees("line 300."));
     w.pad([Press::Down, Press::Down]);
@@ -211,6 +217,51 @@ fn a_press_that_is_typed_too_counts_once() {
             assert_eq!(w.is_on(FIRST), !counts, "{key_is_first}, {later}");
         }
     }
+}
+
+/// The key comes first, or at the same time, but does nothing there.
+#[test]
+fn a_press_counts_when_its_key_does_nothing() {
+    let mut w = in_quick_launch();
+    let both = |w: &mut Window, press, key| {
+        let now = w.harness.ctx.input(|i| i.time) + 1.0;
+        w.gamepad.1.lock().unwrap().push(press);
+        w.type_at(now, key, true);
+        w.type_at(now + 0.02, key, false);
+        w.harness.run_steps(3);
+    };
+    // Nothing has the focus yet.
+    both(&mut w, Press::Down, Key::ArrowDown);
+    assert!(w.is_on(FIRST));
+    w.tell([Running::new(1, "a", "Stonecutter", Client::RuneLite).started()]);
+    both(&mut w, Press::Stop, Key::F35);
+    assert!(w.sees("Stop RuneLite?"));
+    both(&mut w, Press::Back, Key::Escape);
+    assert!(!w.sees("Stop RuneLite?"));
+
+    let mut w = with_a_log();
+    both(&mut w, Press::Right, Key::ArrowRight);
+    assert!(!w.harness.get_by_label_contains("Log. Scroll").is_focused());
+}
+
+#[test]
+fn a_key_that_was_let_go_elsewhere_works_again() {
+    let mut w = in_quick_launch();
+    let now = w.harness.ctx.input(|i| i.time) + 1.0;
+    w.gamepad.1.lock().unwrap().push(Press::Down);
+    w.harness.input_mut().time = Some(now);
+    w.harness.step();
+    w.type_at(now + 0.02, Key::ArrowDown, true);
+    assert!(w.is_on(FIRST));
+    let mut away = egui::RawInput {
+        focused: false,
+        ..Default::default()
+    };
+    let ctx = w.harness.ctx.clone();
+    eframe::App::raw_input_hook(w.harness.state_mut(), &ctx, &mut away);
+    w.type_at(now + 1.0, Key::ArrowDown, true);
+    w.harness.step();
+    assert!(w.is_on(BELOW));
 }
 
 /// A direction that is held presses again by itself.

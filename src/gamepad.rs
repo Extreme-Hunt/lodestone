@@ -297,7 +297,9 @@ impl<Id: Copy + Eq + Hash> Held<Id> {
 
     fn next_in(&self, now: Instant) -> Option<Duration> {
         let held = self.held.as_ref()?;
-        Some(held.next.saturating_duration_since(now))
+        // gilrs waits whole milliseconds, and would be too early.
+        let left = held.next.saturating_duration_since(now).as_micros();
+        Some(Duration::from_millis(left.div_ceil(1000) as u64))
     }
 
     /// For a direction that is still held.
@@ -418,6 +420,15 @@ mod tests {
         assert!(press(1, 130).is_some());
         // Two people.
         assert!(press(2, 300).is_some());
+    }
+
+    #[test]
+    fn a_wait_is_never_too_short() {
+        let (mut held, t) = new();
+        held.take(1, Moved::Axis(Y, -1.0), t.at(0));
+        let just_before = t.at(400) - Duration::from_micros(300);
+        assert_eq!(held.next_in(just_before), Some(Duration::from_millis(1)));
+        assert_eq!(held.next_in(t.at(400)), Some(Duration::ZERO));
     }
 
     /// The second one is always a little behind.

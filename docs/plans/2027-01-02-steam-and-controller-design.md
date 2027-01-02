@@ -40,7 +40,7 @@ Asked for on 1 January 2027. The last of five groups of ideas. The pictures of i
   before never starts it.
 - Steam can show a controller a second time, as one of its own. The same press on two within 40 milliseconds counts once,
   and each has a stick of its own, so the one that is a little behind doesn't press again.
-- On its desktop Steam can also type a key for a press. Then whichever comes first counts.
+- On its desktop Steam can also type a key for a press. Then whichever comes first counts, unless that is a key that does nothing there.
 - On Windows `gilrs` asks for controllers again and again, which costs a little power. So there it stops completely while
   Lodestone doesn't have the focus. On macOS and Linux waiting costs nothing.
 - A menu closes when the focus leaves it. In the log of a game, up and down scroll, and left and right leave it.

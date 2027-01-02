@@ -3146,7 +3146,12 @@ fn the_names_of_the_banners_are_never_broken() {
     for theme in [Theme::RuneScape, Theme::OldSchool] {
         // The last one is what zooming in can reach.
         for size in [SIZE, vec2(720.0, 560.0), vec2(650.0, 460.0)] {
-            for god in [God::MenaphitePantheon, God::MarimboOsrs] {
+            for god in [
+                God::MenaphitePantheon,
+                God::DragonkinNecrosyrtes,
+                God::Huzamogaarb,
+                God::Garagorshuun,
+            ] {
                 let prefs = Preferences {
                     theme,
                     god: Some(god),
@@ -3340,6 +3345,27 @@ fn a_whole_choice_fits_in_every_window() {
                 let example = painted(&w).iter().any(|text| text.text == "News");
                 assert_eq!(example, has_example, "{about}");
                 w.press(Key::Escape);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wall_says_whose_it_is_in_every_window() {
+    for theme in [Theme::RuneScape, Theme::OldSchool] {
+        let prefs = Preferences {
+            theme,
+            ..Default::default()
+        };
+        let mut w = with_god(God::MenaphitePantheon, GodStyle::Subtle, prefs);
+        open_settings(&mut w, "Background");
+        for size in [vec2(650.0, 460.0), vec2(720.0, 560.0), SIZE] {
+            w.harness.set_size(size);
+            for god in God::ALL {
+                w.harness.state_mut().prefs.god = Some(*god);
+                w.harness.run_steps(2);
+                let cut = cut_off(&w);
+                assert!(cut.is_empty(), "{theme:?}, {size}: {cut:?}");
             }
         }
     }

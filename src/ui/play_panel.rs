@@ -110,6 +110,12 @@ impl LodestoneApp {
 
     fn play_card(&mut self, ui: &mut Ui) {
         self.play_button(ui);
+        if self.prefs.updates_ahead {
+            let game = self.prefs.game;
+            let client = (game != Game::Dragonwilds).then(|| self.prefs.client(game));
+            ui.add_space(6.0);
+            self.ready_note(ui, client);
+        }
         // What a game doesn't have keeps its space, so that nothing moves when
         // another tab opens.
         let has_characters = self.prefs.game != Game::Dragonwilds;

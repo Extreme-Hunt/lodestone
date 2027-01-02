@@ -28,6 +28,7 @@ use super::app::{
 use super::{surface, theme};
 use crate::auth::api::Character;
 use crate::clients::Client;
+use crate::clients::ahead::{State, Stopper, Why};
 use crate::clients::download::{DownloadError, HttpWeb, Reply, Web};
 use crate::clients::game_log::{Cause, End, Ending, Logs};
 use crate::clients::launch::{Front, Stop};
@@ -120,6 +121,7 @@ impl Web for FakeWeb {
 mod graphics;
 mod groups;
 mod outside;
+mod ready;
 mod running;
 
 const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";
@@ -146,6 +148,7 @@ struct Window {
     made: Made,
     updater: Arc<FakeUpdater>,
     reopen: Reopen,
+    stopper: Stopper,
     /// What the calendar says.
     today: Rc<Cell<i64>>,
     dir: TempDir,
@@ -290,6 +293,7 @@ impl Window {
         let made: Made = Arc::default();
         let updater = Arc::new(FakeUpdater::default());
         let reopen = Reopen::default();
+        let stopper = Stopper::default();
         let today = Rc::new(Cell::new(FRIDAY));
         let parts = Parts {
             today: {
@@ -321,6 +325,7 @@ impl Window {
             loader: Loader::new(sources, || {}),
             logs: dir.path().join("logs"),
             finish: Default::default(),
+            stopper: stopper.clone(),
             preferences: path,
             prefs,
             lost_prefs,
@@ -349,6 +354,7 @@ impl Window {
             made,
             updater,
             reopen,
+            stopper,
             today,
             dir,
         };

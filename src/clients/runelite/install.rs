@@ -78,6 +78,15 @@ enum What {
     Java,
 }
 
+/// What for.
+#[derive(Clone, Copy, PartialEq)]
+enum When {
+    /// A game is about to start: any copy that works will do.
+    Start,
+    /// Nobody waits for it. `at_once` looks also when it looked today.
+    Ahead { at_once: bool },
+}
+
 /// Paths that were just checked and are ready to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
@@ -144,13 +153,34 @@ pub fn ensure(
     now: i64,
     tell: &dyn Fn(Step),
 ) -> Result<Installed, RuneLiteError> {
-    let record = look(web, dir, What::RuneLite, &java_url(), now, tell)?;
+    let record = look(
+        web,
+        dir,
+        What::RuneLite,
+        &java_url(),
+        now,
+        When::Start,
+        tell,
+    )?;
     let jar = record.runelite.as_ref();
     let jar = jar.ok_or(RuneLiteError::Malformed(RUNELITE))?;
     Ok(Installed {
         jar: dir.join(&jar.name),
         java: record.java(dir),
     })
+}
+
+/// The same before anybody starts it. Tells when there is no answer, also when
+/// there is a copy that works.
+pub fn update_ahead(
+    web: &dyn Web,
+    dir: &Path,
+    at_once: bool,
+    now: i64,
+    tell: &dyn Fn(Step),
+) -> Result<(), RuneLiteError> {
+    let when = When::Ahead { at_once };
+    look(web, dir, What::RuneLite, &java_url(), now, when, tell).map(drop)
 }
 
 /// The same for only Java, for other clients. Gives the program. RuneLite, if
@@ -162,7 +192,7 @@ pub fn ensure_java(
     now: i64,
     tell: &dyn Fn(Step),
 ) -> Result<PathBuf, RuneLiteError> {
-    Ok(look(web, dir, What::Java, java_url, now, tell)?.java(dir))
+    Ok(look(web, dir, What::Java, java_url, now, When::Start, tell)?.java(dir))
 }
 
 fn look(
@@ -171,6 +201,7 @@ fn look(
     what: What,
     java_url: &str,
     now: i64,
+    when: When,
     tell: &dyn Fn(Step),
 ) -> Result<Record, RuneLiteError> {
     let record = Record::read(dir);
@@ -183,7 +214,8 @@ fn look(
         .as_ref()
         .filter(|_| good_java.is_some() && (what == What::Java || good_jar.is_some()));
 
-    if let Some(r) = usable.filter(|r| r.is_recent(what, now)) {
+    let may_wait = when != When::Ahead { at_once: true };
+    if let Some(r) = usable.filter(|r| may_wait && r.is_recent(what, now)) {
         return Ok(r.clone());
     }
     let name = match what {
@@ -211,6 +243,9 @@ fn look(
         Err(e) => match usable {
             Some(r) => {
                 remove_others(dir, &[usable]);
+                if when != When::Start {
+                    return Err(e);
+                }
                 log::note(&format!("updating {name}"), &e);
                 tell(Step::Note(format!(
                     "Couldn't update {name} ({}); using the installed version",
@@ -440,6 +475,11 @@ pub mod tests {
             })
         }
 
+        fn update_ahead(&self, at_once: bool, now: i64) -> Result<(), RuneLiteError> {
+            self.web.take_calls();
+            update_ahead(&self.web, self.dir.path(), at_once, now, &|_| {})
+        }
+
         fn names(&self) -> Vec<String> {
             let mut names: Vec<_> = fs::read_dir(self.dir.path())
                 .unwrap()
@@ -453,6 +493,24 @@ pub mod tests {
             let steps = self.steps.borrow();
             steps.iter().filter(|s| matches!(s, Step::Note(_))).count()
         }
+    }
+
+    #[test]
+    fn ahead_of_time_it_looks_once_a_day_or_when_told() {
+        let s = Setup::new();
+        s.ensure(NOW).unwrap();
+        publish(&s.web, "2.0", b"jar 2", b"java 1");
+        s.update_ahead(false, NOW + 1).unwrap();
+        assert!(s.web.take_calls().is_empty());
+        s.update_ahead(true, NOW + 1).unwrap();
+        assert_eq!(version(s.dir.path()).as_deref(), Some("2.0"));
+        // Play has nothing left to do.
+        s.ensure(NOW + 2).unwrap();
+        assert!(s.web.take_calls().is_empty());
+        // Nobody would know otherwise.
+        s.web.go_offline();
+        assert!(s.update_ahead(false, NOW + DAY + 1).is_err());
+        assert!(s.ensure(NOW + DAY + 1).is_ok());
     }
 
     #[test]

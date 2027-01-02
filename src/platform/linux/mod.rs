@@ -23,6 +23,8 @@ pub use super::unix::{
     Family, HAS_TRAY, create_file, create_private_dir, create_private_file, detach, is_crash,
     is_locked, local_day, summon,
 };
+use crate::clients::ahead::Stopper;
+use crate::clients::download::HttpWeb;
 use crate::clients::launch::LaunchError;
 use crate::clients::managed::ManagedLauncher;
 use crate::clients::{Launcher, Program, Rs3Installer};
@@ -277,19 +279,20 @@ fn running_in(stat: &str) -> Option<i32> {
     (state != "Z").then(|| rest.next()?.parse().ok())?
 }
 
-pub fn system_launcher() -> Box<dyn Launcher> {
+pub fn system_launcher(stopper: &Stopper) -> Box<dyn Launcher> {
     Box::new(ManagedLauncher::new(
         data_dir().join("runelite"),
+        HttpWeb::new().stopped_by(stopper),
         rs3::start,
         |_, _, _| Err(LaunchError::OldSchoolNotInstalled),
     ))
 }
 
-pub fn rs3_installer() -> Box<dyn Rs3Installer> {
-    Box::new(rs3::AppImageInstaller::new())
+pub fn rs3_installer(stopper: &Stopper) -> Box<dyn Rs3Installer> {
+    Box::new(rs3::AppImageInstaller::new(stopper))
 }
 
-pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
+pub fn old_school_installer(_stopper: &Stopper) -> Option<Box<dyn Rs3Installer>> {
     None
 }
 

@@ -84,20 +84,8 @@ impl Getting<'_> {
     /// most once a day, outdated.
     pub fn ensure(&self, now: i64, tell: &dyn Fn(Step)) -> Result<PathBuf, RuneLiteError> {
         let original = original(self.dir);
-        let record = Record::read(self.dir);
         let is_usable = (self.check)(&original).is_ok();
-        // A clock that was set back must not postpone updates.
-        let is_recent = |r: &Record| (0..DAY).contains(&(now - r.checked));
-        if is_usable && record.as_ref().is_some_and(is_recent) {
-            return Ok(original);
-        }
-        if !is_usable && original.exists() {
-            tell(Step::Note(
-                "RuneLite's files were damaged or changed; downloading them again".into(),
-            ));
-        }
-        let known = record.filter(|_| is_usable);
-        match self.update(now, known, tell) {
+        match self.look(now, is_usable, true, tell) {
             Ok(()) => Ok(original),
             Err(e) if is_usable => {
                 log::note("updating RuneLite", &e);
@@ -109,6 +97,41 @@ impl Getting<'_> {
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// The same before anybody starts it. Tells when there is no answer, also
+    /// when there is a copy that works.
+    pub fn update_ahead(
+        &self,
+        at_once: bool,
+        now: i64,
+        tell: &dyn Fn(Step),
+    ) -> Result<(), RuneLiteError> {
+        let is_usable = (self.check)(&original(self.dir)).is_ok();
+        self.look(now, is_usable, !at_once, tell)
+    }
+
+    /// `may_wait` when it looked less than a day ago.
+    fn look(
+        &self,
+        now: i64,
+        is_usable: bool,
+        may_wait: bool,
+        tell: &dyn Fn(Step),
+    ) -> Result<(), RuneLiteError> {
+        let record = Record::read(self.dir);
+        // A clock that was set back must not postpone updates.
+        let is_recent = |r: &Record| (0..DAY).contains(&(now - r.checked));
+        if is_usable && may_wait && record.as_ref().is_some_and(is_recent) {
+            return Ok(());
+        }
+        if !is_usable && original(self.dir).exists() {
+            tell(Step::Note(
+                "RuneLite's files were damaged or changed; downloading them again".into(),
+            ));
+        }
+        let known = record.filter(|_| is_usable);
+        self.update(now, known, tell)
     }
 
     /// The record is written last, so an interrupted update is done again.
@@ -309,6 +332,30 @@ pub(super) mod tests {
         // The clock was set back: look again.
         s.ensure(NOW).unwrap();
         assert_eq!(s.web.take_calls().len(), 1);
+    }
+
+    #[test]
+    fn ahead_of_time_it_looks_once_a_day_or_when_told() {
+        let s = Setup::new();
+        s.ensure(NOW).unwrap();
+        let update = |at_once, now| {
+            s.web.take_calls();
+            let getting = Getting {
+                web: &s.web,
+                dir: &s.home(),
+                check: s.check,
+                is_arm: true,
+            };
+            getting.update_ahead(at_once, now, &|_| {})
+        };
+        update(false, NOW + 1).unwrap();
+        assert!(s.web.take_calls().is_empty());
+        update(true, NOW + 1).unwrap();
+        assert_eq!(s.web.take_calls().len(), 1);
+        // Nobody would know otherwise.
+        s.web.go_offline();
+        assert!(update(false, NOW + 1 + DAY).is_err());
+        assert!(s.ensure(NOW + 1 + DAY).is_ok());
     }
 
     #[test]

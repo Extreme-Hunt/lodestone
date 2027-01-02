@@ -21,6 +21,22 @@ pub fn large_download_agent(max_redirects: u32) -> Agent {
     large_download_config(max_redirects).build().into()
 }
 
+/// For what nobody waits for, and what must be able to stop soon: that can't be
+/// done while it waits for the network.
+pub fn impatient_agent(max_redirects: u32) -> Agent {
+    impatient_config(max_redirects).build().into()
+}
+
+const IMPATIENCE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+fn impatient_config(max_redirects: u32) -> ConfigBuilder<AgentScope> {
+    large_download_config(max_redirects)
+        .timeout_resolve(Some(IMPATIENCE))
+        .timeout_connect(Some(IMPATIENCE))
+        .timeout_recv_response(Some(IMPATIENCE))
+        .timeout_per_read(Some(IMPATIENCE))
+}
+
 fn large_download_config(max_redirects: u32) -> ConfigBuilder<AgentScope> {
     base_config()
         .timeout_connect(Some(Duration::from_secs(30)))
@@ -56,11 +72,22 @@ mod tests {
         let any = server.mock(|_, then| {
             then.status(200);
         });
-        for agent in [agent(), large_download_agent(0), large_download_agent(10)] {
+        for agent in [agent(), large_download_agent(0), impatient_agent(10)] {
             let refused = agent.get(server.url("/")).call();
             assert!(matches!(refused, Err(ureq::Error::RequireHttpsOnly(_))));
         }
         any.assert_calls(0);
+    }
+
+    #[test]
+    fn a_server_that_says_nothing_is_soon_given_up() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/", server.local_addr().unwrap());
+        // The pretend server has no certificate.
+        let agent: Agent = impatient_config(0).https_only(false).build().into();
+        let asked = std::time::Instant::now();
+        assert!(agent.get(address).call().is_err());
+        assert!(asked.elapsed() < IMPATIENCE * 5, "{:?}", asked.elapsed());
     }
 
     #[test]

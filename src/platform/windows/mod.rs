@@ -53,6 +53,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::BOOL;
 
+use crate::clients::ahead::Stopper;
 use crate::clients::download::HttpWeb;
 use crate::clients::managed::ManagedLauncher;
 use crate::clients::rs3::install::{FetchInstaller, Layout, Part};
@@ -507,24 +508,25 @@ pub fn run_helper(_: &[std::ffi::OsString]) -> bool {
     false
 }
 
-pub fn system_launcher() -> Box<dyn Launcher> {
+pub fn system_launcher(stopper: &Stopper) -> Box<dyn Launcher> {
     Box::new(ManagedLauncher::new(
         data_dir().join("runelite"),
+        HttpWeb::new().stopped_by(stopper),
         launch::start_rs3,
         launch::start_old_school,
     ))
 }
 
-pub fn rs3_installer() -> Box<dyn Rs3Installer> {
+pub fn rs3_installer(stopper: &Stopper) -> Box<dyn Rs3Installer> {
     Box::new(FetchInstaller {
-        fetch: HttpWeb::without_redirects(),
+        fetch: HttpWeb::without_redirects().stopped_by(stopper),
         layout: RS3,
     })
 }
 
-pub fn old_school_installer() -> Option<Box<dyn Rs3Installer>> {
+pub fn old_school_installer(stopper: &Stopper) -> Option<Box<dyn Rs3Installer>> {
     Some(Box::new(FetchInstaller {
-        fetch: HttpWeb::without_redirects(),
+        fetch: HttpWeb::without_redirects().stopped_by(stopper),
         layout: OLD_SCHOOL_LAYOUT,
     }))
 }
@@ -554,8 +556,8 @@ mod tests {
     #[ignore = "downloads ~26 MB from Jagex's CDN"]
     fn live_installs_verify() {
         use crate::clients::rs3::install::tests::live;
-        live(rs3_installer().as_ref(), &[RS3_ENTRY]);
-        let old_school = old_school_installer().unwrap();
+        live(rs3_installer(&Stopper::default()).as_ref(), &[RS3_ENTRY]);
+        let old_school = old_school_installer(&Stopper::default()).unwrap();
         live(old_school.as_ref(), &[OLD_SCHOOL_ENTRY, DISCORD_LIBRARY]);
     }
 }

@@ -12,7 +12,7 @@ use super::verify::{
     check_runelite_vmargs, verify_old_school, verify_rs3, verify_runelite, verify_runelite_original,
 };
 use super::{hdos_app, rs3_game};
-use crate::clients::download::{HttpWeb, Web};
+use crate::clients::download::Web;
 use crate::clients::hdos::{Hdos, HdosError};
 use crate::clients::launch::{
     LaunchError, LaunchIdentity, Running, Way, base_command, clean_command,
@@ -56,11 +56,11 @@ pub struct SystemLauncher {
 }
 
 impl SystemLauncher {
-    pub fn new(dir: PathBuf) -> Self {
+    pub fn new(dir: PathBuf, web: impl Web + 'static) -> Self {
         Self {
             hdos: Hdos::new(dir.join("hdos")),
             dir,
-            web: Box::new(HttpWeb::new()),
+            web: Box::new(web),
             check: verify_runelite_original,
             app: RUNELITE,
             installed: Box::new(launch_services_lookup),
@@ -79,6 +79,15 @@ impl SystemLauncher {
         self.dir.join("runelite")
     }
 
+    fn getting<'a>(&'a self, dir: &'a Path) -> Getting<'a> {
+        Getting {
+            web: self.web.as_ref(),
+            dir,
+            check: self.check,
+            is_arm: runelite::is_arm(),
+        }
+    }
+
     /// The user's own RuneLite.app itself, or a copy of the official one in
     /// `folder`.
     fn runelite_app(
@@ -95,13 +104,7 @@ impl SystemLauncher {
                 Err(LaunchError::InvalidRuneLiteOverride)
             };
         }
-        let getting = Getting {
-            web: self.web.as_ref(),
-            dir: &self.runelite_dir(),
-            check: self.check,
-            is_arm: runelite::is_arm(),
-        };
-        match getting.ensure(now(), tell) {
+        match self.getting(&self.runelite_dir()).ensure(now(), tell) {
             Ok(original) => copies::ready(&self.app, &original, folder),
             // Not when what was downloaded is wrong.
             Err(
@@ -197,6 +200,12 @@ impl Launcher for SystemLauncher {
             Path::to_path_buf,
         );
         has_runelite_exe(&app).then_some(app)
+    }
+
+    fn update_runelite(&self, at_once: bool, tell: &dyn Fn(Step)) -> Result<(), LaunchError> {
+        Ok(self
+            .getting(&self.runelite_dir())
+            .update_ahead(at_once, now(), tell)?)
     }
 
     fn runelite_version(&self) -> Option<String> {

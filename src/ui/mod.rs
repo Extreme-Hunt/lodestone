@@ -13,6 +13,7 @@ mod news;
 mod order;
 mod outside;
 mod play_panel;
+mod ready;
 mod running;
 mod settings;
 mod simple;
@@ -36,6 +37,7 @@ use eframe::egui;
 
 use crate::auth::api::{Endpoints, HttpAuthApi};
 use crate::auth::idtoken::HttpJwks;
+use crate::clients::ahead::Stopper;
 use crate::clients::download::HttpWeb;
 use crate::clients::game_log::Logs;
 use crate::controller::{self, Deps};
@@ -51,7 +53,7 @@ use crate::settings::Settings;
 use crate::shortcut::Wish;
 use crate::update::{self, SignedUpdater, Updater};
 
-fn real_deps(logs: Logs) -> Deps {
+fn real_deps(logs: Logs, stopper: Stopper, keep_ready: bool) -> Deps {
     // Looked up now: on Linux it can't be found any more after an update
     // replaced the program while it runs.
     let exe = std::env::current_exe();
@@ -59,9 +61,9 @@ fn real_deps(logs: Logs) -> Deps {
         store: platform::open_store(),
         api: Box::new(HttpAuthApi::new(crate::http::agent(), Endpoints::jagex())),
         jwks: Box::new(HttpJwks::new()),
-        rs3: platform::rs3_installer(),
-        old_school: platform::old_school_installer(),
-        launcher: platform::system_launcher(),
+        rs3: platform::rs3_installer(&stopper),
+        old_school: platform::old_school_installer(&stopper),
+        launcher: platform::system_launcher(&stopper),
         helper: Box::new(move |req| match &exe {
             Ok(exe) => {
                 let response = ipc::run_helper_process(exe, req);
@@ -77,6 +79,9 @@ fn real_deps(logs: Logs) -> Deps {
         home: platform::games_home(),
         logs,
         now: Box::new(crate::clients::managed::now),
+        stopper,
+        keep_ready,
+        quiet: Duration::from_secs(3),
     }
 }
 
@@ -107,6 +112,7 @@ pub fn run(wish: Option<Wish>) {
     let exe = std::env::current_exe().unwrap_or_default();
     let worker = app::SharedFinish::default();
     let reopen = app::Reopen::default();
+    let stopper = Stopper::default();
     let logs = Logs::new(
         platform::settings_dir().join("logs"),
         &platform::games_home(),
@@ -116,7 +122,10 @@ pub fn run(wish: Option<Wish>) {
             let ctx = cc.egui_ctx.clone();
             move || ctx.request_repaint()
         };
-        let (commands, events, finish) = controller::spawn(real_deps(logs.clone()), wake());
+        let (commands, events, finish) = controller::spawn(
+            real_deps(logs.clone(), stopper.clone(), prefs.updates_ahead),
+            wake(),
+        );
         worker.replace(Some(finish));
         let parts = app::Parts {
             commands,
@@ -127,6 +136,7 @@ pub fn run(wish: Option<Wish>) {
             prefs,
             lost_prefs,
             finish: worker.clone(),
+            stopper,
             open_address: Arc::new(platform::open_address),
             today: Box::new(platform::local_day),
             less_motion: less_motion(),

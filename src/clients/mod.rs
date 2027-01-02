@@ -1,6 +1,7 @@
 //! The game clients. The controller only knows the two traits here, so its
 //! tests never start a real game or touch the network.
 
+pub mod ahead;
 pub mod download;
 pub mod game_log;
 pub mod hdos;
@@ -132,6 +133,11 @@ pub trait Launcher: Send {
     fn find_runelite(&self, app_override: Option<&Path>) -> Option<PathBuf>;
     /// Removes what was made for characters that aren't there any more.
     fn keep_copies_of(&self, _character_ids: &[String]) {}
+    /// Gets a newer RuneLite without starting it, where Lodestone keeps its
+    /// own copy. It looks at most once a day, unless it is told to look `now`.
+    fn update_runelite(&self, _now: bool, _tell: &dyn Fn(Step)) -> Result<(), LaunchError> {
+        Ok(())
+    }
     /// The version of Lodestone's own copy, if there is one.
     fn runelite_version(&self) -> Option<String> {
         None

@@ -148,6 +148,9 @@ Do you often play with the same characters together? Click **Make a group** at t
 choose the client for each. The group gets a line at the top, with one button that starts them one after the other. Who
 already plays is skipped. When all of them play, the same button stops them, after a question.
 
+Lodestone downloads updates of the games that you have while it is open, so that Play doesn't have to. It waits while you
+play, and **Settings**, **General** shows how it goes and switches it off.
+
 You can also start a game without Lodestone's window:
 
 - In **Settings**, **Characters**, click **Shortcut** next to a character and choose a client. That puts a shortcut on your
@@ -215,6 +218,7 @@ Lodestone sends no usage data. It talks only to:
 |---|---|
 | Jagex | Signing in, RuneScape, news with its pictures, maintenance notices, whether the game servers answer, the official torches background |
 | GitHub, Adoptium | RuneLite and Java |
+| Jagex, GitHub and Adoptium | Whether there is a newer client of a game that you already have: soon after the start and then every four hours, for RuneLite once a day, and not while a game is open that Lodestone started. You can switch that off in Settings, General; then only when you start, install or check one |
 | cdn.hdos.dev | HDOS's launcher, when you start HDOS for the first time |
 | GitHub | The newer Lodestone when you press Update, and whether there is one: at the start and once a day. You can switch that off in Settings, General; then only when you press Check now in Settings, About |
 | Cloudflare | The "are you human" check on Jagex's sign-in page |

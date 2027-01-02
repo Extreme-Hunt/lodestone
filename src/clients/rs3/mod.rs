@@ -38,6 +38,7 @@ impl From<DownloadError> for Rs3Error {
             DownloadError::Http(e) => Self::Http(e),
             DownloadError::BadUrl(u) => Self::BadUrl(u),
             DownloadError::TooLarge => Self::TooLarge("the download".into()),
+            e @ DownloadError::Stopped => Self::Http(e.to_string()),
         }
     }
 }

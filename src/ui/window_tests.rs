@@ -3914,48 +3914,89 @@ fn everything_stays_in_place_on_other_tabs() {
     assert!(!w.sees("Character") && !w.sees("Game client"));
 }
 
-/// Screen readers need a name for everything that can be clicked.
+/// Screen readers need a name for everything that can be clicked. Returns how
+/// much there is.
+fn all_have_names_and_fit(w: &Window, place: &str) -> usize {
+    let window = w.harness.ctx.viewport_rect();
+    let mut found = 0;
+    for node in w.harness.root().children_recursive() {
+        let info = node.accesskit_node();
+        let kinds = [
+            Role::Button,
+            Role::Link,
+            Role::Tab,
+            Role::ComboBox,
+            Role::RadioButton,
+            Role::CheckBox,
+            Role::Switch,
+            Role::TextInput,
+            Role::MenuItem,
+        ];
+        if !kinds.contains(&info.role()) {
+            continue;
+        }
+        found += 1;
+        let name = info.label().unwrap_or_default();
+        assert!(!name.is_empty(), "{place}: no name: {info:?}");
+        let rect = node.rect();
+        let size = rect.size().min_elem();
+        assert!(size >= 36.0, "{place}: {name} is small: {rect}");
+        assert!(
+            rect.left() >= 0.0 && rect.right() <= window.right(),
+            "{place}: {name} is outside: {rect}"
+        );
+    }
+    found
+}
+
 #[test]
 fn everything_to_click_has_a_name_and_fits_the_window() {
-    let small = vec2(720.0, 560.0);
     for (size, theme) in [
         (SIZE, Theme::RuneScape),
-        (small, Theme::RuneScape),
+        (vec2(720.0, 560.0), Theme::RuneScape),
         (SIZE, Theme::OldSchool),
-        (small, Theme::OldSchool),
+        (vec2(720.0, 560.0), Theme::OldSchool),
     ] {
         let web = FakeWeb::default();
         let prefs = Preferences {
             theme,
             ..Default::default()
         };
-        let w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
-        let window = eframe::egui::Rect::from_min_size(Default::default(), size);
-        let mut found = 0;
-        for node in w.harness.root().children_recursive() {
-            let info = node.accesskit_node();
-            let kinds = [
-                Role::Button,
-                Role::Link,
-                Role::Tab,
-                Role::ComboBox,
-                Role::RadioButton,
-            ];
-            if !kinds.contains(&info.role()) {
-                continue;
-            }
-            found += 1;
-            let name = info.label().unwrap_or_default();
-            assert!(!name.is_empty(), "no name: {info:?}");
-            let rect = node.rect();
-            assert!(rect.size().min_elem() >= 36.0, "{name} is small: {rect}");
-            assert!(
-                rect.left() >= 0.0 && rect.right() <= window.right(),
-                "{name} is outside: {rect}"
-            );
+        let mut w = Window::remembering(web.clone(), web, size, &prefs).with_accounts();
+        assert!(all_have_names_and_fit(&w, "Home") >= 12);
+        for (_, page) in crate::ui::settings::PAGES {
+            open_settings(&mut w, page);
+            let found = all_have_names_and_fit(&w, page);
+            assert!(found > crate::ui::settings::PAGES.len(), "{page}: {found}");
+            w.press(Key::Escape);
         }
-        assert!(found >= 12, "{found}");
+        for part in ["Theme", "Banner", "Background", "Play button"] {
+            open_settings(&mut w, part);
+            all_have_names_and_fit(&w, part);
+            w.press(Key::Escape);
+            w.press(Key::Escape);
+        }
+        w.click("Quick launch");
+        w.settle();
+        assert!(all_have_names_and_fit(&w, "Quick launch") >= 5);
     }
+}
+
+#[test]
+fn a_long_notice_can_be_read_in_full() {
+    let web = FakeWeb::default();
+    let text = "The servers go down for an update. ".repeat(11);
+    *web.notice.lock().unwrap() = format!(r#"{{"psaEnabled":true,"psaMessage":"{text}"}}"#);
+    let size = vec2(720.0, 560.0);
+    let mut w = Window::finding(web.clone(), web, size, b"{}").with_accounts();
+    let is_cut = |w: &Window| cut_off(w).iter().any(|text| text.contains("go down"));
+    assert!(is_cut(&w));
+    let name = format!("Old School: {}", text.trim());
+    w.click(&name);
+    assert!(!is_cut(&w));
+    w.settle();
+    w.click(&name);
+    assert!(is_cut(&w));
 }
 
 /// News that nobody can mistake for real, with pictures made of Lodestone's own

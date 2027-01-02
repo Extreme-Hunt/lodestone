@@ -251,7 +251,11 @@ impl LodestoneApp {
                 let mut job = LayoutJob {
                     wrap: TextWrapping {
                         max_width: width,
-                        max_rows: 3,
+                        max_rows: if self.long_notice == Some(*game) {
+                            usize::MAX
+                        } else {
+                            3
+                        },
                         ..Default::default()
                     },
                     ..Default::default()
@@ -276,12 +280,22 @@ impl LodestoneApp {
         for ((game, message), line) in notices.iter().zip(lines) {
             let rect = Rect::from_min_size(at, vec2(width, row(&line)));
             let id = ui.scope_id().with(("notice", game));
-            let label = ui.interact(rect, id, egui::Sense::hover());
+            let is_long = line.elided || self.long_notice == Some(*game);
+            let sense = if is_long {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            };
+            let label = ui.interact(rect, id, sense);
             let spoken = format!("{}: {message}", game.name());
             label.widget_info(|| egui::WidgetInfo::labeled(Role::Label, true, &spoken));
             widgets::announce(&label, Live::Polite);
-            if line.elided {
-                label.on_hover_text(message);
+            if is_long {
+                widgets::focus_ring(ui, &label);
+                let label = label.on_hover_cursor(egui::CursorIcon::PointingHand);
+                if label.clicked() {
+                    self.long_notice = line.elided.then_some(*game);
+                }
             }
             let top = rect.center().y - line.size().y / 2.0;
             ui.painter()

@@ -365,6 +365,8 @@ pub struct LodestoneApp {
     pub(super) news: BTreeMap<Game, News>,
     pub(super) pictures: HashMap<Url, Picture>,
     pub(super) notices: BTreeMap<Game, Notice>,
+    /// The one that is shown in full: it is longer than three lines.
+    pub(super) long_notice: Option<Game>,
     notices_asked_at: Option<f64>,
     pub(super) servers: BTreeMap<Game, Servers>,
     pub(super) servers_asked_at: BTreeMap<Game, f64>,
@@ -476,6 +478,7 @@ impl LodestoneApp {
             news: BTreeMap::new(),
             pictures: HashMap::new(),
             notices: BTreeMap::new(),
+            long_notice: None,
             notices_asked_at: None,
             servers: BTreeMap::new(),
             servers_asked_at: BTreeMap::new(),

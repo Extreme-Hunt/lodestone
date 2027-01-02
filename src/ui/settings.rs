@@ -38,7 +38,7 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, &str); 10] = [
+pub(super) const PAGES: [(Page, &str); 10] = [
     (Page::Makeover, "Makeover Mage"),
     (Page::General, "General"),
     (Page::Characters, "Characters"),

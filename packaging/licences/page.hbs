@@ -21,11 +21,20 @@
 <pre>@EMOJIICONS@</pre>
 <h2>For screen readers: AccessKit, with parts of Chromium</h2>
 <pre>@CHROMIUM@</pre>
+<!-- Windows -->
 <h2>WebView2Loader.dll</h2>
 <pre>@WEBVIEW2LOADER@</pre>
+<h2>MinGW-w64, which the program is built with</h2>
+<pre>@MINGW@</pre>
+<h2>In the installer: WiX Toolset 5.0.2</h2>
+<p>Its source code is at <a href="https://github.com/wixtoolset/wix/tree/v5.0.2">github.com/wixtoolset/wix</a>.</p>
+<pre>@WIX@</pre>
+<!-- /Windows -->
 {{#each licenses}}
 <h2>{{name}}</h2>
 <ul>{{#each used_by}}<li>{{crate.name}} {{crate.version}}</li>{{/each}}</ul>
 <pre>{{text}}</pre>
 {{/each}}
+<h1>Rust’s standard library</h1>
+@RUST@
 </html>

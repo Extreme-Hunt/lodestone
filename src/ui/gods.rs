@@ -16,9 +16,9 @@ use super::makeover::Part;
 use super::play_panel::choices;
 use super::settings::Page;
 use super::theme::{self, hex, mix};
-use super::{banner, top_bar, widgets};
+use super::{banner, settings, top_bar, widgets};
 use crate::feeds::loader::{Piece, Want};
-use crate::gods::{God, GodStyle};
+use crate::gods::{God, GodStyle, Group};
 use crate::preferences::Preferences;
 
 /// The space around the symbol on the cloth.
@@ -129,6 +129,9 @@ fn small_banner(painter: &Painter, rect: Rect, cloth: Option<&TextureHandle>, co
     }
     painter.add(mesh);
 }
+
+/// Between the banners to choose from.
+const GAP: f32 = 10.0;
 
 impl LodestoneApp {
     /// `None` until it is loaded, or when it can't be read.
@@ -274,21 +277,27 @@ impl LodestoneApp {
     }
 
     pub(super) fn god_tiles(&mut self, ui: &mut Ui) {
-        const GAP: f32 = 10.0;
-        /// The longest word of a name fits in this.
+        /// The longest word of a name fits in this, with the gap next to it.
         const NARROWEST: f32 = 84.0;
         let room = ui.available_width() + GAP;
         let columns = (room / (NARROWEST + GAP)).floor().clamp(1.0, 7.0);
         let width = room / columns - GAP;
-        let all = std::iter::once(None).chain(God::ALL.iter().copied().map(Some));
-        let all: Vec<_> = all.collect();
         ui.spacing_mut().item_spacing = vec2(GAP, 8.0);
-        for row in all.chunks(columns as usize) {
-            ui.horizontal(|ui| {
-                for god in row {
-                    self.god_tile(ui, *god, width);
-                }
-            });
+        for group in Group::ALL {
+            let none = (group == Group::Gods).then_some(None);
+            let gods = God::ALL.iter().filter(|god| god.group() == group);
+            let all: Vec<_> = none.into_iter().chain(gods.map(|god| Some(*god))).collect();
+            if none.is_none() {
+                ui.add_space(10.0);
+            }
+            settings::heading(ui, group.name());
+            for row in all.chunks(columns as usize) {
+                ui.horizontal(|ui| {
+                    for god in row {
+                        self.god_tile(ui, *god, width);
+                    }
+                });
+            }
         }
     }
 
@@ -353,7 +362,9 @@ impl LodestoneApp {
                 true => (theme::semibold(14.0), now.bright_gold),
                 false => (theme::regular(14.0), now.soft_text),
             };
-            let mut text = LayoutJob::simple(name.to_owned(), font, color, width);
+            // A long word uses some of the space to the next one.
+            let room = width + GAP - 2.0;
+            let mut text = LayoutJob::simple(name.to_owned(), font, color, room);
             text.halign = Align::Center;
             let text = ui.painter().layout_job(text);
             let at = pos2(rect.center().x, banner.bottom() + 4.0);

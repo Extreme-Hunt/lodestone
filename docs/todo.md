@@ -127,3 +127,8 @@
    - [x] Review: one reviewer, 4 important and 9 small points, all fixed
    - [x] Second round: nothing important, 5 small points and 3 details, all fixed
    - [ ] Tried by hand (smoke test P78 to P80)
+18. **50 more banners**: [design](plans/2027-01-02-more-banners-design.md)
+   - [x] The pictures, their colours and the four groups in the list
+   - [x] README and its picture, CHANGELOG and smoke test
+   - [x] Review: one reviewer, nothing important, 2 minor points fixed
+   - [ ] Tried by hand (smoke test P58)

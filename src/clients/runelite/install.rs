@@ -28,6 +28,9 @@ const RECORD: &str = "installed.json";
 /// Where RuneLite was started up to 0.2.6.
 const OLD_WORK_DIR: &str = "work";
 const DAY: i64 = 24 * 60 * 60;
+/// How long a replaced Java stays. A game that is left open on it still reads
+/// parts of it from time to time.
+const KEEP_JAVA: i64 = 14 * DAY;
 const MAX_ANSWER: u64 = 4 * 1024 * 1024;
 const MAX_JAR: u64 = 50 * 1024 * 1024;
 const MAX_JAVA: u64 = 200 * 1024 * 1024;
@@ -356,7 +359,7 @@ fn update(
         What::Java => (known.checked, now),
     };
     let mut old_javas = known.old_javas.to_vec();
-    old_javas.retain(|old| now - old.replaced < DAY);
+    old_javas.retain(|old| now - old.replaced < KEEP_JAVA);
     if let Some(old) = known.java.filter(|old| old.name != java.name) {
         old_javas.push(OldJava {
             name: old.name.clone(),
@@ -554,6 +557,23 @@ pub mod tests {
     }
 
     #[test]
+    fn a_replaced_java_stays_for_a_game_that_is_left_open() {
+        let s = Setup::new();
+        let old = s.ensure(NOW).unwrap();
+        publish(&s.web, "1.0", b"jar 1", b"java 2");
+        let new = s.ensure(NOW + DAY).unwrap();
+        assert_ne!(new.java, old.java);
+        for day in 2..=10 {
+            s.ensure(NOW + day * DAY).unwrap();
+            assert!(old.java.exists(), "after {day} days");
+        }
+        for day in 11..=20 {
+            s.ensure(NOW + day * DAY).unwrap();
+        }
+        assert!(!old.java.exists());
+    }
+
+    #[test]
     fn failed_update_keeps_the_installed_version() {
         let s = Setup::new();
         let got = s.ensure(NOW).unwrap();
@@ -635,7 +655,7 @@ pub mod tests {
     }
 
     #[test]
-    fn a_java_that_a_running_game_may_use_stays_for_a_day() {
+    fn a_java_that_a_running_game_may_use_stays_through_other_looks() {
         let s = Setup::new();
         s.ensure(NOW).unwrap();
         let running = s.ensure(NOW + DAY - 60).unwrap();
@@ -648,7 +668,7 @@ pub mod tests {
             s.java(NOW + DAY + at).unwrap();
             assert!(running.java.exists(), "{at}");
         }
-        for days in [3, 5, 7] {
+        for days in [17, 32, 33] {
             s.ensure(NOW + days * DAY).unwrap();
         }
         assert!(!running.java.exists());

@@ -131,7 +131,6 @@ pub struct Preferences {
     /// Only a list of characters with buttons.
     pub simple_view: bool,
     /// Each has a line in Quick launch.
-    #[serde(deserialize_with = "those_that_fit")]
     pub groups: Vec<Group>,
     pub minimise_on_launch: bool,
     /// Whether Lodestone itself can be used with a controller.
@@ -331,11 +330,13 @@ impl Preferences {
             serde_json::from_value::<Self>(alone.into()).is_ok()
         };
         fields.retain(|name, value| {
-            if let Value::Object(parts) = value {
-                parts.retain(|part, inner| {
+            match value {
+                Value::Object(parts) => parts.retain(|part, inner| {
                     let alone = Map::from_iter([(part.clone(), inner.clone())]);
                     fits(name, alone.into())
-                });
+                }),
+                Value::Array(all) => all.retain(|one| fits(name, vec![one.clone()].into())),
+                _ => {}
             }
             fits(name, value.clone())
         });
@@ -589,6 +590,8 @@ mod tests {
             "account_order":["b","a"],
             "character_order":{"a":["a2","a1"],"b":7},
             "play_button":{"look":"golden","speed":"slowly","clicks":3},
+            "buttons":["runelite","newer"],"button_order":["newer","rune_scape","runelite"],
+            "not_in_simple_view":["newer","dragonwilds"],
             "god":"nobody","god_style":"temple","god_wall":"glass",
             "launch_commands":{"runelite":"a %command%","newer":"b %command%"}}"#;
         std::fs::write(&path, text).unwrap();
@@ -601,6 +604,9 @@ mod tests {
                 clicks: 3,
                 ..Default::default()
             },
+            buttons: Some([Client::RuneLite].into()),
+            button_order: vec![Client::RuneScape, Client::RuneLite],
+            not_in_simple_view: [Game::Dragonwilds].into(),
             god_style: GodStyle::Full,
             launch_commands: [(Client::RuneLite, "a %command%".into())].into(),
             ..Default::default()

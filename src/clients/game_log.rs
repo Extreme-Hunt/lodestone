@@ -273,6 +273,26 @@ impl Logs {
         }
     }
 
+    /// Empties those that got too large, of games that an earlier Lodestone
+    /// started and that may still run.
+    pub fn limit_left(&self) {
+        let known = self.known();
+        for start in self.list() {
+            if start.end.is_none() && !known.runs(&start.file) {
+                self.limit(&start.file);
+            }
+        }
+    }
+
+    fn limit(&self, file: &str) {
+        let path = self.0.dir.join(file);
+        if length(&path) > MAX_BYTES
+            && let Ok(file) = OpenOptions::new().write(true).open(path)
+        {
+            let _ = file.set_len(0);
+        }
+    }
+
     /// Removes the logs of characters that aren't there any more.
     pub fn keep_only(&self, character_ids: &[String]) {
         let mut known = self.known();
@@ -426,11 +446,7 @@ impl GameLog {
 
     /// Empties it when it got too large.
     pub fn limit(&self) {
-        if length(&self.path()) > MAX_BYTES
-            && let Ok(file) = OpenOptions::new().write(true).open(self.path())
-        {
-            let _ = file.set_len(0);
-        }
+        self.logs.limit(&self.file);
     }
 
     /// The game has ended. `end` gets the cause when the log is clear about it.
@@ -982,6 +998,26 @@ pub(crate) mod tests {
             assert_eq!(setup.on_disk(&log), "launcher\n");
             assert_eq!(later.read(&log.file).unwrap(), "launcher\n");
         }
+    }
+
+    #[test]
+    fn a_game_that_goes_on_without_lodestone_cannot_fill_the_disk() {
+        let setup = Setup::new();
+        let [small, large, ours] = [(); 3].map(|()| setup.begin(Client::RuneLite));
+        print(&small, "hello\n");
+        let grow = |log: &GameLog| {
+            let file = OpenOptions::new().write(true).open(log.path()).unwrap();
+            file.set_len(MAX_BYTES + 1).unwrap();
+        };
+        grow(&large);
+        let later = setup.again();
+        later.limit_left();
+        assert_eq!(setup.on_disk(&small), "hello\n");
+        assert_eq!(setup.on_disk(&large), "");
+        // Who watches it does that, and it may just be read.
+        grow(&ours);
+        setup.logs.limit_left();
+        assert_eq!(length(&ours.path()), MAX_BYTES + 1);
     }
 
     #[test]

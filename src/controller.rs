@@ -204,6 +204,7 @@ pub fn spawn(
                 let cmd = match cmd_rx.recv_timeout(worker.sleeps()) {
                     Ok(cmd) => cmd,
                     Err(RecvTimeoutError::Timeout) => {
+                        worker.deps.logs.limit_left();
                         worker.get_ready_by_itself();
                         continue;
                     }
@@ -351,7 +352,10 @@ impl From<AuthError> for Shown {
                 UNREACHABLE.into()
             }
             AuthError::WrongClock | AuthError::JwksUnavailable => format!("Sign-in failed: {e}"),
-            _ => format!("Sign-in failed: {e} — try again"),
+            _ => {
+                log::note("signing in", &e);
+                format!("Sign-in failed: {e} — try again")
+            }
         })
     }
 }
@@ -384,6 +388,9 @@ fn launch_message(e: &LaunchError) -> String {
         }
         LaunchError::RuneLite(e) => runelite_message(e),
         LaunchError::Hdos(e) => hdos_message(e),
+        LaunchError::Spawn(cause) => format!(
+            "Couldn’t start the game ({cause}) — allow it in your antivirus if that blocks it, and try again"
+        ),
         _ => e.to_string(),
     }
 }
@@ -402,7 +409,11 @@ fn launch_cause(e: &LaunchError) -> Option<(&'static str, String)> {
         LaunchError::RuneLite(RuneLiteError::Download(e)) => ("getting RuneLite", e.to_string()),
         LaunchError::RuneLite(RuneLiteError::Io(e)) => ("preparing RuneLite", e.to_string()),
         LaunchError::RuneLite(
-            e @ (RuneLiteError::WrongChecksum(_) | RuneLiteError::Archive(_)),
+            e @ (RuneLiteError::WrongChecksum(_)
+            | RuneLiteError::NoChecksum(_)
+            | RuneLiteError::Malformed(_)
+            | RuneLiteError::UnsafePath(_)
+            | RuneLiteError::Archive(_)),
         ) => ("checking RuneLite", e.to_string()),
         // The rest of its text names a folder of the user's.
         LaunchError::Verify(VerifyError::BadSignature { detail, .. })
@@ -472,7 +483,10 @@ fn install_message(game: &str, e: &Rs3Error) -> String {
             format!("Couldn't download {game} — check your connection or try again later")
         }
         Rs3Error::Io(e) => format!("Couldn't install {game} — {}", disk_advice(e)),
-        _ => format!("{game} update failed: {e}"),
+        _ => format!(
+            "Couldn't install {game} ({}) — try again",
+            install_reason(e)
+        ),
     }
 }
 
@@ -689,8 +703,12 @@ impl Worker {
         match self.load() {
             Ok(s) => {
                 self.publish(&s);
-                // Those that were still in use when their account went.
-                self.keep_copies(&s);
+                // Those that were still in use when their account went. Without
+                // any, the user may be about to add the accounts of a damaged
+                // file again.
+                if !s.accounts.is_empty() {
+                    self.keep_copies(&s);
+                }
             }
             Err(Shown(msg)) => self.emit(Event::Error(msg)),
         }
@@ -764,6 +782,9 @@ impl Worker {
         let attempt = LoginAttempt::new();
         self.signing_in.store(true, Ordering::Relaxed);
         let resp = (self.deps.helper)(&attempt.request);
+        // From here on Jagex gives a login, which must be saved before Lodestone
+        // closes: nobody could end it later.
+        let _saving = self.renewing.lock();
         self.signing_in.store(false, Ordering::Relaxed);
         let new = match attempt.finish(
             resp,
@@ -1019,7 +1040,6 @@ impl Worker {
             .into_inner()
             .map_or(String::new(), |n| format!(". {n}"));
         self.emit(Event::Info(format!("Launched {name}{note}")));
-        self.keep_copies(&settings);
         Ok(())
     }
 
@@ -1928,8 +1948,21 @@ mod tests {
                 "RuneLite.jar doesn't match its published checksum",
             ),
             (LaunchError::Copy(full), "no storage space"),
+            (
+                RuneLiteError::NoChecksum("Java").into(),
+                "Java was published without a checksum",
+            ),
+            (
+                RuneLiteError::Malformed("Java").into(),
+                "unexpected release data for Java",
+            ),
+            (
+                RuneLiteError::UnsafePath("../a".into()).into(),
+                "unsafe path",
+            ),
         ] {
-            assert_eq!(launch_cause(&e).unwrap().1, cause);
+            let said = launch_cause(&e).unwrap().1;
+            assert!(said.starts_with(cause), "{said}");
         }
         // Names a folder, and the window shows it.
         let named = RuneLiteError::HomeUnusable("/Users/somebody".into());
@@ -2068,6 +2101,65 @@ mod tests {
         // However long it takes.
         h.finish.wait(Duration::ZERO);
         assert!(saved.load(Ordering::Relaxed));
+    }
+
+    /// Nobody could end a login that Jagex gave and Lodestone didn't keep.
+    #[test]
+    fn closing_the_window_never_loses_a_new_login() {
+        let mut s = Setup::new();
+        let (saving, is_saving) = channel();
+        let saved = Arc::new(AtomicBool::new(false));
+        s.store = Box::new(SlowStore {
+            logins: MemoryStore::new(),
+            saving,
+            saved: saved.clone(),
+        });
+        let h = s.start();
+        h.tx.send(Command::AddAccount).unwrap();
+        is_saving.recv().unwrap();
+        drop(h.tx);
+        h.finish.wait(Duration::ZERO);
+        assert!(saved.load(Ordering::Relaxed));
+        let settings = Settings::load(&h.settings_path).unwrap();
+        assert_eq!(settings.accounts.len(), 1);
+    }
+
+    /// Such as after the settings file was damaged and the user removed it.
+    #[test]
+    fn a_list_without_accounts_removes_nothing_of_the_characters() {
+        for (accounts, stays) in [(0, true), (1, false)] {
+            let mut s = Setup::new();
+            if accounts == 1 {
+                s = s.with_account("session");
+            }
+            let launcher = s.launcher.clone();
+            *launcher.kept.lock().unwrap() = vec!["not asked".into()];
+            let dir = tempfile::tempdir().unwrap();
+            let logs = Logs::new(dir.path().join("logs"), dir.path());
+            let who = LaunchIdentity {
+                session_id: Secret::new("session"),
+                character_id: "of another account".into(),
+                display_name: "Copperling".into(),
+            };
+            logs.begin(Client::RuneLite, &who, "Copperling").unwrap();
+            s.logs = Some(Logs::new(dir.path().join("logs"), dir.path()));
+            let _h = s.start();
+            let kept = launcher.kept.lock().unwrap().clone();
+            assert_eq!(kept == ["not asked"], stays);
+            assert_eq!(!logs.starts().is_empty(), stays);
+        }
+    }
+
+    #[test]
+    fn a_failure_says_what_to_do() {
+        let damaged = install_message("RuneScape", &Rs3Error::DigestMismatch);
+        assert_eq!(
+            damaged,
+            "Couldn't install RuneScape (download was corrupted) — try again"
+        );
+        let blocked = launch_message(&LaunchError::Spawn("permission denied".into()));
+        assert!(blocked.contains("antivirus") && blocked.contains("try again"));
+        assert!(blocked.contains("permission denied"));
     }
 
     #[test]
@@ -2596,7 +2688,7 @@ mod tests {
     fn a_wrapper_that_cannot_start_is_named() {
         for (wrapper, wanted) in [
             ("runn %command%", "Couldn’t start “runn” — check the launch"),
-            ("%command%", "could not start the game"),
+            ("%command%", "Couldn’t start the game"),
         ] {
             let mut s = Setup::new().with_account("session-1");
             s.launcher.cannot_start = true;
@@ -2704,9 +2796,7 @@ mod tests {
         });
         let kept = s.launcher.kept.clone();
         let h = s.start();
-        h.run(launch_rl());
-        // The start found one more.
-        assert_eq!(*kept.lock().unwrap(), ["a1", "a2", "b1", "b2"]);
+        assert_eq!(*kept.lock().unwrap(), ["a1", "b1", "b2"]);
         h.run(Command::Remove { sub: "u1".into() });
         assert_eq!(*kept.lock().unwrap(), ["b1", "b2"]);
     }

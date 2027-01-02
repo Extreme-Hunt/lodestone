@@ -3,33 +3,27 @@
 A launcher for RuneScape and Old School RuneScape with several Jagex accounts. Sign in once per
 account, then start any of your characters with one click, on Windows, Linux and Mac.
 
-| RuneScape theme | Old School theme |
-|---|---|
-| ![Lodestone's window: the news of Old School RuneScape, and next to it the Play button with a menu of the characters of three accounts](docs/full-view.png) | ![The same window in the Old School theme: darker, with the small letters of that game](docs/full-view-old-school.png) |
-
-You choose how Lodestone looks in **Settings**, under **Makeover Mage**: click what you want to change in the small
-Lodestone there. In the RuneScape theme Play wears with use: a little with every game you start, until it is new again
-next month. You can also choose how fast that goes, or one look that stays, from new to old.
-
-![Makeover Mage in the settings: a small Lodestone with the red banner of Zamorak, and below it the banners to choose from](docs/makeover-mage.png)
-
-You can also hang a banner next to Play, out of 88: that of a god or another power, an elven clan, a vampyre house or a
-goblin tribe. With **Colours** on **Full** the whole window
-takes its colours. The wall behind it is smooth, of stone or rough, or a background of your choice.
+![Lodestone's window with the blue banner of Saradomin: the news of Old School RuneScape, and next to it the Play button, the chosen character and the choice between RuneLite, HDOS and the official client](docs/full-view.png)
 
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
 a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.
 
+**This page is about the next version**, which isn't out yet. The download is still 0.5.0, which doesn't have everything
+that you read here: see [what is new](CHANGELOG.md).
+
 ## What it does
 
-- Keeps several Jagex accounts signed in, and starts games for different accounts one after another.
-- Starts **RuneLite**, **HDOS**, the **official Old School client** (Windows and Mac) and **RuneScape 3**, and opens
-  **Dragonwilds** in Steam. It downloads them from their makers, keeps them up to date and checks them before every
-  start. For HDOS that is only its launcher, which gets the game itself.
-- Gives all your accounts the same RuneLite plugins and settings.
-- Shows whether the servers work, how many people are playing, the news, and maintenance notices.
-- Has a Quick launch view, with only your characters and their buttons.
-- Works with a controller, and adds itself to your Steam library when you ask for it.
+- **All your accounts:** it keeps several Jagex accounts signed in, and you can play with several characters
+  at once.
+- **Every client:** RuneLite, HDOS, the official Old School client (Windows and Mac) and RuneScape. It opens
+  Dragonwilds in Steam.
+- **Groups and shortcuts:** start the characters that you play together with one click, or one character from your desktop.
+- **Ready when you are:** it downloads updates of your games ahead of time, from their makers, and checks every file before
+  each start. Of HDOS that is only the launcher, which gets the game itself.
+- **When a game stops by itself:** it says why, if that is known, and shows the log.
+- **Your look:** two themes, 88 banners, and a Play button that wears with use.
+- **The news:** with maintenance notices, whether the servers work, and how many people are playing.
+- **With a controller:** also from your Steam library.
 
 ## Install
 
@@ -44,18 +38,13 @@ nowhere else:
 | Fedora | `lodestone-<version>-linux-x86_64.rpm` |
 | Arch and other Linux, x86-64 | `lodestone-<version>-linux-x86_64.tar.gz` |
 | Any of these Linux systems, without installing | `lodestone-<version>-linux-x86_64.AppImage` |
-| Linux with Flatpak | `lodestone-<version>-linux-x86_64.flatpak` |
+| Linux with Flatpak, from the next version | `lodestone-<version>-linux-x86_64.flatpak` |
 | Mac with Apple Silicon or Intel, macOS 15 or newer | `lodestone-<version>-macos-universal.dmg` |
 
-To make sure that a file is the real one, compare its SHA-256 with the one on the release page. When there
-is a newer version, Lodestone tells you, and **Update** installs it. If you closed that notice, you find it again in
-**Settings**, **About**.
+Click your system for the steps:
 
-**On Linux** Lodestone passes its automatic tests, and works with real accounts on Kubuntu. Please
-[report](https://github.com/Extreme-Hunt/lodestone/issues) how it goes. It has been used on Windows and on a
-Mac with Apple Silicon. On an Intel Mac only the automatic tests ran so far.
-
-### Windows
+<details>
+<summary><b>Windows</b></summary>
 
 Open the file and press Install. It doesn't need an administrator. Windows may warn about an unknown publisher,
 because the file isn't signed: choose "More info", then "Run anyway". To remove Lodestone, go to Settings, Apps.
@@ -67,7 +56,10 @@ on another one you sign in again. To remove it, switch off starting by itself in
 Signing in uses Microsoft's WebView2 Runtime, which most computers have. If the sign-in window doesn't open,
 [install it](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-### Linux
+</details>
+
+<details>
+<summary><b>Linux</b></summary>
 
 On **Ubuntu and Debian**, install the `.deb` from the folder with the download. `sudo apt remove lodestone` removes it.
 
@@ -116,7 +108,10 @@ The Flatpak is new, and only passed its automatic tests so far.
 Lodestone needs a password store, such as GNOME Keyring or KDE Wallet, which most desktops have. RuneScape 3 also
 needs the ALSA library (`libasound2` or `alsa-lib`).
 
-### Mac
+</details>
+
+<details>
+<summary><b>Mac</b></summary>
 
 1. Open the `.dmg` and drag Lodestone to Applications.
 2. Open it. macOS says that it can't check Lodestone, because it isn't signed through Apple.
@@ -126,62 +121,115 @@ needs the ALSA library (`libasound2` or `alsa-lib`).
 After an update, macOS also asks for your password, once, before Lodestone may use its saved logins: choose "Always Allow".
 Jagex only makes the official Old School client for Intel Macs. On Apple Silicon it needs Rosetta: `softwareupdate --install-rosetta` in Terminal.
 
-To build it yourself instead, see [Developing Lodestone](docs/developing.md#building).
+</details>
+
+To make sure that a file is the real one, compare its SHA-256 with the one on the release page. When there
+is a newer version, Lodestone tells you, and **Update** installs it. If you closed that notice, you find it again in
+**Settings**, **About**.
+
+It has been used on Windows, on a Mac with Apple Silicon, and with real accounts on Kubuntu. On other Linux systems and
+on an Intel Mac only the automatic tests ran so far. Please [report](https://github.com/Extreme-Hunt/lodestone/issues) how
+it goes.
+
+**Before you remove Lodestone**, remove your accounts in it: otherwise your logins stay on your computer.
+[What else stays, and where](docs/files.md#where-things-are).
 
 ## First start
 
-1. Press "Sign in to Jagex" and sign in in the window that opens. Add more accounts under **Accounts**.
-2. Choose a character and press Play. The first start downloads the game.
+1. Press **Sign in to Jagex** and sign in in the window that opens. Add more accounts under **Accounts**.
+2. Choose a character and press **Play**. The first start downloads the game.
+
+All your accounts have the same RuneLite plugins and settings. For other plugins per character, link a RuneLite profile to
+that character.
+
+## Everyday use
+
+### Quick launch
 
 **Quick launch**, at the top, shows every character with a button per game. You can click the next one straight
 away: it starts after the one before it.
 
-<img src="docs/simple-view.png" width="480" alt="Quick launch: three accounts, each character with a button for RuneLite and one for RuneScape">
+<img src="docs/simple-view.png" width="540" alt="Quick launch: at the top the group Evening, of which one of three characters is running, and below it each character with a button for RuneLite and one for RuneScape">
 
-In **Settings**, under **Characters**, you choose which characters you see: untick the ones you don't play. They stay on
-your Jagex account, and you can show them again at any time. There you also drag your accounts and characters by their
-dots into the order you want. The up and down keys work too, after a click on the dots.
+- **Which buttons:** choose them and their order in **Settings**, **Quick launch**. For example only RuneScape, or RuneLite
+  next to the official Old School client.
+- **Which characters:** untick the ones that you don't play in **Settings**, **Characters**. They stay on your Jagex account,
+  and you can show them again at any time. There you also drag your accounts and characters by their dots into the order
+  you want. The up and down keys work too, after a click on the dots.
 
-In **Settings**, **Quick launch**, you choose which buttons it has and in which order, for example only RuneScape, or
-RuneLite next to the official Old School client.
+### Groups
 
 Do you often play with the same characters together? Click **Make a group** at the bottom of Quick launch, tick them and
 choose the client for each. The group gets a line at the top, with one button that starts them one after the other. Who
 already plays is skipped. When all of them play, the same button stops them, after a question.
 
-Lodestone downloads updates of the games that you have while it is open, so that Play doesn't have to. It waits while you
-play, and **Settings**, **General** shows how it goes and switches it off.
+### Running games
 
-You can also start a game without Lodestone's window:
+- **Stop one** with the cross under **Running now** on Home, or with **Stop** below the character in Quick launch.
+- **Bring its window to the front** with a click on the running game (Windows and Mac).
 
-- In **Settings**, **Characters**, click **Shortcut** next to a character and choose a client. That puts a shortcut on your
-  desktop, or on Linux in your applications menu (not in the Flatpak). It only says which character to start: it doesn't
-  hold your login. You delete it like any other file: it stays when you remove the account from Lodestone. Make it again
-  after you move Lodestone itself.
-- Right-click Lodestone's icon: in the Dock on a Mac while Lodestone is open, or next to the clock on Windows when it stays
-  in the system tray. Your groups and characters are in that menu.
+### Starting without Lodestone's window
 
-On the tab **RuneScape**, **World** has Jagex's worlds for trying plugins that aren't finished. They have a save of their
-own. Only Play next to that choice goes there, until you close Lodestone; everything else starts the live game.
-**Settings**, **RuneScape** shows how much room the files take that RuneScape downloaded, and can clear them.
+- **A shortcut:** in **Settings**, **Characters**, click **Shortcut** next to a character and choose a client. It comes on
+  your desktop, or on Linux in your applications menu (not in the Flatpak). It only says which character to start: it
+  doesn't hold your login. You delete it like any other file: it stays when you remove the account from Lodestone.
+  Make it again after you move Lodestone itself.
+- **The menu of the icon:** right-click Lodestone in the Dock on a Mac while it is open, or next to the clock on Windows
+  when it stays in the system tray. Your groups and characters are in that menu.
 
-On macOS and Windows, a click on a running game brings its window to the front: under **Running now**, or below the
-character in Quick launch.
+### Opening, closing and updates
 
-In **Settings**, **Startup and closing**, you can let Lodestone open by itself when you sign in to your computer. On
-Windows it can also stay in the system tray when you close it: its icon is then always next to the clock. Click it to
-open Lodestone again, or right-click it to quit.
+- **With your computer:** in **Settings**, **Startup and closing**, you can let Lodestone open by itself when you sign in to
+  your computer.
+- **In the system tray:** on Windows it can also stay there when you close it, with its icon next to the clock. Click it to
+  open Lodestone again, or right-click it to quit.
+- **Updates of your games:** Lodestone downloads them while it is open, so that Play doesn't have to. It waits while you
+  play. **Settings**, **General** shows how it goes and switches it off.
+
+### RuneScape
+
+- **The plugin test world:** on the tab **RuneScape**, **World** has Jagex's worlds for trying plugins that aren't finished.
+  They have a save of their own. Only Play next to that choice goes there, until you close Lodestone; everything else
+  starts the live game.
+- **Room on your disk:** **Settings**, **RuneScape** shows how much the files take that RuneScape downloaded, and can clear
+  them.
+
+### Old School
+
+**Settings**, **Old School** opens the folder with your RuneLite screenshots, and the one with RuneLite's own logs. You also
+set how much memory RuneLite gets there, and more: see [Settings for RuneLite and launch commands](docs/settings.md).
+
+## How it looks
+
+You choose that in **Settings**, under **Makeover Mage**: click what you want to change in the small Lodestone there.
+
+![Makeover Mage in the settings: a small Lodestone with the red banner of Zamorak, and below it the banners to choose from](docs/makeover-mage.png)
+
+- **A banner** next to Play, out of 88: that of a god or another power, an elven clan, a vampyre house or a goblin tribe.
+  With **Colours** on **Full** the whole window takes its colours.
+- **The wall behind it** is smooth, of stone or rough, or a background of your choice.
+- **The Play button** wears with use: a little with every game you start, until it is new again next month. You can also
+  choose how fast that goes, or one look that stays, from new to old.
+- **The theme** is that of RuneScape, as above, or of Old School:
+
+<img src="docs/full-view-old-school.png" width="720" alt="Lodestone in the Old School theme: darker, with the small letters of that game, and the menu of the characters of three accounts open">
 
 ## Steam and controllers
 
 **Settings**, **Startup and closing** has **Add to Steam**. Close Steam first: it would undo the change. Then Lodestone is in
-your library, also on a Steam Deck (add it in desktop mode). The same button removes it. Add it again after you move
-Lodestone, and remove it there before you uninstall Lodestone. In Lodestone's Flatpak, and with Steam as a Flatpak, the button isn't there; in Steam itself, **Add a Non-Steam
-Game** does the same.
+your library, also on a Steam Deck (add it in desktop mode). The same button removes it.
+
+- Add it again after you move Lodestone, and remove it there before you uninstall Lodestone.
+- In Lodestone's Flatpak, and with Steam as a Flatpak, the button isn't there. In Steam itself, **Add a Non-Steam Game** does
+  the same.
 
 With a controller, the arrows or the left stick move, **A** chooses, **B** goes back, **X** stops a game after a question, and
-**Y** opens Settings. Those are the places of the buttons on an Xbox controller. It only works while Lodestone's own window
-is in front; in a game, Steam or the game handles the controller. You can switch it off on the same page.
+**Y** opens Settings. Those are the places of the buttons on an Xbox controller.
+
+<img src="docs/controller.png" width="540" alt="The bottom of Quick launch with a controller: a white line around the chosen button, and a bar that says what A, X and Y do">
+
+It only works while Lodestone's own window is in front; in a game, Steam or the game handles the controller. You can switch
+it off on the same page.
 
 ## Graphics cards
 
@@ -192,19 +240,6 @@ have; without it the page says so.
 
 With an NVIDIA card on Wayland there is also Jagex's own fix for a RuneScape that is very slow or finds no graphics card.
 In the Flatpak the page tells you when NVIDIA's driver for it is missing, with the command to install it.
-
-## Settings for RuneLite and launch commands
-
-In **Settings**, under **Old School** and **RuneScape**:
-
-- **Game client** chooses between RuneLite, HDOS and Jagex's official client for Old School (Windows and Mac). The same
-  buttons are below Play.
-- **Configure RuneLite** opens RuneLite's own launch options for all accounts, such as memory, scale and safe mode.
-- **Your own RuneLite jar** starts a RuneLite that you built yourself (Windows and Linux). Lodestone can't check
-  that file, and it gets your login, so only use one that you trust.
-- **Launch command** starts a game through another program, as in Steam. `%command%` stands for the game:
-  `gamemoderun mangohud %command%`, or `NAME=value %command%` to set a variable. Put a path with spaces in double
-  quotes. No shell reads the text, so things like `&&` don't work. That program can use your login too.
 
 ## How safe the saved logins are
 
@@ -223,11 +258,6 @@ This is about the *saved* logins. A game that is running has the login of its se
 clients only take it in a way that other programs of the same user can read, on a Mac too. Such a program could also
 change your launch command. So on every system: a malicious program that already runs as you can play as you.
 
-HDOS is an exception while it starts: it gets the login of that session from a file in Lodestone's folder that only your
-user can open. Without it, HDOS would show the login where other users may read it. Lodestone removes the file some
-seconds after HDOS's launcher ends, or at its next start when you closed Lodestone in between. HDOS's Java writes no
-crash reports, because the login would be in them.
-
 Lodestone sends no usage data. It talks only to:
 
 | Who | For what |
@@ -244,94 +274,32 @@ Lodestone sends no usage data. It talks only to:
 Like any website, these see your internet address, but no account details with the
 news. The games connect to their own servers.
 
-## Where the games come from
-
-| | RuneLite | RuneScape 3 | Official Old School client |
-|---|---|---|---|
-| Windows | RuneLite's official jar (GitHub) and a Java 17 (Adoptium), checked against their published checksums, about 48 MB | Jagex's own download, must be signed by Jagex Limited, about 6 MB | The same, about 20 MB. It comes with a library that must be signed by Discord Inc. |
-| Linux | The same | Jagex's AppImage, must be signed with Jagex's key, about 8 MB | Jagex doesn't make it for Linux |
-| macOS | RuneLite's official `.dmg` (GitHub), checked against its published checksum and signature, about 43 MB | Jagex's own download, must be signed by Jagex, about 15 MB | The same, about 20 MB |
-
-Every file is checked again before each launch. RuneLite is updated at most once
-a day, Jagex's own clients at every launch. A RuneLite you installed yourself is
-left alone, but its settings in your home folder are shared with your accounts.
-
-On a Mac, RuneLite, HDOS and the official Old School client run from a copy for each character, in `characters` in
-Lodestone's settings folder. The Dock shows one icon for all windows of the same app, and this way each game keeps its
-own. The copies share their space on the disk with the original, and go away with the character.
-
-**HDOS** is made by others and is closed source. Lodestone downloads its launcher (`cdn.hdos.dev`, under 1 MB) and only
-starts it when it is exactly the one that Lodestone knows. That launcher downloads the game itself, about 420 MB, which
-Lodestone doesn't check. HDOS runs with a Java 17 (Adoptium), the same one as RuneLite on Windows and Linux, and about
-43 MB on a Mac, where Lodestone makes an app around it, with the icon that HDOS downloaded. Lodestone doesn't put your login on HDOS's command line, where other programs could read it.
-
-RuneScape's launcher downloads the game itself, about 35 MB, and does so for each character. The data of the game,
-several GB, stays in `Jagex` in your home folder, for all characters. You can close Lodestone while you play. But
-when you also quit "Lodestone" in the background from the Dock, macOS ends RuneScape's launcher, and then RuneScape
-closes itself. With two RuneScapes open, macOS may say that the second one quit unexpectedly when you
-close it. That is a mistake in the game: it happens with Jagex's own launcher too, and you lose nothing by it.
-
-## Where things are
-
-| | Windows | Linux | macOS |
-|---|---|---|---|
-| Settings | `%LOCALAPPDATA%\Lodestone` | `~/.config/lodestone` | `~/Library/Application Support/Lodestone` |
-| Games and Java | `%LOCALAPPDATA%\Lodestone\games` | `~/.local/share/lodestone/games` | the same folder |
-| Logins | `%LOCALAPPDATA%\Lodestone\accounts` | password store, with one empty item that checks whether it can save | login keychain |
-
-The Flatpak keeps everything except the logins in `~/.var/app/io.github.extreme_hunt.lodestone`: the settings in
-`config/lodestone`, the games in `data/lodestone/games`, and what RuneLite, HDOS and RuneScape keep in your home folder
-in `data/lodestone/home`.
-
-Small copies of news pictures are kept for 30 days: in `cache` in the settings folder
-on Windows, in `~/.cache/lodestone` on Linux, and in `~/Library/Caches/Lodestone` on
-macOS. You can delete them at any time. That also goes for `backgrounds` in the settings folder, with your own background
-and the official ones that you used.
-
-HDOS keeps its game and settings in `hdos` in your home folder, for all accounts, and some small files next to it. For
-other plugins per character, make a profile in HDOS and set it as that character's default.
-
-All accounts use your normal RuneLite folder, `.runelite` in your home folder, so they share plugins, settings and
-launch options. For other plugins per character, link a RuneLite profile to that character.
-
-Up to version 0.5.0 every account after the first had its own folder, in `Games/Jagex-Profiles` in your home folder.
-Lodestone doesn't use those any more, but they are still there. To take a profile along, import it in RuneLite: its file
-is in `.runelite/profiles2` of the old folder.
-
-Shortcuts are on your desktop, and on Linux in `~/.local/share/applications`, with names that start with `lodestone-start`.
-Removing Lodestone leaves those on your desktop: delete them yourself.
-
-On Windows, the graphics card that you chose for games is in Windows' own list, under Settings, Display, Graphics. To clear it,
-choose **Let the system choose** in Lodestone and start a game once.
-
-Removing Lodestone keeps all of this, also the logins. To sign out, remove your accounts in Lodestone first, with
-an internet connection: Lodestone tells you when Jagex couldn't be told. KeePassXC moves removed logins to its
-recycle bin, so empty that too. On a Mac,
-also switch off "Start Lodestone when you sign in to your computer" before you move Lodestone to the Bin.
-
 ## When something goes wrong
 
+When a game stops by itself, Lodestone says so. **See what happened** shows what is known about it, and the log of that game:
+
+<img src="docs/what-happened.png" width="720" alt="What happened: RuneLite ran out of memory, with a button to give it more, a button to play again, and its log">
+
+- You find the logs of your last 10 games in **Settings**, **Old School** or **RuneScape**, under **Logs**. Once a game has
+  ended, your login isn't in its log, but names can be: look through it before you share it. Removing an account also
+  removes the logs of its characters.
+- When a game hangs, [stop it](#running-games).
 - Lodestone says what it couldn't do at the bottom of its window. Errors stay until
   you close them or start something else.
-- `log.txt` in the settings folder has the cause of what went wrong, without your logins or account names. It stays
-  on your computer and is at most 200 KB. Look through it before you add it to a report.
-- When a game stops by itself, Lodestone says so. **See what happened** shows what is known about it and the log of that
-  game. You find the logs of your last 10 games in **Settings**, **Old School** or **RuneScape**, under **Logs**; they are in
-  `logs` in the settings folder. Once a game has ended, your login isn't in its log, but names can be: look through it before you share it.
-  Removing an account also removes the logs of its characters.
-- When a game hangs, stop it with the cross under **Running now** on Home, which has every running game, or with
-  **Stop** below the character in Quick launch.
+- `log.txt` in the [settings folder](docs/files.md#where-things-are) has the cause of what went wrong, without your logins
+  or account names. It stays on your computer and is at most 200 KB. Look through it before you add it to a report.
 - Ctrl (on a Mac Cmd) and + make everything in the window larger, with - smaller.
-- RuneLite's own logs are in `.runelite/logs` in your home folder.
 - Settings file damaged: Lodestone names the file. Delete it and add the accounts again.
 - Overlays that work through `LD_PRELOAD` don't reach the games on Linux:
   Lodestone removes it, since it can load any code into them.
 - Anything else: [report it](https://github.com/Extreme-Hunt/lodestone/issues). Leave out your logins and
   character names.
 
-## Building and changing it
+## More
 
-See [Developing Lodestone](docs/developing.md).
+- [Where the games come from, and where files are](docs/files.md)
+- [Settings for RuneLite and launch commands](docs/settings.md)
+- [Building and changing Lodestone](docs/developing.md)
 
 ## Licence
 

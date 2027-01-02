@@ -13,7 +13,7 @@ fn of(client: Client, sub: &str, character: &str) -> Start {
     }
 }
 
-fn evening() -> Group {
+pub(super) fn evening() -> Group {
     Group {
         name: "Evening".into(),
         starts: vec![

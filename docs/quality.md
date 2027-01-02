@@ -23,7 +23,7 @@ When two of these pull in different directions, the higher one wins.
 | Data | A file is replaced in one step. Stopping at any moment leaves the old or the new one. Files of 0.5.0 still load | tests |
 | Security | No login in a command line, an environment that others can read, a log or an error text. Every download over HTTPS, limited in size, and checked before it runs | tests, review |
 | Privacy | No usage data, no account names or logins in `log.txt`. The README names every address that Lodestone contacts | search |
-| Data that stays | The README says what is kept, where, and how to remove it. Nothing of a removed account stays behind | tests |
+| Data that stays | `docs/files.md` says what is kept, where, and how to remove it. Nothing of a removed account stays behind | tests |
 | Supply chain | No known vulnerability in a dependency that is used. No unused dependency. Licences fit GPL-3.0-or-later. Actions pinned by commit | `cargo audit`, `cargo machete`, `packaging/licences` |
 | Misuse | At most one start per click, for a group one for each of its characters. No polling faster than once a minute, except of the servers: every 30 seconds around announced work, and for the first 2 minutes without an answer | review |
 | Speed | A frame without changes costs no redraw. Opens within 2 seconds. A start checks files in under 2 seconds | measuring |

@@ -49,7 +49,7 @@ opens Sign "$PICTURES/sign-in.png" 25 flatpak run --filesystem="$DIST:ro" --comm
 [[ "$result" == *WebKitNetworkProcess*WebKitWebProcess* ]] || fail "WebKit doesn't work: $result"
 say "the sign-in window opens"
 
-[[ -f ~/.var/app/$ID/config/lodestone/lock ]] || fail "its files aren't where the README says"
+[[ -f ~/.var/app/$ID/config/lodestone/lock ]] || fail "its files aren't where docs/files.md says"
 flatpak uninstall --user --noninteractive --delete-data "$ID"
 [[ ! -e ~/.var/app/$ID ]] || fail "files stay behind"
 [[ ! -e ~/.config/lodestone && ! -e ~/.runelite ]] || fail "it writes outside its sandbox"

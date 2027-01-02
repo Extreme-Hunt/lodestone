@@ -158,4 +158,6 @@
      themselves, all fixed
    - [x] Round 7: seven reviewers, nothing critical or important, 3 small points (starting by itself from an AppImage
      that unpacks itself, the launch mode FORK, an error code when such an AppImage closes) and a detail, all fixed
+   - [x] Round 8: seven reviewers, nothing critical or important, 3 small points (an own RuneLite client with FORK,
+     signing in from an AppImage unpacked by hand, the down key on a button of Quick launch) and a detail, all fixed
    - [ ] Further rounds, until one finds nothing real

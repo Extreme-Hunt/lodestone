@@ -1255,6 +1255,22 @@ fn moving_does_not_change_who_plays() {
 }
 
 #[test]
+fn a_press_moves_a_button_of_quick_launch_one_place() {
+    let mut w = Window::new().with_accounts();
+    open_settings(&mut w, "Quick launch");
+    let moved = |w: &mut Window, key| {
+        w.press(key);
+        all_grips(w)
+    };
+    w.click("Move RuneLite, 1 of 4");
+    let down = ["HDOS, 1", "RuneLite, 2", "Old School, 3", "RuneScape, 4"];
+    let names = |all: [&str; 4]| all.map(|one| format!("Move {one} of 4"));
+    assert_eq!(moved(&mut w, Key::ArrowDown), names(down));
+    let up = ["RuneLite, 1", "HDOS, 2", "Old School, 3", "RuneScape, 4"];
+    assert_eq!(moved(&mut w, Key::ArrowUp), names(up));
+}
+
+#[test]
 fn arrow_keys_walk_past_the_grips_and_move_nothing() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "Characters");

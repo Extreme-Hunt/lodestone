@@ -10,6 +10,7 @@ use eframe::egui::{
 use super::app::LodestoneApp;
 use super::{theme, widgets};
 use crate::auth::api::Character;
+use crate::clients::Client;
 use crate::settings::AccountEntry;
 
 /// How close to the edge of a list a drag makes it scroll.
@@ -206,9 +207,16 @@ impl LodestoneApp {
         }
     }
 
-    /// The grip of a client in the settings of Quick launch.
-    pub(super) fn client_grip(&mut self, ui: &mut Ui, order: &Order, rect: Rect, at: usize) {
-        let all = self.prefs.clients_in_order();
+    /// The grip of the client at `at` in the settings of Quick launch. `all` is
+    /// what is drawn: one that was moved is elsewhere in the choices already.
+    pub(super) fn client_grip(
+        &mut self,
+        ui: &mut Ui,
+        order: &Order,
+        rect: Rect,
+        all: &[Client],
+        at: usize,
+    ) {
         let name = all[at].name();
         if let Some(to) = order.grip(ui, rect, (name, name), (at, all.len())) {
             self.move_client(name, to);

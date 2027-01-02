@@ -239,6 +239,25 @@ fn rows_that_become_one_dont_make_a_click_start_another_character() {
 }
 
 #[test]
+fn a_sign_in_that_ends_under_the_mouse_starts_no_game() {
+    let mut w = quick_launch(SIZE);
+    let mut all = many();
+    all.truncate(1);
+    all[0].characters.truncate(1);
+    let signed_in = all.clone();
+    all[0].needs_sign_in = true;
+    w.tell([Event::AccountsChanged(all)]);
+    w.settle();
+    pass(&mut w, 1.0);
+    w.harness.hover_at(egui::pos2(5.0, 300.0));
+    w.events.send(Event::AccountsChanged(signed_in)).unwrap();
+    pass(&mut w, 0.1);
+    let at = place(&w, "Play RuneLite as Character 1");
+    click(&mut w, at);
+    assert!(w.commands.try_recv().is_err());
+}
+
+#[test]
 fn a_button_that_gets_another_meaning_is_clicked_once() {
     let mut w = Window::with_update();
     let at = place(&w, "Update Lodestone and open it again");

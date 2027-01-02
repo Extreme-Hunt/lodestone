@@ -402,7 +402,8 @@ impl LodestoneApp {
         ));
         let shown = before.simple_clients();
         let mut order = Order::new("buttons");
-        for (at, client) in before.clients_in_order().into_iter().enumerate() {
+        let all = before.clients_in_order();
+        for (at, &client) in all.iter().enumerate() {
             let text = match client {
                 Client::OldSchool => "Old School official client",
                 _ => client.name(),
@@ -417,7 +418,7 @@ impl LodestoneApp {
             let line = row.inner.rect;
             let line = line.with_max_x(line.right() + GRIP);
             order.add(client.name(), line);
-            self.client_grip(ui, &order, line.with_min_x(line.right() - GRIP), at);
+            self.client_grip(ui, &order, line.with_min_x(line.right() - GRIP), &all, at);
         }
         self.finish_clients(ui, &order);
         ui.add_space(4.0);

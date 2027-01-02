@@ -129,9 +129,9 @@ impl LodestoneApp {
     /// At the end of every frame. `top` is where the part below the bars starts.
     pub(super) fn look_for_changes(&self, ctx: &Context, top: f32) {
         let rows = self.shown_accounts().into_iter().map(|account| {
-            // Instead of them there can be a line that says why not.
-            let characters = account.characters.len().max(1);
-            if account.needs_sign_in { 1 } else { characters }
+            // Instead of them there can be a line with the sign-in.
+            let characters = account.characters.len();
+            if account.needs_sign_in { 0 } else { characters }
         });
         let shown = Shown {
             top,

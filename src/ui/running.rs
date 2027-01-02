@@ -151,7 +151,10 @@ impl LodestoneApp {
             let Some(game) = self.running.iter().find(|game| game.id == id) else {
                 continue;
             };
+            let top = ui.cursor().top();
             let (wants_front, wants_stop) = running_row(ui, game);
+            let row = ui.cursor().with_min_y(top).with_max_y(top + ROW);
+            self.pad.games_in(ui, row, (!game.stopping).then_some(id));
             if let Some(front) = game.front.clone().filter(|_| wants_front) {
                 shown = Some((game.client, front));
             }
@@ -183,10 +186,15 @@ impl LodestoneApp {
         self.remember_click(ui.ctx());
         let button = ui.make_persistent_id(("stop", key));
         let by_keyboard = ui.memory(|memory| memory.has_focus(button));
+        self.ask_to_stop_from(games, by_keyboard.then_some(button));
+    }
+
+    /// `back` gets the keyboard after the question, which takes it then.
+    pub(super) fn ask_to_stop_from(&mut self, games: Vec<u64>, back: Option<Id>) {
         self.asked_to_stop = Some(AskedToStop {
             games,
             group: None,
-            back: by_keyboard.then_some(button),
+            back,
             frames: 0,
         });
     }
@@ -295,18 +303,18 @@ impl LodestoneApp {
         (!self.is_second_click(ui.ctx())).then_some(answer)
     }
 
-    pub(super) fn answer_stop(&mut self, ui: &Ui, answer: Option<Answer>) {
+    pub(super) fn answer_stop(&mut self, ctx: &Context, answer: Option<Answer>) {
         let Some(answer) = answer else { return };
         let Some(asked) = self.asked_to_stop.take() else {
             return;
         };
-        self.remember_click(ui.ctx());
+        self.remember_click(ctx);
         // After Stop, that is where it says "Stopping".
         if let Some(back) = asked.back {
-            ui.memory_mut(|memory| memory.request_focus(back));
+            ctx.memory_mut(|memory| memory.request_focus(back));
         }
         if matches!(answer, Answer::Stop) {
-            let now = ui.input(|i| i.time);
+            let now = ctx.input(|i| i.time);
             let games = self.running.iter_mut();
             for game in games.filter(|game| asked.games.contains(&game.id)) {
                 game.stopping = true;
@@ -391,7 +399,7 @@ impl LodestoneApp {
         let mut inside = ui.new_child(place);
         inside.spacing_mut().item_spacing.x = 8.0;
         let answer = self.stop_answers(&mut inside);
-        self.answer_stop(ui, answer);
+        self.answer_stop(ui.ctx(), answer);
     }
 }
 

@@ -82,7 +82,9 @@ impl LodestoneApp {
             row(ui, "Your characters appear here", theme::now().text, |ui| {
                 widgets::only_when(ui, self.can_act(), |ui| {
                     let text = "Sign in to Jagex";
-                    if widgets::button(ui, text, text).clicked() {
+                    let sign_in = widgets::button(ui, text, text);
+                    self.pad.can_start(sign_in.id);
+                    if sign_in.clicked() {
                         self.send(Task::Other, Command::AddAccount);
                     }
                 });
@@ -171,6 +173,7 @@ impl LodestoneApp {
                 false => (0.0, theme::now().weak_text),
             };
             let detail = (!running.is_empty()).then_some((&details[..], color, room));
+            let top = ui.cursor().top();
             let (below, shown) = row_with_detail(ui, name, theme::now().text, detail, |ui| {
                 // From the right.
                 for client in self.prefs.simple_clients().into_iter().rev() {
@@ -183,6 +186,8 @@ impl LodestoneApp {
                     self.start_button(ui, start, button, name);
                 }
             });
+            let row = ui.cursor().with_min_y(top).with_max_y(top + ROW);
+            self.pad.games_in(ui, row, stoppable.iter().copied());
             if can_stop {
                 let key = &character.account_id;
                 let place = below.with_min_x(below.right() - STOP + 8.0);
@@ -237,7 +242,7 @@ impl LodestoneApp {
         row_with_detail(ui, &question, theme::now().text, detail, |ui| {
             answer = self.stop_answers(ui);
         });
-        self.answer_stop(ui, answer);
+        self.answer_stop(ui.ctx(), answer);
     }
 
     /// The buttons of all characters are as wide, and make room for the longest
@@ -279,6 +284,12 @@ impl LodestoneApp {
         response.widget_info(|| WidgetInfo::labeled(Role::Button, works, &spoken));
         paint(ui, rect, &text, state, works, response.hovered(), progress);
         widgets::focus_ring(ui, &response);
+        if works && self.prefs.simple_clients().first() == Some(&start.client) {
+            self.pad.can_start(response.id);
+        }
+        if works && response.has_focus() {
+            self.pad.does(&spoken);
+        }
         if !works {
             response.on_hover_text(match state {
                 StartState::Starting(_) => &self.busy_text,

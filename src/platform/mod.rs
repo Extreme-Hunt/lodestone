@@ -26,10 +26,10 @@ pub use system::{
     LOGIN_START_MESSAGE, OLD_SCHOOL, QUITS_AT_ONCE, RS3_DOWNLOAD_SIZE, RS3_ENTRY, SHORTCUT,
     SHORTCUT_MADE, STARTUP_HINT, STORE_MESSAGE, app_id, cache_dir, create_file, create_private_dir,
     create_private_file, data_dir, games_home, graphics, has_rs3_open, has_shortcuts, is_crash,
-    is_injection_var, is_locked, is_updated_by_system, jagex_dir, java_can_read, local_day, login,
-    make_shortcut, old_school_installer, open_address, open_store, rs3_installer, run_helper,
-    settings_dir, show, startup, summon, system_launcher, tray, update, use_graphics,
-    wants_less_motion,
+    is_injection_var, is_locked, is_steam_open, is_updated_by_system, jagex_dir, java_can_read,
+    local_day, login, make_shortcut, old_school_installer, open_address, open_store, opened_file,
+    rs3_installer, run_helper, settings_dir, show, startup, steam_folders, summon, system_launcher,
+    tray, update, use_graphics, wants_less_motion,
 };
 
 #[cfg(test)]

@@ -56,7 +56,12 @@ fn three() -> [Game; 3] {
 }
 
 /// Adds a start with this log, and how it ended.
-fn logged(w: &Window, game: &mut Game, said: &str, ended: Option<(Ending, Option<Cause>)>) {
+pub(super) fn logged(
+    w: &Window,
+    game: &mut Game,
+    said: &str,
+    ended: Option<(Ending, Option<Cause>)>,
+) {
     let logs = Logs::new(w.dir.path().join("logs"), w.dir.path());
     let (sub, character) = game.of;
     let who = LaunchIdentity {

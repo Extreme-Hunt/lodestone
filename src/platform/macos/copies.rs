@@ -199,6 +199,10 @@ pub fn has_rs3_open(_files: &[PathBuf]) -> bool {
     runs("rs2client")
 }
 
+pub fn is_steam_open() -> bool {
+    runs("steam_osx")
+}
+
 /// Also when macOS doesn't tell.
 fn runs(name: &str) -> bool {
     let all = running();

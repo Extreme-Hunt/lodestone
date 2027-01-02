@@ -139,6 +139,25 @@ pub fn tray(dir: &Path, wake: impl Fn() + Clone + Send + Sync + 'static) -> Opti
 pub const SHORTCUT: &str = "Add to your applications menu, to start with";
 pub const SHORTCUT_MADE: &str = "It’s in your applications menu";
 
+/// None in the sandbox: what Steam would start there isn't in it.
+pub fn steam_folders() -> Vec<PathBuf> {
+    if flatpak::id().is_some() {
+        return vec![];
+    }
+    [".steam/steam", ".local/share/Steam"]
+        .map(|folder| games_home().join(folder))
+        .into()
+}
+
+/// What starts Lodestone, when `exe` is this program.
+pub fn opened_file(exe: &Path) -> Option<PathBuf> {
+    Some(appdir::file(exe))
+}
+
+pub fn is_steam_open() -> bool {
+    runs("steam")
+}
+
 /// The desktop's own menu isn't in the sandbox.
 pub fn has_shortcuts() -> bool {
     flatpak::id().is_none()

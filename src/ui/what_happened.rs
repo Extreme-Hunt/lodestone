@@ -339,7 +339,7 @@ impl LodestoneApp {
         let only_problems = self.history.only_problems;
         let wanted = |(kind, _): &&(Kind, String)| !only_problems || *kind != Kind::Plain;
         let shown: Vec<_> = log.lines.iter().filter(wanted).collect();
-        let keys = scroll_keys(ui, rect);
+        let keys = scroll_keys(ui, rect, &mut self.pad.scrolls);
         let inside = rect.shrink2(vec2(12.0, 8.0));
         let place = UiBuilder::new().id_salt((file, only_problems));
         ui.scope_builder(place.max_rect(inside), |ui| {
@@ -499,14 +499,15 @@ impl LodestoneApp {
 }
 
 /// How far to scroll a log for the keys that were pressed in it.
-fn scroll_keys(ui: &Ui, rect: Rect) -> Vec2 {
+fn scroll_keys(ui: &Ui, rect: Rect, has_focus: &mut bool) -> Vec2 {
     const STEP: f32 = 54.0;
     let id = ui.make_persistent_id("log");
     let area = ui.interact(rect, id, Sense::focusable_noninteractive());
     let name = "Log. Scroll with the arrow keys, Page Up, Page Down, Home and End";
     area.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
     widgets::focus_ring(ui, &area);
-    if !area.has_focus() {
+    *has_focus = area.has_focus();
+    if !*has_focus {
         return Vec2::ZERO;
     }
     let arrows = EventFilter {

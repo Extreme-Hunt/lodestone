@@ -18,7 +18,7 @@ mod verify;
 use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
-pub use copies::has_rs3_open;
+pub use copies::{has_rs3_open, is_steam_open};
 pub use front::{close_windows, programs, show};
 pub use rs3_game::run_helper;
 pub use shortcut::make as make_shortcut;
@@ -131,6 +131,16 @@ pub fn games_home() -> PathBuf {
 /// Where Jagex's games keep their files.
 pub fn jagex_dir() -> PathBuf {
     games_home().join("Jagex")
+}
+
+pub fn steam_folders() -> Vec<PathBuf> {
+    vec![games_home().join("Library/Application Support/Steam")]
+}
+
+/// What starts Lodestone, when `exe` is this program.
+/// `None` in a place where it doesn't stay.
+pub fn opened_file(exe: &Path) -> Option<PathBuf> {
+    app_of(exe).ok().map(|_| exe.to_owned())
 }
 
 /// In front of the clients for a shortcut, and after one was made.

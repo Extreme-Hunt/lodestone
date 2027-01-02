@@ -139,3 +139,12 @@
    - [x] README and its picture, CHANGELOG and smoke test
    - [x] Review: one reviewer, nothing important, 2 minor points fixed
    - [ ] Tried by hand (smoke test P58)
+19. **Steam and controllers**: [design](plans/2027-01-02-steam-and-controller-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] Adding to Steam
+   - [x] The controller, and the bar in Quick launch
+   - [x] Packages, README, CHANGELOG and smoke test
+   - [x] Review: one reviewer, 5 important and 7 small points, all fixed
+   - [x] Second round: 3 important points about the controller, all fixed
+   - [x] Third check of those fixes: 1 important and 5 small points; all but one fixed (a frame longer than a tenth of a second)
+   - [ ] Tried by hand (smoke test P83 to P86)

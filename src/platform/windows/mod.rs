@@ -36,7 +36,8 @@ use windows_sys::Win32::Globalization::{
     CP_ACP, CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
@@ -146,6 +147,21 @@ pub fn data_dir() -> PathBuf {
 
 pub fn cache_dir() -> PathBuf {
     base_dir().join("cache")
+}
+
+/// Where the user has installed it.
+pub fn steam_folders() -> Vec<PathBuf> {
+    let folder = registry::text(r"Software\Valve\Steam", "SteamPath".as_ref());
+    folder.map(PathBuf::from).into_iter().collect()
+}
+
+pub fn is_steam_open() -> bool {
+    runs("steam.exe")
+}
+
+/// What starts Lodestone, when `exe` is this program.
+pub fn opened_file(exe: &Path) -> Option<PathBuf> {
+    Some(exe.to_owned())
 }
 
 /// In front of the clients for a shortcut, and after one was made.
@@ -262,17 +278,44 @@ pub fn detach(cmd: &mut Command) {
 
 const DETACHED: u32 = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
 
-/// Lets a program go on that was started with `CREATE_SUSPENDED`. It has one
-/// thread then, which Rust doesn't give us.
-fn resume(program: u32) -> std::io::Result<()> {
+/// All threads or programs of this moment.
+fn list(kind: u32) -> std::io::Result<OwnedHandle> {
     // SAFETY: a new handle that nothing else closes, unless it is invalid.
-    let all = unsafe {
-        let all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    unsafe {
+        let all = CreateToolhelp32Snapshot(kind, 0);
         if all == INVALID_HANDLE_VALUE {
             return Err(std::io::Error::last_os_error());
         }
-        OwnedHandle::from_raw_handle(all)
+        Ok(OwnedHandle::from_raw_handle(all))
+    }
+}
+
+/// Whether a program with this name runs. Also when Windows doesn't tell.
+fn runs(name: &str) -> bool {
+    let Ok(all) = list(TH32CS_SNAPPROCESS) else {
+        return true;
     };
+    let mut program = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a valid handle, and `program` says its own size.
+    let mut is_one = unsafe { Process32FirstW(all.as_raw_handle(), &mut program) };
+    while is_one != 0 {
+        let this = program.szExeFile.split(|unit| *unit == 0).next();
+        if String::from_utf16_lossy(this.unwrap_or_default()).eq_ignore_ascii_case(name) {
+            return true;
+        }
+        // SAFETY: as above.
+        is_one = unsafe { Process32NextW(all.as_raw_handle(), &mut program) };
+    }
+    false
+}
+
+/// Lets a program go on that was started with `CREATE_SUSPENDED`. It has one
+/// thread then, which Rust doesn't give us.
+fn resume(program: u32) -> std::io::Result<()> {
+    let all = list(TH32CS_SNAPTHREAD)?;
     let mut thread = THREADENTRY32 {
         dwSize: size_of::<THREADENTRY32>() as u32,
         ..Default::default()
@@ -555,6 +598,13 @@ pub fn old_school_installer(stopper: &Stopper) -> Option<Box<dyn Rs3Installer>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_that_runs_is_found() {
+        let ours = std::env::current_exe().unwrap();
+        assert!(runs(ours.file_name().unwrap().to_str().unwrap()));
+        assert!(!runs("a-program-that-nobody-has.exe"));
+    }
 
     #[test]
     fn a_file_that_runescape_uses_is_open() {

@@ -60,10 +60,10 @@ if [[ -f "$HERE/lodestone" ]]; then
 $missing"
 else
     command -v cargo >/dev/null || fail "Rust is not installed. Get it from https://rustup.rs"
-    if ! command -v cc >/dev/null || ! pkg-config --exists webkit2gtk-4.1 gtk+-3.0 2>/dev/null || ! has_xkb; then
+    if ! command -v cc >/dev/null || ! pkg-config --exists webkit2gtk-4.1 gtk+-3.0 libudev 2>/dev/null || ! has_xkb; then
         fail "missing libraries. Install them first:
-  Debian, Ubuntu: sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-x11-0
-  Fedora:         sudo dnf install gcc pkgconf webkit2gtk4.1-devel gtk3-devel libxkbcommon-x11
+  Debian, Ubuntu: sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libudev-dev libxkbcommon-x11-0
+  Fedora:         sudo dnf install gcc pkgconf webkit2gtk4.1-devel gtk3-devel systemd-devel libxkbcommon-x11
   Arch:           sudo pacman -S base-devel webkit2gtk-4.1 gtk3 libxkbcommon-x11"
     fi
 

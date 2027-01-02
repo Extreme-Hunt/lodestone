@@ -228,6 +228,7 @@ impl LodestoneApp {
         let wear = self.wearing.shown;
         paint_play(ui, rect, &text, works || ours, is_hot, progress, wear);
         widgets::focus_ring(ui, &response);
+        self.pad.can_start(response.id);
         if !works {
             response.on_hover_text(match play {
                 _ if ours => &self.busy_text,

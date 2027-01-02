@@ -30,7 +30,10 @@ impl LodestoneApp {
         let mut close = false;
         Area::new(egui::Id::unique("message"))
             .order(Order::Tooltip)
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -24.0 - self.crash_height))
+            .anchor(
+                Align2::CENTER_BOTTOM,
+                vec2(0.0, -24.0 - self.bottom - self.crash_height),
+            )
             .show(ctx, |ui| {
                 let shadow = ui.visuals().popup_shadow;
                 let frame = widgets::plate().inner_margin(egui::Margin::symmetric(18, 10));
@@ -91,7 +94,7 @@ impl LodestoneApp {
         let mut close = false;
         let shown = Area::new(egui::Id::unique("crash"))
             .order(Order::Foreground)
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -24.0))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -24.0 - self.bottom))
             .show(ctx, |ui| {
                 let frame = widgets::plate().inner_margin(egui::Margin::symmetric(18, 12));
                 let frame = frame.stroke(Stroke::new(2.0, theme::now().warn));

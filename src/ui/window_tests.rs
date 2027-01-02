@@ -40,6 +40,7 @@ use crate::feeds::news::Post;
 use crate::feeds::update::Version;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 use crate::feeds::{servers, update};
+use crate::gamepad::{Gamepad, Press};
 use crate::gods::{God, GodStyle, GodWall};
 use crate::graphics::Found;
 use crate::play_button::{Look, PlayButton, Renewal, Speed};
@@ -47,6 +48,7 @@ use crate::preferences::{Background, Chosen, Lost, Preferences, Theme};
 use crate::settings::AccountEntry;
 use crate::shortcut::Wish;
 use crate::startup::Startup;
+use crate::steam::Steam;
 use crate::tray::{Asked, Offer, Tray};
 use crate::update::{Update, UpdateError, Updater};
 
@@ -122,9 +124,11 @@ impl Web for FakeWeb {
 mod graphics;
 mod groups;
 mod outside;
+mod pad;
 mod ready;
 mod runescape;
 mod running;
+mod steam;
 
 const TOTAL: &str = "jQuery000000000000000_0000000000(131782);";
 
@@ -147,12 +151,14 @@ struct Window {
     graphics: Arc<Mutex<Found>>,
     startup: FakeStartup,
     tray: FakeTray,
+    gamepad: FakeGamepad,
     made: Made,
     updater: Arc<FakeUpdater>,
     reopen: Reopen,
     stopper: Stopper,
     /// Started by something else.
     has_rs3_open: Arc<AtomicBool>,
+    has_steam_open: Arc<AtomicBool>,
     /// What the calendar says.
     today: Rc<Cell<i64>>,
     dir: TempDir,
@@ -230,6 +236,20 @@ impl Tray for FakeTray {
     }
 }
 
+/// Whether it listens, and what is pressed.
+#[derive(Clone, Default)]
+struct FakeGamepad(Arc<AtomicBool>, Arc<Mutex<Vec<Press>>>);
+
+impl Gamepad for FakeGamepad {
+    fn listen(&mut self, on: bool) {
+        self.0.store(on, Ordering::SeqCst);
+    }
+    fn pressed(&mut self) -> Option<Press> {
+        let mut all = self.1.lock().unwrap();
+        (self.0.load(Ordering::SeqCst) && !all.is_empty()).then(|| all.remove(0))
+    }
+}
+
 /// The system's list, or an error for one that can't be changed.
 #[derive(Clone, Default)]
 struct FakeStartup(Arc<Mutex<bool>>, Arc<Mutex<bool>>);
@@ -278,6 +298,7 @@ impl Window {
         let opened: Arc<Mutex<Vec<String>>> = Arc::default();
         let graphics: Arc<Mutex<Found>> = Arc::default();
         let has_rs3_open = Arc::new(AtomicBool::new(false));
+        let has_steam_open = Arc::new(AtomicBool::new(false));
         let sources = Sources {
             web: Box::new(source),
             answers: {
@@ -293,6 +314,15 @@ impl Window {
                 let is_open = has_rs3_open.clone();
                 Box::new(move |_| is_open.load(Ordering::Relaxed))
             },
+            steam: Steam {
+                folders: vec![dir.path().join("Steam")],
+                exe: dir.path().join("Lodestone"),
+                settings: dir.path().to_owned(),
+                is_open: {
+                    let is_open = has_steam_open.clone();
+                    Box::new(move || is_open.load(Ordering::Relaxed))
+                },
+            },
             graphics: {
                 let graphics = graphics.clone();
                 Box::new(move || graphics.lock().unwrap().clone())
@@ -300,6 +330,7 @@ impl Window {
         };
         let startup = FakeStartup::default();
         let tray = FakeTray::default();
+        let gamepad = FakeGamepad::default();
         let made: Made = Arc::default();
         let updater = Arc::new(FakeUpdater::default());
         let reopen = Reopen::default();
@@ -319,6 +350,7 @@ impl Window {
             has_graphics: true,
             startup: Box::new(startup.clone()),
             tray: Some(Box::new(tray.clone())),
+            gamepad: Box::new(gamepad.clone()),
             wish: None,
             shortcuts: {
                 let made = made.clone();
@@ -361,11 +393,13 @@ impl Window {
             graphics,
             startup,
             tray,
+            gamepad,
             made,
             updater,
             reopen,
             stopper,
             has_rs3_open,
+            has_steam_open,
             today,
             dir,
         };

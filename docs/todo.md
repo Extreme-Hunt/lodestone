@@ -160,4 +160,6 @@
      that unpacks itself, the launch mode FORK, an error code when such an AppImage closes) and a detail, all fixed
    - [x] Round 8: seven reviewers, nothing critical or important, 3 small points (an own RuneLite client with FORK,
      signing in from an AppImage unpacked by hand, the down key on a button of Quick launch) and a detail, all fixed
+   - Known and left, from the AppImage's own way of unpacking: two shortcuts that are clicked within a second or so on a
+     system where the AppImage unpacks itself can get in each other's way, so that one doesn't start. Clicking again works
    - [ ] Further rounds, until one finds nothing real

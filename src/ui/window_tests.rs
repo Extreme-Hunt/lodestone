@@ -1258,16 +1258,17 @@ fn moving_does_not_change_who_plays() {
 fn a_press_moves_a_button_of_quick_launch_one_place() {
     let mut w = Window::new().with_accounts();
     open_settings(&mut w, "Quick launch");
-    let moved = |w: &mut Window, key| {
-        w.press(key);
-        all_grips(w)
-    };
-    w.click("Move RuneLite, 1 of 4");
-    let down = ["HDOS, 1", "RuneLite, 2", "Old School, 3", "RuneScape, 4"];
-    let names = |all: [&str; 4]| all.map(|one| format!("Move {one} of 4"));
-    assert_eq!(moved(&mut w, Key::ArrowDown), names(down));
-    let up = ["RuneLite, 1", "HDOS, 2", "Old School, 3", "RuneScape, 4"];
-    assert_eq!(moved(&mut w, Key::ArrowUp), names(up));
+    // Jagex's own client for Old School isn't there on Linux.
+    let before = all_grips(&w);
+    let count = before.len();
+    assert!(count >= 3);
+    let first_two = |w: &Window| all_grips(w)[..2].to_vec();
+    w.click(&format!("Move RuneLite, 1 of {count}"));
+    w.press(Key::ArrowDown);
+    let moved = ["HDOS, 1", "RuneLite, 2"].map(|one| format!("Move {one} of {count}"));
+    assert_eq!(first_two(&w), moved);
+    w.press(Key::ArrowUp);
+    assert_eq!(all_grips(&w), before);
 }
 
 #[test]

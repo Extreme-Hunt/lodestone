@@ -3,16 +3,28 @@
 use std::io::{Error, Result};
 use std::path::Path;
 
-use super::{appdir, entry, menu_dir};
+use super::{appdir, entry, icon_file, menu_dir};
 use crate::shortcut::{START, Wish};
 
 /// `exe` is this program. scripts/install-linux.sh removes it.
 /// Returns what it is called.
 pub fn make(exe: &Path, name: &str, wish: &Wish) -> Result<String> {
-    let menu = menu_dir(std::env::var_os("XDG_DATA_HOME"));
+    let data_home = std::env::var_os("XDG_DATA_HOME");
+    let menu = menu_dir(data_home.clone());
     let first = appdir::first_argument(exe);
     make_in(&menu, &appdir::file(exe), first, name, wish)?;
+    // Every other package puts it somewhere itself.
+    if appdir::libraries(exe).is_some()
+        && let Err(e) = add_icon(&icon_file(data_home))
+    {
+        crate::log::note("the icon of a shortcut", &e);
+    }
     Ok(name.to_owned())
+}
+
+fn add_icon(file: &Path) -> Result<()> {
+    std::fs::create_dir_all(file.parent().unwrap_or(file))?;
+    crate::files::replace(file, crate::ui::APP_ICON_PNG)
 }
 
 fn make_in(menu: &Path, exe: &Path, first: Option<&str>, name: &str, wish: &Wish) -> Result<()> {
@@ -38,6 +50,17 @@ mod tests {
         assert_eq!(menu, Path::new("/data/applications"));
         let home = std::env::home_dir().unwrap();
         assert_eq!(menu_dir(None), home.join(".local/share/applications"));
+    }
+
+    #[test]
+    fn the_icon_is_where_the_install_script_has_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = icon_file(Some(dir.path().into()));
+        add_icon(&file).unwrap();
+        assert!(image::open(&file).is_ok());
+        let script = include_str!("../../../scripts/install-linux.sh");
+        let place = file.strip_prefix(dir.path()).unwrap().to_str().unwrap();
+        assert!(script.contains(&format!("ICON=\"$DATA/{place}\"")));
     }
 
     #[test]

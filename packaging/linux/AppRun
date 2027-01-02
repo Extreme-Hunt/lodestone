@@ -5,7 +5,9 @@
 # the end: opening Lodestone a second time and closing that
 # one would take the files away from the first. So this moves them to a folder of
 # their own first.
-here="${0%/*}"
+# A link to this file may be what was opened.
+here="$(readlink -f "$0")"
+here="${here%/*}"
 case "$here" in
     */appimage_extracted_*) ;;
     *) unset LODESTONE_UNPACKED; exec "$here/usr/bin/lodestone" "$@" ;;

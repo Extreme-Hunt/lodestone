@@ -81,11 +81,15 @@ sha256sum --check --status <<<"$sum" || fail "the update isn't there"
 opens Lodestone "$PICTURES/updated.png" 1 "$APP"
 say "it updates"
 
+# Unpacked by hand, and through a link.
+su player -c "cd ~ && $APP --appimage-extract >/dev/null && ln -s squashfs-root/AppRun linked" || fail "unpacking by hand"
+unpacks="" opens Lodestone "$PICTURES/linked.png" 1 /home/player/linked
+say "it opens when unpacked by hand"
+
 # The page where signing in starts, opened as Lodestone does it. Nobody signs in.
 # The program that does so needs the same libraries; Lodestone doesn't pass them on.
-# Unpacked by hand, so without the variables of the AppImage.
+# From what was unpacked by hand, so without the variables of the AppImage.
 cat > /tmp/helper.sh <<EOF
-cd /home/player && "$APP" --appimage-extract >/dev/null
 export LD_LIBRARY_PATH=/home/player/squashfs-root/usr/lib/x86_64-linux-gnu
 exec "$DIST/sign_in_window" /home/player/squashfs-root/usr/bin/lodestone
 EOF

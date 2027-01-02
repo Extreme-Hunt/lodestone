@@ -994,7 +994,9 @@ impl Worker {
                 if new {
                     self.publish(&settings);
                 }
-                if result.is_ok() && is_as_usual.get() {
+                // It only looks once a day, which isn't what the user asked for.
+                let is_newest = new || !self.owed.borrow().contains(&client);
+                if result.is_ok() && is_as_usual.get() && is_newest {
                     self.is_newest(client, new);
                 }
                 result
@@ -3201,6 +3203,23 @@ mod tests {
         let mut s = Setup::new().with_account("session-1");
         s.launcher.steps = vec![Step::Note("using the old one".into())];
         assert!(!s.start().run(launch_rl()).contains(&newest));
+
+        // It may not have looked, and what the user asked for didn't work yet.
+        let stopper = Stopper::default();
+        let mut s = installed(JustTooLate(stopper.clone(), false.into()));
+        s.launcher.version = Some("1.0".into());
+        s.stopper = stopper.clone();
+        let launcher = s.launcher.clone();
+        let h = s.start();
+        stopper.make_room(None);
+        h.tx.send(Command::GetReady(Some(Client::RuneLite)))
+            .unwrap();
+        assert_eq!(h.ahead(Client::RuneLite), [ahead::State::Later]);
+        assert!(!h.run(launch_rl()).contains(&newest));
+        launcher.running.lock().unwrap().clear();
+        h.tx.send(Command::KeepReady(true)).unwrap();
+        h.ahead(Client::RuneLite);
+        assert_eq!(*launcher.looks.lock().unwrap(), [true]);
     }
 
     struct FailsAfter(Option<f32>, MakeRs3Error);

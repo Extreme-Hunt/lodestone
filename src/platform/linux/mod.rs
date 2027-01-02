@@ -247,6 +247,12 @@ fn menu_dir(data_home: Option<OsString>) -> PathBuf {
     xdg_base(data_home, ".local/share").join("applications")
 }
 
+/// Where the desktop looks for `Icon=lodestone`, as scripts/install-linux.sh
+/// has it.
+fn icon_file(data_home: Option<OsString>) -> PathBuf {
+    xdg_base(data_home, ".local/share").join("icons/hicolor/512x512/apps/lodestone.png")
+}
+
 pub fn settings_dir() -> PathBuf {
     xdg_dir(std::env::var_os("XDG_CONFIG_HOME"), ".config")
 }

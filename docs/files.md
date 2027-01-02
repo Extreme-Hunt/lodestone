@@ -22,7 +22,7 @@ Lodestone doesn't check. HDOS runs with a Java 17 (Adoptium), the same one as Ru
 43 MB on a Mac, where Lodestone makes an app around it, with the icon that HDOS downloaded. Lodestone doesn't put your login on HDOS's command line, where other programs could read it.
 
 RuneScape's launcher downloads the game itself, about 35 MB, and does so for each character. The data of the game,
-several GB, stays in `Jagex` in your home folder, for all characters. You can close Lodestone while you play. But
+several GB, stays in `Jagex` in your home folder (on Windows in `C:\ProgramData`), for all characters. You can close Lodestone while you play. But
 when you also quit "Lodestone" in the background from the Dock, macOS ends RuneScape's launcher, and then RuneScape
 closes itself. With two RuneScapes open, macOS may say that the second one quit unexpectedly when you
 close it. That is a mistake in the game: it happens with Jagex's own launcher too, and you lose nothing by it.

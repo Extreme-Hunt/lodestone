@@ -6,6 +6,7 @@ mod graphics;
 mod launch;
 pub mod login;
 mod registry;
+mod shortcut;
 mod startup;
 mod store;
 mod tray;
@@ -15,6 +16,7 @@ mod verify;
 pub use front::show;
 use front::{close_windows, programs};
 pub use graphics::{graphics, use_graphics};
+pub use shortcut::make as make_shortcut;
 pub use tray::summon;
 
 use std::ffi::OsString;
@@ -140,6 +142,14 @@ pub fn data_dir() -> PathBuf {
 
 pub fn cache_dir() -> PathBuf {
     base_dir().join("cache")
+}
+
+/// In front of the clients for a shortcut, and after one was made.
+pub const SHORTCUT: &str = "Put a shortcut on your desktop that starts";
+pub const SHORTCUT_MADE: &str = "It’s on your desktop";
+
+pub fn has_shortcuts() -> bool {
+    true
 }
 
 pub const HAS_TRAY: bool = true;

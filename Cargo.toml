@@ -49,6 +49,8 @@ security-framework = "3.7"
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.29.0", default-features = false }
+# For making shortcuts, which windows-sys can't. The sign-in window has it too.
+windows = { version = "0.62.2", default-features = false, features = ["std", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Globalization",

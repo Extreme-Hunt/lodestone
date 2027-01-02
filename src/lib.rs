@@ -16,6 +16,7 @@ pub mod play_button;
 pub mod preferences;
 pub mod secret;
 pub mod settings;
+pub mod shortcut;
 pub mod startup;
 pub mod store;
 pub mod tray;

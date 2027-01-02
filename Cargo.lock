@@ -2890,6 +2890,7 @@ dependencies = [
  "tray-icon",
  "ureq",
  "url",
+ "windows",
  "windows-sys 0.101.0",
  "winresource",
  "wry",

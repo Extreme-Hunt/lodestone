@@ -147,6 +147,15 @@ Do you often play with the same characters together? Click **Make a group** at t
 choose the client for each. The group gets a line at the top, with one button that starts them one after the other. Who
 already plays is skipped. When all of them play, the same button stops them, after a question.
 
+You can also start a game without Lodestone's window:
+
+- In **Settings**, **Characters**, click **Shortcut** next to a character and choose a client. That puts a shortcut on your
+  desktop, or on Linux in your applications menu (not in the Flatpak). It only says which character to start: it doesn't
+  hold your login. You delete it like any other file: it stays when you remove the account from Lodestone. Make it again
+  after you move Lodestone itself.
+- Right-click Lodestone's icon: in the Dock on a Mac while Lodestone is open, or next to the clock on Windows when it stays
+  in the system tray. Your groups and characters are in that menu.
+
 On macOS and Windows, a click on a running game brings its window to the front: under **Running now**, or below the
 character in Quick launch.
 
@@ -267,6 +276,9 @@ launch options. For other plugins per character, link a RuneLite profile to that
 Up to version 0.5.0 every account after the first had its own folder, in `Games/Jagex-Profiles` in your home folder.
 Lodestone doesn't use those any more, but they are still there. To take a profile along, import it in RuneLite: its file
 is in `.runelite/profiles2` of the old folder.
+
+Shortcuts are on your desktop, and on Linux in `~/.local/share/applications`, with names that start with `lodestone-start`.
+Removing Lodestone leaves those on your desktop: delete them yourself.
 
 On Windows, the graphics card that you chose for games is in Windows' own list, under Settings, Display, Graphics. To clear it,
 choose **Let the system choose** in Lodestone and start a game once.

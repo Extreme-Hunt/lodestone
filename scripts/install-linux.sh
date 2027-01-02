@@ -24,6 +24,8 @@ case "${1:-}" in
     --uninstall)
         rm -f "$BIN" "$ICON" "$ENTRY"
         rm -f "$CONFIG/autostart/lodestone.desktop"
+        # Shortcuts for characters.
+        rm -f "$DATA/applications/"lodestone-start-*.desktop
         # Only copies of news pictures.
         rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/lodestone"
         refresh_menu

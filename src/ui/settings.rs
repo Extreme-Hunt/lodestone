@@ -268,6 +268,7 @@ impl LodestoneApp {
         }
         self.starts_by_itself = None;
         self.forget_update();
+        self.outside.close();
         // They get another chance the next time.
         self.previews
             .retain(|_, preview| !matches!(preview, Picture::Failed));
@@ -354,12 +355,13 @@ impl LodestoneApp {
         let character = &account.characters[at];
         let (sub, id) = (&account.sub, &character.account_id);
         let is_shown = !self.prefs.is_hidden(sub, id);
+        let around = ui.available_rect_before_wrap();
+        let taken = GRIP + self.shortcut_width(ui);
         let row = ui.scope(|ui| {
-            ui.set_max_width(ui.available_width() - GRIP);
+            ui.set_max_width(ui.available_width() - taken);
             widgets::checkbox(ui, is_shown, character.name())
         });
-        let line = row.inner.rect;
-        let line = line.with_max_x(line.right() + GRIP);
+        let line = row.inner.rect.with_max_x(around.right());
         let show = format!("Show {}", character.name());
         let info = || WidgetInfo::selected(Role::CheckBox, true, is_shown, &show);
         row.inner.widget_info(info);
@@ -369,6 +371,7 @@ impl LodestoneApp {
         }
         order.add(id, line);
         self.character_grip(ui, order, line.with_min_x(line.right() - GRIP), account, at);
+        self.shortcut(ui, line.with_max_x(line.right() - GRIP), character);
     }
 
     fn simple_view_page(&mut self, ui: &mut Ui) {

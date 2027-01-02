@@ -12,7 +12,7 @@ text of its release.
 - **Clearer messages** when a game or its download doesn't work, and more of the causes are in `log.txt`.
 - **Long maintenance notices:** click one to read all of it.
 - **Mac:** HDOS can be started again for a character whose HDOS is still open, also after it got its icon. Quitting during an update no longer leaves a hidden disk behind.
-- **Windows:** a virus scanner that holds your login for a moment no longer counts as an error. An update also works while another user of the PC has Lodestone open. A game that hangs can't make Lodestone hang.
+- **Windows:** a virus scanner that holds your login for a moment no longer counts as an error. From this version on, an update also works while another user of the PC has Lodestone open. A game that hangs can't make Lodestone hang.
 - **Linux:** updating also works when your home folder is a link, as on Fedora Silverblue. Where the AppImage can't mount itself, opening it twice no longer breaks the first one.
 
 ## 0.6.0

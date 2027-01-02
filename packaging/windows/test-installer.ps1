@@ -114,8 +114,8 @@ try {
     $start.EnvironmentVariables['LOCALAPPDATA'] = $work
     Start-Sleep 4
     $updated = Update-Itself $wrong $new (Get-FileHash $new).Hash.ToLowerInvariant()
-    Test-That 'updates itself and opens again' ([bool]$updated)
-    Test-That 'also while another Lodestone is open' (-not $other.HasExited)
+    Test-That 'updates itself and opens again, also while another Lodestone is open' (
+        $updated -and -not $other.HasExited -and "$((Get-Installed).DisplayVersion)" -eq '0.0.2')
     Close-Lodestone $other
     Close-Lodestone $updated
     Test-That 'listed once, as 0.0.2' ("$((Get-Installed).DisplayVersion)" -eq '0.0.2')

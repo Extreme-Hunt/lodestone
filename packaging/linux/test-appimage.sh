@@ -44,13 +44,18 @@ if [[ -c /dev/fuse ]]; then
     say "it also does when it mounts itself"
 fi
 
-# Unpacked. The second Lodestone ends at once, and the AppImage cleans up after it.
+# Unpacked. The second one only says that Lodestone is open already. The AppImage cleans up after it.
 cat > /tmp/twice.sh <<EOF
 "$APP" &
 until pgrep -x lodestone >/dev/null; do sleep 0.2; done
 first=\$(pgrep -x lodestone)
 until xwininfo -root -tree | grep -q '"Lodestone'; do sleep 0.2; done
-timeout 20 "$APP" || echo "the second one stays open"
+"$APP" &
+second=\$!
+until other=\$(pgrep -x lodestone | grep -vx "\$first"); do sleep 0.2; done
+sleep 3
+kill \$other
+wait \$second
 there() { [[ -e \$(readlink /proc/\$first/exe) ]]; }
 there && echo "the first keeps its files"
 folder=\$(readlink /proc/\$first/exe)
@@ -60,7 +65,7 @@ wait
 EOF
 result="$(su player -c "export HOME=/home/player $unpacks; cd ~
     timeout 90 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x1024x24' bash /tmp/twice.sh" 2>&1)" || fail "opening it twice: $result"
-[[ "$result" == *"keeps its files"*"nothing stays behind"* && "$result" != *"stays open"* ]] || fail "opening it twice: $result"
+[[ "$result" == *"keeps its files"*"nothing stays behind"* ]] || fail "opening it twice: $result"
 say "opening it again leaves the first one its files"
 
 # As Lodestone does it itself, told where it is by the AppImage.

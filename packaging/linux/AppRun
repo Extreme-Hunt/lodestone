@@ -1,9 +1,9 @@
 #!/bin/sh
 # Starts Lodestone in the AppImage. Usually the AppImage is mounted. Where that
 # isn't possible it unpacks itself to a folder that every start has in common,
-# and removes that at the end: opening Lodestone a second time, which ends at
-# once, would take the files away from the first. So this moves them to a folder
-# of their own first.
+# and removes that at the end: opening Lodestone a second time and closing that
+# one would take the files away from the first. So this moves them to a folder of
+# their own first.
 here="${0%/*}"
 case "$here" in
     */appimage_extracted_*) ;;

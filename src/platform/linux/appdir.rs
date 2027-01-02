@@ -44,8 +44,15 @@ pub fn file(exe: &Path) -> PathBuf {
 
 /// What has to come first when something opens [`file`].
 pub fn first_argument(exe: &Path) -> Option<&'static str> {
-    let is_unpacked = std::env::var_os(UNPACKED).is_some();
-    (is_unpacked && file(exe) != exe).then_some(UNPACK)
+    (is_unpacked() && file(exe) != exe).then_some(UNPACK)
+}
+
+/// Whether AppImages can't mount themselves here, or aren't meant to. The
+/// second variable is the user's own.
+pub fn is_unpacked() -> bool {
+    [UNPACKED, "APPIMAGE_EXTRACT_AND_RUN"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
 }
 
 /// The sign-in window uses the libraries in `root` and what belongs to them.

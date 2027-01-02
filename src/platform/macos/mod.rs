@@ -166,6 +166,7 @@ pub fn startup(exe: &Path) -> Box<dyn Startup> {
     Box::new(StartupFile {
         path: home.join("Library/LaunchAgents/local.lodestone.plist"),
         text: launch_agent(exe),
+        or: None,
     })
 }
 

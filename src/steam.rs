@@ -43,7 +43,12 @@ impl Steam {
         // Whoever tries to add it hears what is wrong with the list.
         let list = read(&self.list()?).unwrap_or_default();
         let exe = self.quoted_exe()?;
-        let is_this = |game: &Game| is_ours(game) && text(game, "exe") == Some(&exe);
+        let can_start = |game: &Game| {
+            self.options.is_empty()
+                || text(game, "LaunchOptions").is_some_and(|text| !text.is_empty())
+        };
+        let is_this =
+            |game: &Game| is_ours(game) && text(game, "exe") == Some(&exe) && can_start(game);
         Some(list.games.iter().any(is_this))
     }
 
@@ -391,8 +396,12 @@ mod tests {
         };
         s.steam.set(true).unwrap();
         assert_eq!(options(&s), "");
+        assert_eq!(s.steam.has_us(), Some(true));
+        // One that wouldn't start can be added again.
         s.steam.options = "--first";
+        assert_eq!(s.steam.has_us(), Some(false));
         s.steam.set(true).unwrap();
+        assert_eq!(s.steam.has_us(), Some(true));
         assert_eq!(options(&s), "--first");
         s.steam.options = "--second";
         s.steam.set(true).unwrap();

@@ -177,13 +177,20 @@ fn checked(file: &Path) -> Result<Vec<(String, Value)>, VerifyError> {
     Ok(entries)
 }
 
-/// The same guard on a RuneLite.app's own `settings.json`.
+/// The same guard on a RuneLite.app's own `settings.json`. Gives whether the
+/// user chose something in it: RuneLite also writes it to remember an update of
+/// itself.
 #[cfg(target_os = "macos")]
-pub fn check_own(file: &Path) -> Result<(), VerifyError> {
-    checked(file).map(drop).map_err(|e| match e {
+pub fn check_own(file: &Path) -> Result<bool, VerifyError> {
+    let entries = checked(file).map_err(|e| match e {
         VerifyError::UnsafeLauncherSetting { key } => VerifyError::UnsafeAppSetting { key },
         e => e,
-    })
+    })?;
+    let is_choice = |(key, value): &(String, Value)| {
+        let is_default = is_empty_value(value) || *value == Value::Bool(false) || value == "AUTO";
+        !key.starts_with("lastUpdate") && !is_default
+    };
+    Ok(entries.iter().any(is_choice))
 }
 
 /// The choices in [`folder`] as arguments. On a Mac RuneLite reads only the

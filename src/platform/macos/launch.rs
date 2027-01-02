@@ -232,7 +232,7 @@ fn configure_runelite_with(
     steps.verify_runelite(app)?;
     steps.check_vmargs(app)?;
     // RuneLite reads those first, so a choice here could do nothing.
-    if app.join(SETTINGS_REL).exists() {
+    if options::check_own(&app.join(SETTINGS_REL))? {
         return Err(VerifyError::OwnSettings.into());
     }
     steps.create_home(home)?;
@@ -384,9 +384,7 @@ impl LaunchSteps for RealSteps<'_> {
     }
     fn check_settings(&self, app: &Path, home: &Path) -> Result<Vec<String>, VerifyError> {
         // An app with choices of its own uses only those.
-        let own = app.join(SETTINGS_REL);
-        if own.exists() {
-            options::check_own(&own)?;
+        if options::check_own(&app.join(SETTINGS_REL))? {
             return Ok(vec![]);
         }
         options::arguments(home, self.0.wrapper)
@@ -584,6 +582,11 @@ mod tests {
         }
     }
 
+    const AFTER_UPDATE: &str = r#"{"lastUpdateAttemptTime":1767000000000,"lastUpdateHash":"ab",
+        "lastUpdateAttemptNum":1,"debug":false,"nodiffs":false,"skipTlsVerification":false,
+        "noupdates":false,"safemode":false,"ipv4":false,"clientArguments":[],"jvmArguments":[],
+        "hardwareAccelerationMode":"AUTO","launchMode":"AUTO"}"#;
+
     #[test]
     fn an_app_with_choices_of_its_own_says_so_instead_of_opening_others() {
         let app = tempfile::tempdir().unwrap();
@@ -594,7 +597,10 @@ mod tests {
             (res, r.spawned.take().is_some())
         };
         assert!(matches!(open(), (Ok(()), true)));
-        std::fs::write(app.path().join(SETTINGS_REL), "{}").unwrap();
+        // After an update of RuneLite that failed.
+        std::fs::write(app.path().join(SETTINGS_REL), AFTER_UPDATE).unwrap();
+        assert!(matches!(open(), (Ok(()), true)));
+        std::fs::write(app.path().join(SETTINGS_REL), r#"{"safemode":true}"#).unwrap();
         let refused = Err(LaunchError::Verify(VerifyError::OwnSettings));
         assert_eq!(
             format!("{:?}", open()),
@@ -618,6 +624,8 @@ mod tests {
         let java = "-XX:+DisableAttachMechanism -Djava.net.preferIPv4Stack=true";
         assert_eq!(env_of(&cmd, "_JAVA_OPTIONS"), Some(Some(java.into())));
 
+        std::fs::write(app.join(SETTINGS_REL), AFTER_UPDATE).unwrap();
+        assert_eq!(options().unwrap(), ["--scale=2", ipv4]);
         std::fs::write(app.join(SETTINGS_REL), r#"{"scale":1}"#).unwrap();
         assert!(options().unwrap().is_empty());
         std::fs::write(app.join(SETTINGS_REL), r#"{"debug":true}"#).unwrap();

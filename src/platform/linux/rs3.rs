@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use url::Url;
 
-use super::{RS3_ENTRY, appimage, flatpak};
+use super::{RS3_ENTRY, appdir, appimage, flatpak};
 use crate::clients::Rs3Installer;
 use crate::clients::ahead::Stopper;
 use crate::clients::download::{HttpWeb, Reply, Web};
@@ -198,10 +198,13 @@ pub fn start(app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, Launc
         None => (app.parent().unwrap_or(Path::new("/")), None),
     };
     remove_unpacked(parent);
-    let unpack_in = if has_fuse(Path::new("/dev/fuse"), std::env::var_os("PATH")) {
-        None
-    } else {
-        Some(unpack_dir(parent).map_err(cant)?)
+    // With the user's own variable for it, the game would unpack itself in the
+    // folder that everybody shares.
+    let can_mount =
+        !appdir::is_unpacked() && has_fuse(Path::new("/dev/fuse"), std::env::var_os("PATH"));
+    let unpack_in = match can_mount {
+        true => None,
+        false => Some(unpack_dir(parent).map_err(cant)?),
     };
     way.start(command(app, id, way.world, unpack_in.as_deref(), home))
 }

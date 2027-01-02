@@ -177,9 +177,18 @@ pub fn startup(exe: &Path) -> Box<dyn Startup> {
         });
     }
     let config = settings_dir().with_file_name("autostart");
+    let file = appdir::file(exe);
+    let first = appdir::first_argument(exe);
+    // From a version that didn't write the argument, or from before the system
+    // could mount an AppImage.
+    let other = match first {
+        Some(_) => None,
+        None => Some(appdir::UNPACK),
+    };
     Box::new(StartupFile {
         path: config.join("lodestone.desktop"),
-        text: autostart_entry(&appdir::file(exe), appdir::first_argument(exe)),
+        text: autostart_entry(&file, first),
+        or: autostart_entry(&file, other).ok(),
     })
 }
 

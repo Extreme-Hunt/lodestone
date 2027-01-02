@@ -16,12 +16,13 @@
     <!-- Also replaces files of the same version, such as those that the script put there. -->
     <Property Id="REINSTALLMODE" Value="amus" />
     <!-- Windows Installer can't close an open Lodestone itself: it stops halfway with an unclear message.
-         So look first. LODESTONE_OPEN is how many are open. Don't use MSIRESTARTMANAGERCONTROL=Disable
+         So look first. LODESTONE_OPEN is how many are open, also those of other users of this PC, which
+         don't matter: LODESTONE_CLOSED is for an update that knows that its own has closed. Don't use MSIRESTARTMANAGERCONTROL=Disable
          instead: that waits forever when some other program's window doesn't answer. -->
     <util:CloseApplication Target="Lodestone.exe" Property="LODESTONE_OPEN" CloseMessage="no" RebootPrompt="no" />
     <CustomAction Id="FindOpen" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixCloseApplications" />
     <CustomAction Id="ForgetOpen" Property="LODESTONE_OPEN" Value="0" />
-    <CustomAction Id="RefuseOpen" Error="Lodestone is open. Close it and try again. If it is in the system tray, right-click its icon next to the clock and choose Quit Lodestone." />
+    <CustomAction Id="RefuseOpen" Error="Lodestone is open. Close it and try again. If it is in the system tray, right-click its icon next to the clock and choose Quit Lodestone. It may also be open for another user of this PC." />
     <!-- Starting with Windows is a setting in Lodestone, so only Lodestone adds it (src\platform\windows\startup.rs).
          Not a RegistryValue: an update would switch it off. -->
     <CustomAction Id="StopStartingCommand" Property="WixQuietExecCmdLine"
@@ -33,7 +34,7 @@
       <Custom Action="StopStarting" After="RemoveFiles" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="ForgetOpen" Before="FindOpen" />
       <Custom Action="FindOpen" Before="RefuseOpen" />
-      <Custom Action="RefuseOpen" Before="InstallValidate" Condition="LODESTONE_OPEN &lt;&gt; 0" />
+      <Custom Action="RefuseOpen" Before="InstallValidate" Condition="LODESTONE_OPEN &lt;&gt; 0 AND NOT LODESTONE_CLOSED" />
     </InstallExecuteSequence>
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
@@ -100,12 +101,12 @@
                  Text="Lodestone is an unofficial launcher for your Jagex accounts, not made by Jagex. It is installed for you only, so no administrator is needed.&#13;&#10;&#13;&#10;An update keeps your accounts and settings." />
       </Dialog>
 
-      <Dialog Id="OpenDlg" Width="260" Height="105" Title="[ProductName] Setup" NoMinimize="yes">
-        <Control Id="Back" Type="PushButton" X="102" Y="77" Width="56" Height="17" Default="yes" Cancel="yes" Text="OK">
+      <Dialog Id="OpenDlg" Width="260" Height="125" Title="[ProductName] Setup" NoMinimize="yes">
+        <Control Id="Back" Type="PushButton" X="102" Y="97" Width="56" Height="17" Default="yes" Cancel="yes" Text="OK">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
-        <Control Id="Text" Type="Text" X="20" Y="15" Width="220" Height="50" NoPrefix="yes"
-                 Text="Lodestone is open. Close it, then press Install again.&#13;&#10;&#13;&#10;Is it in the system tray? Right-click its icon next to the clock and choose Quit Lodestone." />
+        <Control Id="Text" Type="Text" X="20" Y="15" Width="220" Height="72" NoPrefix="yes"
+                 Text="Lodestone is open. Close it, then press Install again.&#13;&#10;&#13;&#10;Is it in the system tray? Right-click its icon next to the clock and choose Quit Lodestone.&#13;&#10;&#13;&#10;It may also be open for another user of this PC." />
       </Dialog>
 
       <Dialog Id="DoneDlg" Width="370" Height="270" Title="[ProductName] Setup" NoMinimize="yes">

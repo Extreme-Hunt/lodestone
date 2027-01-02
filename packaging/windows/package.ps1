@@ -17,7 +17,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$toolchain = 'stable-x86_64-pc-windows-gnu'
+$toolchain = if ($env:RUSTUP_TOOLCHAIN) { $env:RUSTUP_TOOLCHAIN } else { 'stable-x86_64-pc-windows-gnu' }
 $root = Split-Path (Split-Path $PSScriptRoot)
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
 $files = Join-Path $target 'installer'

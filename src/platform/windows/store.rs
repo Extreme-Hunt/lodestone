@@ -16,6 +16,7 @@ use windows_sys::Win32::Security::Cryptography::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::files::{patiently, remove, replace, unfinished};
 use crate::store::{AccountSecrets, SecretStore, StoreError};
 
 pub struct DpapiStore {
@@ -126,8 +127,7 @@ impl SecretStore for DpapiStore {
     /// Writes as much as a login takes.
     fn check(&self) -> Result<(), StoreError> {
         let probe = self.dir.join("check");
-        let written = fs::create_dir_all(&self.dir)
-            .and_then(|()| crate::files::replace(&probe, &[0; 16 * 1024]));
+        let written = fs::create_dir_all(&self.dir).and_then(|()| replace(&probe, &[0; 16 * 1024]));
         let _ = fs::remove_file(probe);
         written.map_err(|e| {
             crate::log::note("checking whether a login can be saved", &e);
@@ -140,7 +140,8 @@ impl SecretStore for DpapiStore {
     /// A damaged or foreign file reads as "nothing stored": signing in again
     /// is the only fix, and that is what a missing login asks for.
     fn load(&self, sub: &str) -> Result<Option<AccountSecrets>, StoreError> {
-        let data = match fs::read(self.path(sub)) {
+        let path = self.path(sub);
+        let data = match patiently(|| fs::read(&path)) {
             Ok(data) => data,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(io_error(e)),
@@ -152,13 +153,15 @@ impl SecretStore for DpapiStore {
         let json = Zeroizing::new(serde_json::to_vec(s).map_err(|_| StoreError::Encode)?);
         let data = protect(&json, sub)?;
         fs::create_dir_all(&self.dir).map_err(io_error)?;
-        crate::files::replace(&self.path(sub), &data).map_err(io_error)
+        replace(&self.path(sub), &data).map_err(io_error)
     }
 
     fn delete(&self, sub: &str) -> Result<(), StoreError> {
         let path = self.path(sub);
-        crate::files::remove(&crate::files::unfinished(&path)).map_err(io_error)?;
-        crate::files::remove(&path).map_err(io_error)
+        for file in [unfinished(&path), path] {
+            patiently(|| remove(&file)).map_err(io_error)?;
+        }
+        Ok(())
     }
 }
 
@@ -207,7 +210,7 @@ mod tests {
         // The temporary file is gone.
         assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 1);
         // Left behind when the computer stopped in the middle of saving.
-        fs::write(crate::files::unfinished(&store.path("sub1")), "login").unwrap();
+        fs::write(unfinished(&store.path("sub1")), "login").unwrap();
         store.delete("sub1").unwrap();
         assert_eq!(store.load("sub1").unwrap(), None);
         assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 0);
@@ -251,6 +254,28 @@ mod tests {
             assert!(!data.windows(secret.len()).any(|w| w == secret.as_bytes()));
         }
         assert!(!store.path("sub1").to_string_lossy().contains("sub1"));
+    }
+
+    #[test]
+    fn a_file_that_a_scanner_holds_for_a_moment_is_waited_for() {
+        let (_dir, store) = store();
+        store.save("sub1", &sample()).unwrap();
+        let hold = || {
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(store.path("sub1"))
+                .unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                drop(held);
+            })
+        };
+        hold();
+        assert_eq!(store.load("sub1").unwrap(), Some(sample()));
+        hold();
+        store.delete("sub1").unwrap();
+        assert!(!store.path("sub1").exists());
     }
 
     #[test]

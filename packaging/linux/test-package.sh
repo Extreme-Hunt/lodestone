@@ -7,8 +7,7 @@ set -euo pipefail
 
 [[ -f /.dockerenv ]] || { echo "error: only run this in a container" >&2; exit 2; }
 DIST="$(realpath "$(dirname "$0")/../../dist")"
-say() { echo "ok    $*"; }
-fail() { echo "WRONG $*" >&2; exit 1; }
+. "$(dirname "$0")/container.sh"
 as_player() { su player -c "$*"; }
 
 # Until its window is there. The container has no graphics card, so it draws in software.
@@ -56,30 +55,30 @@ updates() {
     refused new other.signed "the update was changed"
     /usr/lib/lodestone/install-update new good.signed >update.log 2>&1 || { cat update.log; fail "updating"; }
     sha256sum --check --status <<<"$sum" || fail "the update isn't there"
-    cmp -s test.der /usr/lib/lodestone/update-key.der && fail "the key isn't the one of the package"
+    [[ "$(hash test.der)" != "$(hash /usr/lib/lodestone/update-key.der)" ]] || fail "the key isn't the one of the package"
     say "it updates, and refuses what is changed or not signed"
 }
 
 if command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -q >/dev/null
-    apt-get install -yq "$DIST"/lodestone-*.deb >/tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; fail "installing"; }
+    get apt-get update -q
+    get apt-get install -yq "$DIST"/lodestone-*.deb
     say "the .deb installs"
-    apt-get install -yq xvfb x11-utils dbus mesa-vulkan-drivers libgl1-mesa-dri >/dev/null 2>&1
+    get apt-get install -yq xvfb x11-utils dbus mesa-vulkan-drivers libgl1-mesa-dri
     useradd -m player
     opens /usr/bin/lodestone
     updates "$DIST"/lodestone-*.deb
     opens /usr/bin/lodestone
-    apt-get remove -yq lodestone >/dev/null 2>&1
+    get apt-get remove -yq lodestone
     [[ -z "$(find /usr -iname '*lodestone*')" ]] || fail "files stay behind"
     say "removing leaves nothing in /usr"
     exit
 fi
 
 if command -v dnf >/dev/null; then
-    dnf install -yq "$DIST/old.rpm" >/tmp/dnf.log 2>&1 || { tail -20 /tmp/dnf.log; fail "installing"; }
+    get dnf install -yq "$DIST/old.rpm"
     say "the .rpm installs"
-    dnf install -yq xorg-x11-server-Xvfb xwininfo dbus-daemon mesa-vulkan-drivers mesa-dri-drivers openssl >/dev/null 2>&1
+    get dnf install -yq xorg-x11-server-Xvfb xwininfo dbus-daemon mesa-vulkan-drivers mesa-dri-drivers openssl
     useradd -m player
     opens /usr/bin/lodestone
     updates "$DIST"/lodestone-*.rpm
@@ -90,18 +89,17 @@ if command -v dnf >/dev/null; then
     refused "$DIST/old.rpm" older.signed "it isn't newer"
     say "it refuses an older version"
     opens /usr/bin/lodestone
-    dnf remove -yq lodestone >/dev/null 2>&1
+    get dnf remove -yq lodestone
     [[ -z "$(find /usr -iname '*lodestone*')" ]] || fail "files stay behind"
     say "removing leaves nothing in /usr"
     userdel -r player
 
-    dnf install -yq webkit2gtk4.1 gtk3 libxkbcommon-x11 \
-        xorg-x11-server-Xvfb xwininfo dbus-daemon mesa-vulkan-drivers mesa-dri-drivers >/tmp/dnf.log 2>&1 ||
-        { tail -20 /tmp/dnf.log; fail "the libraries in the README"; }
+    # The libraries in the README.
+    get dnf install -yq webkit2gtk4.1 gtk3 libxkbcommon-x11 \
+        xorg-x11-server-Xvfb xwininfo dbus-daemon mesa-vulkan-drivers mesa-dri-drivers
 else
-    pacman -Syu --noconfirm --needed webkit2gtk-4.1 gtk3 libxkbcommon-x11 \
-        xorg-server-xvfb xorg-xauth xorg-xwininfo dbus vulkan-swrast mesa >/tmp/pacman.log 2>&1 ||
-        { tail -20 /tmp/pacman.log; fail "the libraries in the README"; }
+    get pacman -Syu --noconfirm --needed webkit2gtk-4.1 gtk3 libxkbcommon-x11 \
+        xorg-server-xvfb xorg-xauth xorg-xwininfo dbus vulkan-swrast mesa
 fi
 useradd -m player
 as_player "tar -C ~ -xzf $(realpath "$DIST")/lodestone-*.tar.gz && ~/lodestone-*/install.sh"

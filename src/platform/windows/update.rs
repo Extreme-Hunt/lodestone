@@ -199,7 +199,8 @@ fn run_installer(msi: &Path, sha256: &OsStr) -> Result<(), String> {
     let status = Command::new(Path::new(&system).join(r"System32\msiexec.exe"))
         .arg("/i")
         .arg(real_path(msi))
-        .args(["/passive", "/norestart"])
+        // This one has closed. Another user's may be open and doesn't matter.
+        .args(["/passive", "/norestart", "LODESTONE_CLOSED=1"])
         .status()
         .map_err(|e| format!("Windows couldn’t start the installer: {e}"))?;
     match status.code() {

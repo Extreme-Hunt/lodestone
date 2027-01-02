@@ -15,7 +15,17 @@ pub fn mounted(exe: &Path) -> Option<PathBuf> {
 }
 
 fn root(dir: PathBuf, exe: &Path) -> Option<PathBuf> {
-    (dir.is_absolute() && exe == dir.join("usr/bin/lodestone")).then_some(dir)
+    (dir.is_absolute() && is_at(exe, &dir.join("usr/bin/lodestone"))).then_some(dir)
+}
+
+/// Whether `exe`, which is this program, is at `place`. The system gives its
+/// path without links, and one of the folders may be a link. A link in place
+/// of the program itself leads to another one.
+pub fn is_at(exe: &Path, place: &Path) -> bool {
+    let folder = |path: &Path| path.parent()?.canonicalize().ok();
+    exe == place
+        || exe.file_name() == place.file_name()
+            && folder(exe).is_some_and(|there| Some(there) == folder(place))
 }
 
 /// What the user opens and what must be replaced or opened again: the AppImage
@@ -64,5 +74,21 @@ mod tests {
         // Started from within another AppImage, such as a terminal.
         assert_eq!(root(dir, Path::new("/usr/bin/lodestone")), None);
         assert_eq!(root("".into(), Path::new("usr/bin/lodestone")), None);
+    }
+
+    #[test]
+    fn a_folder_may_be_a_link() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().canonicalize().unwrap().join(name);
+        std::fs::create_dir_all(path("real/usr/bin")).unwrap();
+        std::fs::write(path("real/usr/bin/lodestone"), "").unwrap();
+        symlink(path("real"), path("link")).unwrap();
+        let exe = path("real/usr/bin/lodestone");
+        assert_eq!(root(path("link"), &exe), Some(path("link")));
+        // Someone's own build, which an update may not touch.
+        symlink(&exe, path("lodestone")).unwrap();
+        assert!(!is_at(&exe, &path("lodestone")));
     }
 }

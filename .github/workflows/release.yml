@@ -74,6 +74,18 @@ jobs:
         env:
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
           UPDATE_KEY_PASSWORD: ${{ secrets.UPDATE_KEY_PASSWORD }}
+  # Libraries with a known security problem. What doesn't matter here can be left
+  # out in deny.toml, with the reason.
+  libraries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo install cargo-deny --version 0.22.3 --locked
+      - run: cargo deny --locked check advisories
   checks:
     needs: version
     uses: ./.github/workflows/ci.yml
@@ -81,13 +93,15 @@ jobs:
     needs: version
     runs-on: windows-latest
     timeout-minutes: 60
-    env:
-      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
     steps:
       # No cache here: what people install is built from the source alone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # With the GNU tools, not Microsoft's.
+      - run: |
+          $version = (Select-String rust-toolchain.toml -Pattern '^channel = "(.*)"').Matches.Groups[1].Value
+          "RUSTUP_TOOLCHAIN=$version-x86_64-pc-windows-gnu" >> $env:GITHUB_ENV
       - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
       - name: Install the packaging tools
         run: |
@@ -119,7 +133,7 @@ jobs:
             patchelf squashfs-tools glib-networking libxcursor1 libxi6
       # The AppImage takes libraries along: the newest of this system.
       - run: sudo apt-get upgrade -y
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install
       - run: cargo install cargo-about --version 0.9.3 --locked --features cli
       - run: packaging/licences/collect.ps1 -Target x86_64-unknown-linux-gnu -Out Licences.html
         shell: pwsh
@@ -219,9 +233,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: |
-          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
-          rustup default stable
+      - run: rustup toolchain install && rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: cargo install cargo-about --version 0.9.3 --locked --features cli
       - run: packaging/licences/collect.ps1 -Target aarch64-apple-darwin, x86_64-apple-darwin -Out Licences.html
         shell: pwsh
@@ -257,7 +269,7 @@ jobs:
           path: dist
       - run: chmod +x dist/install_update
       - run: packaging/macos/test-package.sh
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install
         if: ${{ !cancelled() }}
       - run: cargo test --locked
         if: ${{ !cancelled() }}
@@ -265,7 +277,7 @@ jobs:
   # GitHub only gives the key to jobs in this environment, on the branch "release".
   publish:
     if: github.ref == 'refs/heads/release'
-    needs: [version, key, checks, windows, linux, linux-test, flatpak, macos, macos-intel]
+    needs: [version, key, libraries, checks, windows, linux, linux-test, flatpak, macos, macos-intel]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -327,7 +339,7 @@ jobs:
 
           \`${files[8]}\` is the same file as the one for Mac. Older versions of Lodestone need it to update themselves.
 
-          [How to install it](https://github.com/$GH_REPO#install). Windows and macOS warn the first time, because the files aren't signed by a company that they know. The Linux version is tried with real accounts on Kubuntu, and by automatic tests on others: please [report](https://github.com/$GH_REPO/issues) how it goes.
+          [How to install it](https://github.com/$GH_REPO#install). Windows and macOS warn the first time, because the files aren't signed by a company that they know. Automatic tests open every download on the systems it is for, but don't play: please [report](https://github.com/$GH_REPO/issues) how it goes.
 
           To check a file, compare its SHA-256:
 

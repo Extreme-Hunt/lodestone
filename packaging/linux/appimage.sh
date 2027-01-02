@@ -23,7 +23,7 @@ install -Dm644 packaging/linux/lodestone.desktop "$APP/lodestone.desktop"
 install -Dm644 "$WORK/$NAME/LICENSE" "$APP/usr/share/doc/lodestone/LICENSE"
 install -Dm644 "$WORK/$NAME/Licences.html" "$APP/usr/share/doc/lodestone/Licences.html"
 ln -s lodestone.png "$APP/.DirIcon"
-ln -s usr/bin/lodestone "$APP/AppRun"
+install -m755 packaging/linux/AppRun "$APP/AppRun"
 
 # ---- What WebKitGTK and GTK load by themselves ----
 IN="$APP$LIB"

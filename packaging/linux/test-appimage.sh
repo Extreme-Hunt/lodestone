@@ -11,22 +11,21 @@ set -euo pipefail
 HERE="$(realpath "$(dirname "$0")")"
 DIST="$(realpath "$HERE/../../dist")"
 PICTURES="${1:-/tmp/pictures}"
-say() { echo "ok    $*"; }
-fail() { echo "WRONG $*" >&2; exit 1; }
+. "$HERE/container.sh"
 
 # Only what any desktop has, and a screen to draw on.
 if command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -q >/dev/null
-    apt-get install -yq fuse3 procps xvfb x11-utils x11-apps dbus ca-certificates mesa-vulkan-drivers libgl1-mesa-dri libegl1 libgl1 \
-        libgles2 libx11-xcb1 libwayland-client0 libfontconfig1 libharfbuzz0b libfribidi0 fonts-dejavu-core imagemagick >/tmp/get.log 2>&1
+    get apt-get update -q
+    get apt-get install -yq fuse3 procps xvfb x11-utils x11-apps dbus ca-certificates mesa-vulkan-drivers libgl1-mesa-dri libegl1 libgl1 \
+        libgles2 libx11-xcb1 libwayland-client0 libfontconfig1 libharfbuzz0b libfribidi0 fonts-dejavu-core imagemagick
 elif command -v dnf >/dev/null; then
-    dnf install -yq fuse3 xorg-x11-server-Xvfb xwininfo xwd dbus-daemon mesa-vulkan-drivers mesa-dri-drivers mesa-libEGL mesa-libGL \
-        mesa-libgbm libglvnd-gles libX11-xcb libwayland-client fontconfig freetype harfbuzz fribidi dejavu-sans-fonts procps-ng ImageMagick util-linux >/tmp/get.log 2>&1
+    get dnf install -yq fuse3 xorg-x11-server-Xvfb xwininfo xwd dbus-daemon mesa-vulkan-drivers mesa-dri-drivers mesa-libEGL mesa-libGL \
+        mesa-libgbm libglvnd-gles libX11-xcb libwayland-client fontconfig freetype harfbuzz fribidi dejavu-sans-fonts procps-ng ImageMagick util-linux
 else
-    pacman -Syu --noconfirm --needed fuse3 procps-ng xorg-server-xvfb xorg-xauth xorg-xwininfo xorg-xwd dbus vulkan-swrast mesa libglvnd \
-        libx11 wayland fontconfig freetype2 harfbuzz fribidi ttf-dejavu imagemagick >/tmp/get.log 2>&1
-fi || { tail -20 /tmp/get.log; fail "preparing"; }
+    get pacman -Syu --noconfirm --needed fuse3 procps-ng xorg-server-xvfb xorg-xauth xorg-xwininfo xorg-xwd dbus vulkan-swrast mesa libglvnd \
+        libx11 wayland fontconfig freetype2 harfbuzz fribidi ttf-dejavu imagemagick
+fi
 useradd -m player
 install -d -m777 "$PICTURES"
 APP=/home/player/lodestone.AppImage
@@ -44,6 +43,25 @@ if [[ -c /dev/fuse ]]; then
     unpacks="" opens Lodestone "$PICTURES/mounted.png" 3 "$APP"
     say "it also does when it mounts itself"
 fi
+
+# Unpacked. The second Lodestone ends at once, and the AppImage cleans up after it.
+cat > /tmp/twice.sh <<EOF
+"$APP" &
+until pgrep -x lodestone >/dev/null; do sleep 0.2; done
+first=\$(pgrep -x lodestone)
+until xwininfo -root -tree | grep -q '"Lodestone'; do sleep 0.2; done
+timeout 20 "$APP" || echo "the second one stays open"
+there() { [[ -e \$(readlink /proc/\$first/exe) ]]; }
+there && echo "the first keeps its files"
+folder=\$(readlink /proc/\$first/exe)
+kill \$first
+wait
+[[ ! -e "\$folder" ]] && echo "nothing stays behind"
+EOF
+result="$(su player -c "export HOME=/home/player $unpacks; cd ~
+    timeout 90 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x1024x24' bash /tmp/twice.sh" 2>&1)" || fail "opening it twice: $result"
+[[ "$result" == *"keeps its files"*"nothing stays behind"* && "$result" != *"stays open"* ]] || fail "opening it twice: $result"
+say "opening it again leaves the first one its files"
 
 # As Lodestone does it itself, told where it is by the AppImage.
 sum="$(sha256sum "$APP")"

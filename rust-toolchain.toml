@@ -1,0 +1,5 @@
+# What the checks and the downloads are built with. Dependabot raises it.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

@@ -519,4 +519,14 @@ mod tests {
         let mut names = files.map(|f| f.file_name().into_string().unwrap());
         assert!(names.all(|name| !name.starts_with("hs_err")));
     }
+
+    #[test]
+    #[ignore = "downloads the launcher from HDOS"]
+    fn live_install_of_hdos_is_the_known_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let web = crate::clients::download::HttpWeb::new();
+        Hdos::new(dir.path().into())
+            .launcher(&web, &|_| {})
+            .unwrap();
+    }
 }

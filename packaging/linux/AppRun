@@ -1,0 +1,19 @@
+#!/bin/sh
+# Starts Lodestone in the AppImage. Usually the AppImage is mounted. Where that
+# isn't possible it unpacks itself to a folder that every start has in common,
+# and removes that at the end: opening Lodestone a second time, which ends at
+# once, would take the files away from the first. So this moves them to a folder
+# of their own first.
+here="${0%/*}"
+case "$here" in
+    */appimage_extracted_*) ;;
+    *) exec "$here/usr/bin/lodestone" "$@" ;;
+esac
+own="$(mktemp -d "${here%/*}/lodestone-XXXXXX")" || exec "$here/usr/bin/lodestone" "$@"
+trap 'rm -rf "$own"' EXIT
+trap 'exit 1' HUP INT TERM
+if mv "$here" "$own/app"; then
+    here="$own/app"
+    export APPDIR="$here"
+fi
+"$here/usr/bin/lodestone" "$@"

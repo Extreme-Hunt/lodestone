@@ -105,8 +105,18 @@ try {
     $said = Get-Content (Join-Path $work 'Lodestone\log.txt') -Raw -ErrorAction SilentlyContinue
     Test-That 'refuses a changed installer' ("$((Get-Installed).DisplayVersion)" -eq '0.0.1')
     Test-That 'opens again and tells why' ($wrong -and "$said" -like '*changed after its download*')
+    # As of another user of this PC.
+    New-Item -ItemType Directory "$work\other" | Out-Null
+    Copy-Item "$folder\*" "$work\other"
+    $start.FileName = "$work\other\Lodestone.exe"
+    $start.EnvironmentVariables['LOCALAPPDATA'] = "$work\other"
+    $other = [Diagnostics.Process]::Start($start)
+    $start.EnvironmentVariables['LOCALAPPDATA'] = $work
+    Start-Sleep 4
     $updated = Update-Itself $wrong $new (Get-FileHash $new).Hash.ToLowerInvariant()
     Test-That 'updates itself and opens again' ([bool]$updated)
+    Test-That 'also while another Lodestone is open' (-not $other.HasExited)
+    Close-Lodestone $other
     Close-Lodestone $updated
     Test-That 'listed once, as 0.0.2' ("$((Get-Installed).DisplayVersion)" -eq '0.0.2')
     Test-That 'still starts with Windows' (Test-Starts)

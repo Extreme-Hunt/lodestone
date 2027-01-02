@@ -41,7 +41,8 @@ pub fn way(exe: &Path) -> Option<Box<dyn Way>> {
         };
         return (there(INSTALL) && there(PKEXEC)).then(|| Box::new(Package(file)) as Box<dyn Way>);
     }
-    (exe == home.join(".local/bin/lodestone")).then(|| Box::new(Archive) as Box<dyn Way>)
+    appdir::is_at(exe, &home.join(".local/bin/lodestone"))
+        .then(|| Box::new(Archive) as Box<dyn Way>)
 }
 
 /// The .deb or the .rpm.

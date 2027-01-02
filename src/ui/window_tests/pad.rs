@@ -186,8 +186,8 @@ fn a_press_that_is_typed_too_counts_once() {
             for (is_key, at) in [(key_is_first, now), (!key_is_first, now + later)] {
                 if is_key {
                     w.type_at(at, Key::ArrowUp, true);
-                    if key_is_first && counts {
-                        w.type_at(at + 0.05, Key::ArrowUp, false);
+                    if key_is_first {
+                        w.type_at(at + 0.02, Key::ArrowUp, false);
                     }
                 } else {
                     w.gamepad.1.lock().unwrap().push(Press::Up);
@@ -211,6 +211,20 @@ fn a_press_that_is_typed_too_counts_once() {
             assert_eq!(w.is_on(FIRST), !counts, "{key_is_first}, {later}");
         }
     }
+}
+
+/// A direction that is held presses again by itself.
+#[test]
+fn a_press_doesnt_count_while_its_key_is_held() {
+    let mut w = in_quick_launch();
+    w.harness.get_by_label(BELOW).focus();
+    w.harness.run_steps(2);
+    let now = w.harness.ctx.input(|i| i.time) + 1.0;
+    w.type_at(now, Key::ArrowUp, true);
+    w.gamepad.1.lock().unwrap().push(Press::Up);
+    w.harness.input_mut().time = Some(now + 0.4);
+    w.harness.run_steps(2);
+    assert!(w.is_on(FIRST));
 }
 
 /// The window is hidden before it could draw itself without the focus.

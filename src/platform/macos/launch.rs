@@ -248,6 +248,12 @@ fn configure_runelite_with(
 fn runelite_command(app: &Path, home: &Path, id: &LaunchIdentity, options: &[String]) -> Command {
     let mut cmd = at_home(base_command(app.join(RUNELITE_EXE), id), home);
     cmd.args(options);
+    // RuneLite's launcher passes this only to the game, and would itself need
+    // it from the start.
+    if options.iter().any(|option| option.ends_with(options::IPV4)) {
+        let both = format!("{} {}", options::NO_ATTACH, options::IPV4);
+        cmd.env("_JAVA_OPTIONS", both);
+    }
     cmd
 }
 
@@ -377,7 +383,12 @@ impl LaunchSteps for RealSteps<'_> {
         std::fs::create_dir_all(home).map_err(|e| LaunchError::Spawn(e.kind().to_string()))
     }
     fn check_settings(&self, app: &Path, home: &Path) -> Result<Vec<String>, VerifyError> {
-        options::check_own(&app.join(SETTINGS_REL))?;
+        // An app with choices of its own uses only those.
+        let own = app.join(SETTINGS_REL);
+        if own.exists() {
+            options::check_own(&own)?;
+            return Ok(vec![]);
+        }
         options::arguments(home, self.0.wrapper)
     }
     fn verify_rs3(&self, app: &Path) -> Result<(), VerifyError> {
@@ -589,6 +600,28 @@ mod tests {
             format!("{:?}", open()),
             format!("{:?}", (refused as Result<(), _>, false))
         );
+    }
+
+    #[test]
+    fn an_app_with_choices_of_its_own_gets_no_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let (app, home) = (dir.path().join("app"), dir.path().join("home"));
+        std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+        std::fs::create_dir_all(options::folder(&home)).unwrap();
+        let chosen = options::folder(&home).join("settings.json");
+        std::fs::write(chosen, r#"{"scale":2,"ipv4":true}"#).unwrap();
+        let options = || RealSteps(Way::PLAIN).check_settings(&app, &home);
+        let ipv4 = "--J=-Djava.net.preferIPv4Stack=true";
+        assert_eq!(options().unwrap(), ["--scale=2", ipv4]);
+        // RuneLite's launcher itself needs it too.
+        let cmd = runelite_command(&app, &home, &id(), &options().unwrap());
+        let java = "-XX:+DisableAttachMechanism -Djava.net.preferIPv4Stack=true";
+        assert_eq!(env_of(&cmd, "_JAVA_OPTIONS"), Some(Some(java.into())));
+
+        std::fs::write(app.join(SETTINGS_REL), r#"{"scale":1}"#).unwrap();
+        assert!(options().unwrap().is_empty());
+        std::fs::write(app.join(SETTINGS_REL), r#"{"debug":true}"#).unwrap();
+        assert!(options().is_err());
     }
 
     #[test]

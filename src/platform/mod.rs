@@ -28,8 +28,8 @@ pub use system::{
     create_private_file, data_dir, games_home, graphics, has_rs3_open, has_shortcuts, is_crash,
     is_injection_var, is_locked, is_steam_open, is_updated_by_system, jagex_dir, java_can_read,
     local_day, login, make_shortcut, old_school_installer, open_address, open_store, opened_file,
-    rs3_installer, run_helper, settings_dir, show, startup, steam_folders, summon, system_launcher,
-    tray, update, use_graphics, wants_less_motion,
+    opened_with, rs3_installer, run_helper, settings_dir, show, startup, steam_folders, summon,
+    system_launcher, tray, update, use_graphics, wants_less_motion,
 };
 
 #[cfg(test)]

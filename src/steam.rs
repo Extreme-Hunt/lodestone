@@ -18,6 +18,8 @@ pub struct Steam {
     /// Steam's own folder. The first one that somebody uses counts.
     pub folders: Vec<PathBuf>,
     pub exe: PathBuf,
+    /// What has to come after it, if anything.
+    pub options: &'static str,
     /// Where the icon goes.
     pub settings: PathBuf,
     pub is_open: Box<dyn Fn() -> bool + Send + Sync>,
@@ -57,6 +59,11 @@ impl Steam {
             Some(at) if on => {
                 for (key, value) in self.place()? {
                     put(&mut list.games[at], &key, value);
+                }
+                let key = "LaunchOptions";
+                if text(&list.games[at], key).is_none_or(Vec::is_empty) {
+                    let options = Value::Text(self.options.into());
+                    put(&mut list.games[at], key.as_bytes(), options);
                 }
             }
             None if on => list.games.push(self.game()?),
@@ -105,7 +112,7 @@ impl Steam {
         game.extend(self.place()?);
         game.extend([
             text("icon", &icon),
-            text("LaunchOptions", b""),
+            text("LaunchOptions", self.options.as_bytes()),
             number("AllowDesktopConfig", yes.clone()),
             number("AllowOverlay", yes),
             (b"tags".to_vec(), Value::Map(vec![])),
@@ -336,6 +343,7 @@ mod tests {
             let steam = Steam {
                 folders: vec![dir.path().join("none"), folder],
                 exe: dir.path().join("Lodestone.exe"),
+                options: "",
                 settings: dir.path().join("settings"),
                 is_open: Box::new(|| false),
             };
@@ -372,6 +380,26 @@ mod tests {
         s.steam.set(false).unwrap();
         assert_eq!(s.steam.has_us(), Some(false));
         s.steam.set(false).unwrap();
+    }
+
+    #[test]
+    fn what_lodestone_needs_to_start_is_there_unless_the_user_changed_it() {
+        let mut s = Setup::new();
+        let options = |s: &Setup| {
+            let list = read(&s.list()).unwrap();
+            String::from_utf8(text(&list.games[0], "LaunchOptions").unwrap().clone()).unwrap()
+        };
+        s.steam.set(true).unwrap();
+        assert_eq!(options(&s), "");
+        s.steam.options = "--first";
+        s.steam.set(true).unwrap();
+        assert_eq!(options(&s), "--first");
+        s.steam.options = "--second";
+        s.steam.set(true).unwrap();
+        assert_eq!(options(&s), "--first", "it may be the user's own");
+        s.steam.set(false).unwrap();
+        s.steam.set(true).unwrap();
+        assert_eq!(options(&s), "--second");
     }
 
     #[test]

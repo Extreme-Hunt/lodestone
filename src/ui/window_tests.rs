@@ -319,6 +319,7 @@ impl Window {
             steam: Steam {
                 folders: vec![dir.path().join("Steam")],
                 exe: dir.path().join("Lodestone"),
+                options: "",
                 settings: dir.path().to_owned(),
                 is_open: {
                     let is_open = has_steam_open.clone();

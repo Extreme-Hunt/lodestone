@@ -66,7 +66,7 @@ impl ManagedLauncher {
             },
         };
         let work = options::folder(home);
-        let cmd = runelite::command(&installed, &work, home, id)?;
+        let mut cmd = runelite::command(&installed, &work, home, id)?;
         for dir in [home, &work] {
             if !dir.is_dir() {
                 platform::create_private_dir(dir)
@@ -74,8 +74,11 @@ impl ManagedLauncher {
             }
         }
         // Without a login the window to change them must still open.
-        if id.is_some() {
-            options::check(home)?;
+        if id.is_some()
+            && let Some(option) = options::check(home)?
+        {
+            let home = runelite::home_option(home)?;
+            cmd.env("JAVA_TOOL_OPTIONS", format!("{home} {option}"));
         }
         Ok(cmd)
     }
@@ -160,7 +163,7 @@ impl Launcher for ManagedLauncher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clients::launch::tests::id;
+    use crate::clients::launch::tests::{env_of, id};
     use crate::clients::runelite::install::tests::{only_java, published};
 
     #[test]
@@ -185,6 +188,12 @@ mod tests {
         let cmd = launcher.prepare(None, &home, Some(&id()), &|_| {}).unwrap();
         let kept = std::fs::read_to_string(&options).unwrap();
         assert_eq!(kept, r#"{"scale":2.0}"#);
+        let java = |cmd: &Command| env_of(cmd, "JAVA_TOOL_OPTIONS").flatten().unwrap();
+        let before = java(&cmd).into_string().unwrap();
+        std::fs::write(&options, r#"{"ipv4":true}"#).unwrap();
+        let cmd = launcher.prepare(None, &home, Some(&id()), &|_| {}).unwrap();
+        let ipv4 = format!("{before} -Djava.net.preferIPv4Stack=true");
+        assert_eq!(java(&cmd), ipv4.as_str());
         std::fs::write(&options, r#"{"jvmArguments":"-javaagent:x"}"#).unwrap();
         let result = launcher.prepare(None, &home, Some(&id()), &|_| {});
         assert!(matches!(result, Err(RuneLiteError::Options(_))));

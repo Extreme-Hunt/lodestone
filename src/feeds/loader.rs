@@ -517,6 +517,7 @@ mod tests {
             steam: Steam {
                 folders: vec![],
                 exe: dir.join("lodestone"),
+                options: "",
                 settings: dir.to_owned(),
                 is_open: Box::new(|| false),
             },

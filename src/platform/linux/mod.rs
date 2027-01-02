@@ -154,6 +154,11 @@ pub fn opened_file(exe: &Path) -> Option<PathBuf> {
     Some(appdir::file(exe))
 }
 
+/// What has to come after that file.
+pub fn opened_with(exe: &Path) -> &'static str {
+    appdir::first_argument(exe).unwrap_or_default()
+}
+
 pub fn is_steam_open() -> bool {
     runs("steam")
 }

@@ -14,7 +14,7 @@ use crate::verify::VerifyError;
 
 pub const NO_ATTACH: &str = "-XX:+DisableAttachMechanism";
 /// RuneLite writes this in its own config when the user chooses IPv4 only.
-const IPV4: &str = "-Djava.net.preferIPv4Stack=true";
+pub const IPV4: &str = "-Djava.net.preferIPv4Stack=true";
 
 fn is_size(s: &str) -> bool {
     let digits = s.strip_suffix(['k', 'K', 'm', 'M', 'g', 'G']).unwrap_or(s);
@@ -133,9 +133,13 @@ pub fn folder(home: &Path) -> PathBuf {
 }
 
 /// Guard on `settings.json` in that folder, which can inject JVM or client
-/// arguments. Call right before launch.
-pub fn check(home: &Path) -> Result<(), VerifyError> {
-    checked(&folder(home).join("settings.json")).map(drop)
+/// arguments. Call right before launch. Gives the option that every Java of
+/// RuneLite needs for what the user chose: its launcher passes [`IPV4`] only
+/// to the game, and would itself need it from the start.
+pub fn check(home: &Path) -> Result<Option<&'static str>, VerifyError> {
+    let entries = checked(&folder(home).join("settings.json"))?;
+    let is_ipv4 = |(key, value): &(String, Value)| key == "ipv4" && *value == Value::Bool(true);
+    Ok(entries.iter().any(is_ipv4).then_some(IPV4))
 }
 
 /// What is in this file, if it is there and safe.

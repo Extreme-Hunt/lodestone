@@ -246,6 +246,7 @@ fn sources(logs: Logs, exe: &Path) -> Sources {
                 None => vec![],
             },
             exe: opened.unwrap_or_default(),
+            options: platform::opened_with(exe),
             settings: platform::settings_dir(),
             is_open: Box::new(platform::is_steam_open),
         },

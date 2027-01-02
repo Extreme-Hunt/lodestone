@@ -164,6 +164,11 @@ pub fn opened_file(exe: &Path) -> Option<PathBuf> {
     Some(exe.to_owned())
 }
 
+/// What has to come after that file.
+pub fn opened_with(_: &Path) -> &'static str {
+    ""
+}
+
 /// In front of the clients for a shortcut, and after one was made.
 pub const SHORTCUT: &str = "Put a shortcut on your desktop that starts";
 pub const SHORTCUT_MADE: &str = "It’s on your desktop";

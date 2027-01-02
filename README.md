@@ -3,7 +3,7 @@
 A launcher for RuneScape and Old School RuneScape with several Jagex accounts. Sign in once per
 account, then start any of your characters with one click, on Windows, Linux and Mac.
 
-![Lodestone's window with the blue banner of Saradomin: the news of Old School RuneScape, and next to it the Play button, the chosen character and the choice between RuneLite, HDOS and the official client](docs/full-view.png)
+![Lodestone's window with the purple banner of Zaros: the news of Old School RuneScape, and next to it the Play button, the chosen character and the choice between RuneLite, HDOS and the official client](docs/full-view.png)
 
 **Lodestone is unofficial.** Jagex didn't make it and doesn't support it. You sign in on Jagex's own page, in
 a window that Lodestone opens, and Jagex sees it as a sign-in by its own launcher.

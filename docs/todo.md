@@ -127,6 +127,13 @@
    - [x] Review: one reviewer, 4 important and 9 small points, all fixed
    - [x] Second round: nothing important, 5 small points and 3 details, all fixed
    - [ ] Tried by hand (smoke test P78 to P80)
+17. **RuneScape: the plugin test world and its files**: [design](plans/2027-01-02-runescape-extras-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] The world, and clearing the files
+   - [x] README, CHANGELOG and smoke test
+   - [x] Review: one reviewer, 2 important and 6 small points, all fixed
+   - [x] Second round: nothing important, 4 small points and 5 details, all but one fixed
+   - [ ] Tried by hand (smoke test P81 and P82)
 18. **50 more banners**: [design](plans/2027-01-02-more-banners-design.md)
    - [x] The pictures, their colours and the four groups in the list
    - [x] README and its picture, CHANGELOG and smoke test

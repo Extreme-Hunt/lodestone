@@ -91,6 +91,8 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P78 | Put an older RuneScape in place (or wait for a new version), start Lodestone and open Settings, General | the update downloads by itself; Pause and Continue work; Home says "Newest version is ready", and Play starts at once | | |
 | P79 | During such a download press Play for another client, and once for the same one | the other starts within some seconds, and the download goes on when you stopped playing; for the same one Play shows the download | | |
 | P80 | On a computer without any game: start Lodestone and wait a minute | nothing is downloaded; the list says "Not installed" | | |
+| P81 | Home, tab RuneScape: choose **Plugin test** under World and press Play; then start the same character in Quick launch, and once more after Lodestone was closed and opened | the first is on a test world, with a save of its own (record what the game calls it); the other two are in the live game | | |
+| P82 | Settings, RuneScape: with RuneScape open, and once more after it closed, clear the downloaded files. Also with RuneScape started by something else than Lodestone, and (Flatpak) with Lodestone closed and opened again while RuneScape runs | while it is open they stay, with a message; after that the size is gone, and the game starts, downloads again and still has its settings | | |
 
 ## macOS: setup checks
 

@@ -18,6 +18,7 @@ use crate::clients::launch::{
     LaunchError, LaunchIdentity, Running, Way, base_command, clean_command,
 };
 use crate::clients::managed::now;
+use crate::clients::rs3::World;
 use crate::clients::runelite::archive::hash_folder;
 use crate::clients::runelite::{RuneLiteError, install, options, release};
 use crate::clients::{Launcher, RuneLite, Step};
@@ -173,7 +174,7 @@ impl Launcher for SystemLauncher {
 
     fn rs3(&self, app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, LaunchError> {
         let folder = self.character(&id.character_id);
-        launch_rs3_with(&RealSteps(way), app, &folder, id)
+        launch_rs3_with(&RealSteps(way), app, &folder, id, way.world)
     }
 
     fn old_school(
@@ -368,13 +369,14 @@ fn launch_rs3_with(
     app: &Path,
     folder: &Path,
     id: &LaunchIdentity,
+    world: World,
 ) -> Result<Running, LaunchError> {
     if !app.join(RS3_EXE).is_file() {
         return Err(LaunchError::Rs3NotInstalled);
     }
     steps.verify_rs3(app)?;
     let us = std::env::current_exe().map_err(|e| LaunchError::Spawn(e.kind().to_string()))?;
-    steps.spawn(rs3_game::command(&us, app, folder, id))
+    steps.spawn(rs3_game::command(&us, app, folder, id, world))
 }
 
 #[cfg(test)]
@@ -520,10 +522,10 @@ mod tests {
         std::fs::create_dir_all(d.path().join("Contents/MacOS")).unwrap();
         std::fs::write(d.path().join(RS3_EXE), b"").unwrap();
         let ok = Recorder::new(None);
-        launch_rs3_with(&ok, d.path(), d.path(), &id()).unwrap();
+        launch_rs3_with(&ok, d.path(), d.path(), &id(), World::Live).unwrap();
         assert_eq!(*ok.log.borrow(), ["verify_rs3", "spawn"]);
         let bad = Recorder::new(Some("verify_rs3"));
-        assert!(launch_rs3_with(&bad, d.path(), d.path(), &id()).is_err());
+        assert!(launch_rs3_with(&bad, d.path(), d.path(), &id(), World::Live).is_err());
         assert_eq!(*bad.log.borrow(), ["verify_rs3"]);
     }
 

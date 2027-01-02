@@ -26,8 +26,8 @@ use super::consts::RS3_EXE;
 use super::copies::{is_in_use, program_of, programs_in};
 use super::front::{is_stopped, started};
 use super::launch::HOME_OVERRIDE;
-use crate::auth::consts::RS3_CONFIG_URI;
 use crate::clients::launch::{LaunchIdentity, base_command};
+use crate::clients::rs3::World;
 use crate::log;
 
 const HELPER: &str = "--rs3-game";
@@ -64,12 +64,18 @@ const INFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 "#;
 
 /// Starts the helper, `exe`, for the installed launcher `app`.
-pub fn command(exe: &Path, app: &Path, folder: &Path, id: &LaunchIdentity) -> Command {
+pub fn command(
+    exe: &Path,
+    app: &Path,
+    folder: &Path,
+    id: &LaunchIdentity,
+    world: World,
+) -> Command {
     let mut cmd = base_command(exe, id);
     // Only RuneLite gets one.
     cmd.env_remove(HOME_OVERRIDE);
     cmd.arg(HELPER).arg(app).arg(folder);
-    cmd.args(["--configURI", RS3_CONFIG_URI]);
+    cmd.args(["--configURI", world.config_uri()]);
     cmd
 }
 
@@ -481,7 +487,7 @@ mod tests {
     #[test]
     fn the_helper_gets_the_login_the_app_and_the_folder() {
         let (app, folder) = (Path::new("/g/RuneScape.app"), Path::new("/l/characters/1"));
-        let cmd = command(Path::new("/us"), app, folder, &id());
+        let cmd = command(Path::new("/us"), app, folder, &id(), World::Live);
         assert_eq!(cmd.get_program(), "/us");
         let args: Vec<_> = cmd.get_args().collect();
         let address = "https://www.runescape.com/k=5/l=0/jav_config.ws";
@@ -493,6 +499,9 @@ mod tests {
             address,
         ];
         assert_eq!(args, all);
+        let test = command(Path::new("/us"), app, folder, &id(), World::PluginTest);
+        let address = "https://www.runescape.com/k=5/l=0/jav_config_beta.ws";
+        assert_eq!(test.get_args().last(), Some(address.as_ref()));
         assert_eq!(env_of(&cmd, "HOME"), None);
         assert_eq!(env_of(&cmd, HOME_OVERRIDE), Some(None));
         assert_eq!(env_of(&cmd, "JX_SESSION_ID"), Some(Some("sess-123".into())));
@@ -583,6 +592,7 @@ mod tests {
         let helper = s.run();
         said(&s.home);
         assert!(s.has_game() && !helper.is_finished());
+        assert!(super::super::has_rs3_open(&[]));
         s.stop();
         helper.join().unwrap();
         assert!(!s.has_game(), "the held one is gone too");

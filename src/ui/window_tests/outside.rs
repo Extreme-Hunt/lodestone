@@ -208,6 +208,7 @@ fn a_shortcut_that_fails_brings_the_window() {
         client: Client::RuneLite,
         sub: "a".into(),
         character_id: "1".into(),
+        world: Default::default(),
     };
     w.harness.state_mut().start(start());
     assert!(!comes(&mut w, failed()));
@@ -266,6 +267,21 @@ fn a_worker_that_stops_during_a_start_brings_the_window() {
     ask(&mut w, &[wish(Client::RuneLite, "1")]);
     w.events = std::sync::mpsc::channel().0;
     assert!(comes(&mut w, []) && w.sees("Something stopped working"));
+}
+
+/// It starts once, in the world that was asked for first.
+#[test]
+fn a_shortcut_for_what_starts_in_another_world_counts_too() {
+    let mut w = window();
+    w.harness.state_mut().start(Start {
+        client: Client::RuneScape,
+        sub: "a".into(),
+        character_id: "1".into(),
+        world: crate::clients::rs3::World::PluginTest,
+    });
+    ask(&mut w, &[wish(Client::RuneScape, "1")]);
+    assert!(comes(&mut w, [Event::Error("No luck".into()), Event::Idle]));
+    assert!(w.harness.state().outside.started.is_empty());
 }
 
 #[test]
@@ -333,6 +349,7 @@ fn the_menu_has_the_groups_and_who_can_play() {
                     client: Client::Hdos,
                     sub: sub.into(),
                     character_id: id.into(),
+                    world: World::Live,
                 })
                 .into(),
         }],

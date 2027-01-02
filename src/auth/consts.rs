@@ -28,7 +28,11 @@ pub const CONSENT_SCOPE: &str = "openid offline";
 pub const SESSIONS_URL: &str = "https://auth.jagex.com/game-session/v1/sessions";
 pub const ACCOUNTS_URL: &str = "https://auth.jagex.com/game-session/v1/accounts";
 
+/// Where RuneScape reads which worlds there are.
 pub const RS3_CONFIG_URI: &str = "https://www.runescape.com/k=5/l=0/jav_config.ws";
+/// The same for the worlds that Jagex tests on. In January 2027 these were the
+/// worlds for plugins that aren't finished.
+pub const RS3_TEST_CONFIG_URI: &str = "https://www.runescape.com/k=5/l=0/jav_config_beta.ws";
 
 /// The service name saved logins are kept under (macOS keychain, Linux
 /// password store).

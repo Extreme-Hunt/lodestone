@@ -1,11 +1,31 @@
 //! Jagex's own clients, for RS3 and for Old School: download from Jagex's CDN,
 //! verify, and install.
 
+pub mod files;
 pub mod install;
 pub mod manifest;
 
+use crate::auth::consts::{RS3_CONFIG_URI, RS3_TEST_CONFIG_URI};
 use crate::clients::download::DownloadError;
 use crate::verify::VerifyError;
+
+/// Where a character plays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum World {
+    #[default]
+    Live,
+    /// For plugins that aren't finished, with saves of its own.
+    PluginTest,
+}
+
+impl World {
+    pub fn config_uri(self) -> &'static str {
+        match self {
+            World::Live => RS3_CONFIG_URI,
+            World::PluginTest => RS3_TEST_CONFIG_URI,
+        }
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Rs3Error {

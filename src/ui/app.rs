@@ -19,6 +19,7 @@ use image::RgbImage;
 use url::Url;
 
 use super::banner::Unrolling;
+use super::game_files::GameFiles;
 use super::graphics::Checked;
 use super::groups::{self, GroupDraft};
 use super::makeover::Part;
@@ -36,6 +37,7 @@ use crate::clients::Client;
 use crate::clients::ahead::Stopper;
 use crate::clients::game_log::{End, Ending};
 use crate::clients::launch::{Front, Stop};
+use crate::clients::rs3::World;
 use crate::clients::wrapper::{Wrapper, WrapperError};
 use crate::controller::{Command, Event, Finish};
 use crate::feeds::loader::{Got, Loader, Piece, Want};
@@ -329,6 +331,9 @@ pub struct LodestoneApp {
     /// The space that their message takes.
     pub(super) crash_height: f32,
     pub(super) history: History,
+    pub(super) game_files: GameFiles,
+    /// Where Play on Home goes to for RuneScape, until Lodestone closes.
+    pub(super) world: World,
     /// Those of `settings::folders` that are there.
     pub(super) folders: Vec<PathBuf>,
     /// Settings has a page about graphics cards.
@@ -443,6 +448,8 @@ impl LodestoneApp {
             crashes: vec![],
             crash_height: 0.0,
             history: History::default(),
+            game_files: GameFiles::default(),
+            world: World::default(),
             folders: vec![],
             has_graphics: parts.has_graphics,
             graphics: Checked::default(),
@@ -607,6 +614,8 @@ impl LodestoneApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         if tray.show() {
             self.in_tray = true;
+            // For the user Lodestone is closed.
+            self.world = World::Live;
             // Who closes the window has seen it. A new one opens it again.
             self.message = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -731,6 +740,12 @@ impl LodestoneApp {
             Event::GameClosed { id, end } => {
                 let closed = self.running.iter().position(|game| game.id == id);
                 let closed = closed.map(|at| self.running.remove(at));
+                if closed
+                    .as_ref()
+                    .is_some_and(|game| game.client == Client::RuneScape.name())
+                {
+                    self.loader.ask(Want::GameFiles);
+                }
                 self.forget_to_stop(id);
                 if let Some(game) = closed.filter(|_| end.ending == Ending::ByItself) {
                     self.crashes.push(Crash { game, end });
@@ -830,6 +845,7 @@ impl LodestoneApp {
                         self.folders = there;
                     }
                 }
+                Want::GameFiles | Want::ClearGameFiles => self.take_game_files(got),
                 Want::Graphics => self.graphics.take(got),
                 Want::Wall(wall) => self.take_wall(wall, picture(got, "wall")),
                 Want::NewWall(path) => {
@@ -1259,6 +1275,11 @@ impl LodestoneApp {
                 client: self.prefs.client(game),
                 sub,
                 character_id,
+                // Only RuneScape has the choice.
+                world: match game {
+                    Game::RuneScape => self.world,
+                    _ => World::Live,
+                },
             }),
         }
     }
@@ -1292,13 +1313,17 @@ impl LodestoneApp {
     }
 
     pub(super) fn start_state(&self, start: &Start) -> StartState {
-        match self.starts.iter().position(|s| s == start) {
+        match self.starts.iter().position(|s| s.is_same_game(start)) {
             None => StartState::Ready,
             Some(0) if self.task == Some(Task::Launch(start.client.game())) => {
                 StartState::Starting(self.progress())
             }
             Some(_) => StartState::Waiting,
         }
+    }
+
+    pub(super) fn is_queued(&self, start: &Start) -> bool {
+        self.start_state(start) != StartState::Ready
     }
 
     pub(super) fn start(&mut self, start: Start) {
@@ -1318,7 +1343,7 @@ impl LodestoneApp {
     /// As `start_all`, for who may not have seen the window.
     pub(super) fn queue(&mut self, starts: impl IntoIterator<Item = Start>) {
         for start in starts {
-            if !self.starts.contains(&start) {
+            if !self.is_queued(&start) {
                 self.starts.push_back(start);
             }
         }
@@ -1331,7 +1356,7 @@ impl LodestoneApp {
     fn forget_start(&mut self) {
         let gone = self.starts.pop_front();
         let started = &mut self.outside.started;
-        started.retain(|start| Some(start) != gone.as_ref());
+        started.retain(|start| !gone.as_ref().is_some_and(|gone| gone.is_same_game(start)));
     }
 
     /// Leaves the message alone: it may say why the one before it failed.
@@ -1340,7 +1365,7 @@ impl LodestoneApp {
             return;
         };
         let (sub, character_id) = (start.sub.clone(), start.character_id.clone());
-        let client = start.client;
+        let (client, world) = (start.client, start.world);
         // Only checked ones are saved, but the file can be changed by hand.
         let wrapper = match Wrapper::parse_for(client, self.launch_command(client)) {
             Ok(wrapper) => wrapper.on(self.prefs.graphics(client)),
@@ -1374,6 +1399,7 @@ impl LodestoneApp {
             Client::RuneScape => Command::LaunchRs3 {
                 sub,
                 character_id,
+                world,
                 wrapper,
             },
         };
@@ -1698,6 +1724,7 @@ impl LodestoneApp {
         match dialog {
             Dialog::Settings(_) => {
                 self.loader.ask(Want::Folders(settings::folders()));
+                self.loader.ask(Want::GameFiles);
                 self.graphics.is_old = true;
             }
             Dialog::WhatHappened => self.history.is_old = true,

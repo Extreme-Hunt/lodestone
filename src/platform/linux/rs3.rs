@@ -14,8 +14,8 @@ use crate::clients::Rs3Installer;
 use crate::clients::ahead::Stopper;
 use crate::clients::download::{HttpWeb, Reply, Web};
 use crate::clients::launch::{LaunchError, LaunchIdentity, Running, Way, base_command};
-use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
+use crate::clients::rs3::{Rs3Error, World};
 use crate::files::remove;
 use crate::platform;
 use crate::verify::VerifyError;
@@ -129,10 +129,15 @@ fn has_fuse(device: &Path, path: Option<std::ffi::OsString>) -> bool {
 fn command(
     app: &Path,
     id: &LaunchIdentity,
+    world: World,
     unpack_in: Option<&Path>,
     home: Option<&Path>,
 ) -> Command {
     let mut cmd = base_command(app, id);
+    // It knows that of the live game itself.
+    if world != World::Live {
+        cmd.args(["--configURI", world.config_uri()]);
+    }
     if let Some(dir) = unpack_in {
         cmd.env("APPIMAGE_EXTRACT_AND_RUN", "1").env("TMPDIR", dir);
     }
@@ -198,7 +203,7 @@ pub fn start(app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, Launc
     } else {
         Some(unpack_dir(parent).map_err(cant)?)
     };
-    way.start(command(app, id, unpack_in.as_deref(), home))
+    way.start(command(app, id, way.world, unpack_in.as_deref(), home))
 }
 
 #[cfg(test)]
@@ -308,9 +313,9 @@ mod tests {
     }
 
     #[test]
-    fn starts_without_arguments_and_unpacks_itself_without_fuse() {
+    fn only_a_test_world_needs_an_argument_and_it_unpacks_itself_without_fuse() {
         let app = Path::new("/g/RuneScape.AppImage");
-        let with = command(app, &id(), None, None);
+        let with = command(app, &id(), World::Live, None, None);
         assert_eq!(with.get_args().count(), 0);
         assert_eq!(env_of(&with, "APPIMAGE_EXTRACT_AND_RUN"), None);
         assert_eq!(
@@ -318,7 +323,15 @@ mod tests {
             Some(Some("sess-123".into()))
         );
         assert_eq!(env_of(&with, "TMPDIR"), None);
-        let without = command(app, &id(), Some(Path::new("/g/u")), Some(Path::new("/g/h")));
+        let without = command(
+            app,
+            &id(),
+            World::PluginTest,
+            Some(Path::new("/g/u")),
+            Some(Path::new("/g/h")),
+        );
+        let address = "https://www.runescape.com/k=5/l=0/jav_config_beta.ws";
+        assert!(without.get_args().eq(["--configURI", address]));
         assert_eq!(env_of(&without, "TMPDIR"), Some(Some("/g/u".into())));
         assert_eq!(env_of(&with, "HOME"), None);
         assert_eq!(env_of(&without, "HOME"), Some(Some("/g/h".into())));

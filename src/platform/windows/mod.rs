@@ -22,13 +22,16 @@ pub use tray::summon;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::{FILETIME, INVALID_HANDLE_VALUE, STILL_ACTIVE};
+use windows_sys::Win32::Foundation::{
+    ERROR_SHARING_VIOLATION, FILETIME, INVALID_HANDLE_VALUE, STILL_ACTIVE,
+};
 use windows_sys::Win32::Globalization::{
     CP_ACP, CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte,
 };
@@ -449,8 +452,26 @@ fn program_of(id: u32) -> Option<PathBuf> {
 
 /// Jagex's launchers keep their games here.
 pub fn game_folders() -> Vec<PathBuf> {
+    vec![jagex_dir()]
+}
+
+/// Where Jagex's games keep their files.
+pub fn jagex_dir() -> PathBuf {
     let shared = std::env::var_os("ProgramData").map(PathBuf::from);
-    shared.into_iter().map(|dir| dir.join("Jagex")).collect()
+    shared
+        .unwrap_or_else(|| r"C:\ProgramData".into())
+        .join("Jagex")
+}
+
+/// Whether RuneScape runs: it has most of these open then.
+pub fn has_rs3_open(files: &[PathBuf]) -> bool {
+    let is_open = |file: &PathBuf| {
+        // Only works when nobody else has it open.
+        let alone = OpenOptions::new().write(true).share_mode(0).open(file);
+        let in_use = Some(ERROR_SHARING_VIOLATION as i32);
+        alone.is_err_and(|e| e.raw_os_error() == in_use)
+    };
+    files.iter().any(is_open)
 }
 
 /// Whether the system ended the program for a fault.
@@ -534,6 +555,19 @@ pub fn old_school_installer(stopper: &Stopper) -> Option<Box<dyn Rs3Installer>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_runescape_uses_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = ["1", "2"].map(|name| dir.path().join(name));
+        files.iter().for_each(|f| std::fs::write(f, "x").unwrap());
+        assert!(!has_rs3_open(&files));
+        let used = std::fs::File::open(&files[1]).unwrap();
+        assert!(has_rs3_open(&files));
+        drop(used);
+        assert!(!has_rs3_open(&files));
+        assert!(!has_rs3_open(&[dir.path().join("none")]));
+    }
 
     #[test]
     fn java_reads_plain_paths_but_not_every_letter() {

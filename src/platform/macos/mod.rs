@@ -18,6 +18,7 @@ mod verify;
 use std::path::{Path, PathBuf};
 
 use super::unix::open_with;
+pub use copies::has_rs3_open;
 pub use front::{close_windows, programs, show};
 pub use rs3_game::run_helper;
 pub use shortcut::make as make_shortcut;
@@ -125,6 +126,11 @@ pub fn is_updated_by_system() -> bool {
 /// What the games see as the user's home folder.
 pub fn games_home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
+}
+
+/// Where Jagex's games keep their files.
+pub fn jagex_dir() -> PathBuf {
+    games_home().join("Jagex")
 }
 
 /// In front of the clients for a shortcut, and after one was made.

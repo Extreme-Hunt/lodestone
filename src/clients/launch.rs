@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::clients::game_log::GameLog;
 use crate::clients::hdos::HdosError;
+use crate::clients::rs3::World;
 use crate::clients::runelite::RuneLiteError;
 use crate::clients::wrapper::Wrapper;
 use crate::platform;
@@ -140,12 +141,15 @@ const LOG_CHECK: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 3
 pub struct Way<'a> {
     pub wrapper: &'a Wrapper,
     pub log: Option<&'a GameLog>,
+    /// Only for RuneScape.
+    pub world: World,
 }
 
 impl Way<'_> {
     pub const PLAIN: Self = Self {
         wrapper: &Wrapper::NONE,
         log: None,
+        world: World::Live,
     };
 
     pub fn start(&self, game: Command) -> Result<Running, LaunchError> {
@@ -720,6 +724,7 @@ pub(crate) mod tests {
         let way = Way {
             wrapper: &Wrapper::default(),
             log: Some(&log),
+            world: World::Live,
         };
         let game = way.start(shell("echo hello&& echo oops 1>&2")).unwrap();
         game.wait(|| {});
@@ -751,6 +756,7 @@ pub(crate) mod tests {
         let way = Way {
             wrapper: &wrapper,
             log: None,
+            world: World::Live,
         };
         way.start(game).unwrap().wait(|| {});
         let written = std::fs::read_to_string(dir.path().join("out.txt")).unwrap();

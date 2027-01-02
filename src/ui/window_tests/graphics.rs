@@ -60,6 +60,7 @@ fn starts(w: &mut Window, client: Client) -> Graphics {
         client,
         sub: "u1".into(),
         character_id: "u1-a".into(),
+        world: World::Live,
     });
     let command = w.commands.try_iter().last().unwrap();
     w.events.send(Event::Idle).unwrap();

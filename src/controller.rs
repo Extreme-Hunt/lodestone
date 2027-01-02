@@ -27,8 +27,8 @@ use crate::clients::download::DownloadError;
 use crate::clients::game_log::{Cause, End, Ending, GameLog, Logs};
 use crate::clients::hdos::HdosError;
 use crate::clients::launch::{Ended, Front, LaunchError, LaunchIdentity, Running, Stop, Way};
-use crate::clients::rs3::Rs3Error;
 use crate::clients::rs3::install::InstallOutcome;
+use crate::clients::rs3::{Rs3Error, World};
 use crate::clients::runelite::RuneLiteError;
 use crate::clients::wrapper::Wrapper;
 use crate::clients::{Client, Launcher, Program, Rs3Installer, RuneLite, Step};
@@ -63,6 +63,7 @@ pub enum Command {
     LaunchRs3 {
         sub: String,
         character_id: String,
+        world: World,
         wrapper: Wrapper,
     },
     /// Jagex's own client, instead of RuneLite.
@@ -550,7 +551,27 @@ impl From<Shown> for Trouble {
 enum Game {
     RuneLite { jar: Option<PathBuf> },
     Hdos,
-    Official(Official),
+    OldSchool,
+    RuneScape(World),
+}
+
+impl Game {
+    fn client(&self) -> Client {
+        match self {
+            Game::RuneLite { .. } => Client::RuneLite,
+            Game::Hdos => Client::Hdos,
+            Game::OldSchool => Client::OldSchool,
+            Game::RuneScape(_) => Client::RuneScape,
+        }
+    }
+
+    fn official(&self) -> Option<Official> {
+        match self {
+            Game::RuneLite { .. } | Game::Hdos => None,
+            Game::OldSchool => Some(Official::OldSchool),
+            Game::RuneScape(_) => Some(Official::Rs3),
+        }
+    }
 }
 
 /// The clients that Jagex makes.
@@ -690,8 +711,9 @@ impl Worker {
             Command::LaunchRs3 {
                 sub,
                 character_id,
+                world,
                 wrapper,
-            } => self.launch(&sub, &character_id, Game::Official(Official::Rs3), &wrapper),
+            } => self.launch(&sub, &character_id, Game::RuneScape(world), &wrapper),
             Command::LaunchHdos {
                 sub,
                 character_id,
@@ -701,10 +723,7 @@ impl Worker {
                 sub,
                 character_id,
                 wrapper,
-            } => {
-                let game = Game::Official(Official::OldSchool);
-                self.launch(&sub, &character_id, game, &wrapper)
-            }
+            } => self.launch(&sub, &character_id, Game::OldSchool, &wrapper),
             Command::ConfigureRuneLite => self.configure_runelite(),
             Command::UpdateRs3 => self.update(Official::Rs3, false).map(drop),
             Command::UpdateOldSchool => self.update(Official::OldSchool, false).map(drop),
@@ -909,12 +928,8 @@ impl Worker {
         };
         let name = character.name();
         let note = RefCell::new(unsaved);
-        let client = match game {
-            Game::RuneLite { .. } => Client::RuneLite,
-            Game::Hdos => Client::Hdos,
-            Game::Official(which) => which.client(),
-        };
-        if let Game::Official(which) = game
+        let client = game.client();
+        if let Some(which) = game.official()
             && let Some(text) = self.update(which, true)?
         {
             note.replace(Some(text));
@@ -927,6 +942,10 @@ impl Worker {
         let way = Way {
             wrapper,
             log: log.as_ref(),
+            world: match game {
+                Game::RuneScape(world) => world,
+                _ => World::Live,
+            },
         };
         let launched = match &game {
             Game::RuneLite { jar } => {
@@ -967,12 +986,18 @@ impl Worker {
                     self.tell(step, "HDOS", &starting);
                 })
             }
-            Game::Official(which) => {
-                self.emit(Event::Busy(format!("Starting {} as {name}…", which.name())));
-                let app = self.install_dir(*which).join(which.program().entry);
-                match which {
-                    Official::Rs3 => self.deps.launcher.rs3(&app, &id, way),
-                    Official::OldSchool => self.deps.launcher.old_school(&app, &id, way),
+            Game::OldSchool | Game::RuneScape(_) => {
+                self.emit(Event::Busy(format!(
+                    "Starting {} as {name}…",
+                    client.name()
+                )));
+                let app = |which: Official| self.install_dir(which).join(which.program().entry);
+                match game {
+                    Game::OldSchool => {
+                        let app = app(Official::OldSchool);
+                        self.deps.launcher.old_school(&app, &id, way)
+                    }
+                    _ => self.deps.launcher.rs3(&app(Official::Rs3), &id, way),
                 }
             }
         };
@@ -1434,6 +1459,7 @@ mod tests {
         version: Option<String>,
         /// Whether each look for a newer RuneLite had to be at once.
         looks: Arc<Mutex<Vec<bool>>>,
+        worlds: Arc<Mutex<Vec<World>>>,
     }
 
     impl FakeLauncher {
@@ -1490,6 +1516,7 @@ mod tests {
         fn rs3(&self, _app: &Path, id: &LaunchIdentity, way: Way) -> Result<Running, LaunchError> {
             let program = way.wrapper.program().map(str::to_owned);
             self.extras.lock().unwrap().push((program, None));
+            self.worlds.lock().unwrap().push(way.world);
             self.record("rs3", id)
         }
         fn hdos(
@@ -1829,6 +1856,7 @@ mod tests {
         let events = h.run(Command::LaunchRs3 {
             sub: "u1".into(),
             character_id: "a1".into(),
+            world: World::Live,
             wrapper: Wrapper::default(),
         });
         assert!(errors(&events).is_empty(), "{events:?}");
@@ -2253,6 +2281,7 @@ mod tests {
         let events = h.run(Command::LaunchRs3 {
             sub: "u1".into(),
             character_id: "a1".into(),
+            world: World::Live,
             wrapper: Wrapper::default(),
         });
         let errs = errors(&events);
@@ -2279,6 +2308,7 @@ mod tests {
         let launch = || Command::LaunchRs3 {
             sub: "u1".into(),
             character_id: "a1".into(),
+            world: World::Live,
             wrapper: Wrapper::default(),
         };
         let h = Setup::new().with_account("session-1").start();
@@ -2370,6 +2400,7 @@ mod tests {
         let events = h.run(Command::LaunchRs3 {
             sub: "u1".into(),
             character_id: "a1".into(),
+            world: World::Live,
             wrapper: Wrapper::default(),
         });
         assert!(errors(&events).is_empty(), "{events:?}");
@@ -2500,6 +2531,7 @@ mod tests {
         h.run(Command::LaunchRs3 {
             sub,
             character_id,
+            world: World::Live,
             wrapper: wrapper(),
         });
         let run = Some("run".to_owned());
@@ -2605,6 +2637,7 @@ mod tests {
             let events = h.run(Command::LaunchRs3 {
                 sub: "u1".into(),
                 character_id: "a1".into(),
+                world: World::Live,
                 wrapper: Wrapper::default(),
             });
             assert!(errors(&events).is_empty(), "{reason}: {events:?}");
@@ -2624,6 +2657,7 @@ mod tests {
             let events = h.run(Command::LaunchRs3 {
                 sub: "u1".into(),
                 character_id: "a1".into(),
+                world: World::Live,
                 wrapper: Wrapper::default(),
             });
             assert_eq!(errors(&events).len(), 1, "{reason}: {events:?}");
@@ -2709,6 +2743,23 @@ mod tests {
         // The worker is still there and serving commands.
         let events = h.run(Command::SetRuneLiteApp { path: None });
         assert!(events.contains(&Event::Info("RuneLite location saved".into())));
+    }
+
+    #[test]
+    fn runescape_starts_in_the_chosen_world() {
+        let mut s = installed(InstallsVersion);
+        let worlds = s.launcher.worlds.clone();
+        s.rs3 = Box::new(FailsWith(|| Rs3Error::Http("no network".into())));
+        let h = s.start();
+        for world in [World::PluginTest, World::Live] {
+            h.run(Command::LaunchRs3 {
+                sub: "u1".into(),
+                character_id: "a1".into(),
+                world,
+                wrapper: Wrapper::default(),
+            });
+        }
+        assert_eq!(*worlds.lock().unwrap(), [World::PluginTest, World::Live]);
     }
 
     #[test]
@@ -3183,6 +3234,7 @@ mod tests {
                 Command::LaunchRs3 {
                     sub: "u1".into(),
                     character_id: "a1".into(),
+                    world: World::Live,
                     wrapper: Wrapper::default(),
                 },
                 Command::Remove { sub: "u1".into() },

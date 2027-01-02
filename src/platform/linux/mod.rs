@@ -14,6 +14,7 @@ mod store;
 pub mod update;
 
 use std::ffi::OsString;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
@@ -83,6 +84,11 @@ pub fn games_home() -> PathBuf {
         Some(_) => flatpak::games_home(),
         None => std::env::home_dir().unwrap_or_default(),
     }
+}
+
+/// Where Jagex's games keep their files.
+pub fn jagex_dir() -> PathBuf {
+    games_home().join("Jagex")
 }
 
 /// Without an icon or a menu: only shortcuts come in here.
@@ -271,6 +277,40 @@ fn before(program: PathBuf) -> PathBuf {
     path.map(PathBuf::from).unwrap_or(program)
 }
 
+/// Whether RuneScape runs, also when something else started it.
+pub fn has_rs3_open(files: &[PathBuf]) -> bool {
+    runs("rs2client") || files.iter().any(|file| is_in_use(file))
+}
+
+/// In a Flatpak only what this Lodestone started can be seen. Also when the
+/// system doesn't tell.
+fn runs(name: &str) -> bool {
+    let Ok(all) = std::fs::read_dir("/proc") else {
+        return true;
+    };
+    all.flatten()
+        .filter_map(|process| std::fs::read_link(process.path().join("exe")).ok())
+        .any(|program| before(program).file_name() == Some(name.as_ref()))
+}
+
+/// Whether any program has it open, also one that can't be seen from here.
+fn is_in_use(file: &Path) -> bool {
+    /// From Linux's `fcntl.h`.
+    const F_SETSIG: libc::c_int = 10;
+    let Ok(file) = std::fs::File::open(file) else {
+        return false;
+    };
+    // Linux only gives this to who is alone with the file. Closing it gives it
+    // back. Some file systems don't have it. Who opens it in between makes Linux
+    // send a signal, which would end Lodestone if it wasn't one of no importance.
+    // SAFETY: the file is open.
+    let lease = unsafe {
+        libc::fcntl(file.as_raw_fd(), F_SETSIG, libc::SIGURG);
+        libc::fcntl(file.as_raw_fd(), libc::F_SETLEASE, libc::F_WRLCK)
+    };
+    lease != 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+}
+
 /// The process group in a line of `/proc/<pid>/stat`, unless it has ended.
 fn running_in(stat: &str) -> Option<i32> {
     // The name of the program comes first, and can have anything in it.
@@ -316,6 +356,30 @@ fn is_utf8_locale(var: impl Fn(&str) -> Option<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_is_found_whoever_started_it() {
+        let ours = std::env::current_exe().unwrap();
+        assert!(runs(ours.file_name().unwrap().to_str().unwrap()));
+        assert!(!runs("a-program-that-nobody-has"));
+    }
+
+    #[test]
+    fn a_file_that_another_has_open_is_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("js5-1.jcache");
+        std::fs::write(&file, "1").unwrap();
+        assert!(!is_in_use(&file) && !is_in_use(&dir.path().join("none")));
+        let mut other = std::process::Command::new("sleep")
+            .arg("60")
+            .stdin(std::fs::File::open(&file).unwrap())
+            .spawn()
+            .unwrap();
+        assert!(is_in_use(&file));
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert!(!is_in_use(&file));
+    }
 
     #[test]
     fn first_locale_variable_that_is_set_decides() {

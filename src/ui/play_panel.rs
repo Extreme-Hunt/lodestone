@@ -1,17 +1,18 @@
 //! The panel on the right: Play, and with whom.
 
-use eframe::egui::accesskit::Role;
+use eframe::egui::accesskit::{Live, Role};
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, Margin, Popup, PopupCloseBehavior, Rect, RichText,
     ScrollArea, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
 use super::app::{Dialog, LodestoneApp, Play, Task, utc_clock};
-use super::settings::Page;
+use super::settings::{Page, small};
 use super::status::Light;
 use super::{surface, theme, widgets};
 use crate::auth::api::Character;
 use crate::clients::Client;
+use crate::clients::rs3::World;
 use crate::controller::Command;
 use crate::feeds::{ACCOUNT_SETTINGS, Game};
 
@@ -126,17 +127,55 @@ impl LodestoneApp {
         }
         let characters = only_if(has_characters);
         ui.scope_builder(characters, |ui| self.character(ui));
+        if self.prefs.game == Game::RuneScape {
+            self.world_choice(ui);
+            return;
+        }
         let has_clients = self.prefs.game == Game::OldSchool;
         let clients = only_if(has_clients);
         ui.scope_builder(clients, |ui| {
-            ui.add_space(14.0);
-            // As high in both themes.
-            let size = vec2(ui.available_width(), 24.0);
-            let place = egui::Layout::left_to_right(Align::Center);
-            ui.allocate_ui_with_layout(size, place, |ui| ui.label("Game client"));
-            ui.add_space(5.0);
+            choice_title(ui, "Game client");
             self.client_field(ui);
         });
+    }
+
+    /// In the place of the clients of Old School, and as high until something
+    /// else than the live game is chosen.
+    fn world_choice(&mut self, ui: &mut Ui) {
+        choice_title(ui, "World");
+        let all = [
+            (World::Live, "Live game"),
+            (World::PluginTest, "Plugin test"),
+        ];
+        let names = all.map(|(_, name)| (name, name));
+        // While it starts, the one that it starts in.
+        let starting = self.starts.iter().find(|start| {
+            let mut ids = self.current().and_then(|(_, c)| c).into_iter();
+            start.client == Client::RuneScape && ids.any(|c| c.account_id == start.character_id)
+        });
+        let starting = starting.map(|start| start.world);
+        let shown = starting.unwrap_or(self.world);
+        let now = all.iter().position(|(world, _)| *world == shown);
+        let chosen = widgets::only_when(ui, starting.is_none(), |ui| {
+            choices(ui, "World", &names, now.unwrap_or(0))
+        });
+        if let Some(chosen) = chosen {
+            self.world = all[chosen].0;
+        }
+        if shown != World::PluginTest {
+            return;
+        }
+        let who = self.current().and_then(|(_, character)| character);
+        let who = who.map_or("your characters".into(), |c| c.name().to_owned());
+        ui.add_space(8.0);
+        let about = format!(
+            "Jagex’s world for trying plugins that aren’t finished. It has its own save: nothing you do there changes {who}."
+        );
+        let told = ui.label(small(about));
+        widgets::announce(&told, Live::Polite);
+        ui.add_space(6.0);
+        let finished = "Finished plugins are in the game itself, in its Ribbon menu.";
+        ui.label(small(finished));
     }
 
     fn character(&mut self, ui: &mut Ui) {
@@ -378,6 +417,16 @@ fn only_if(shown: bool) -> UiBuilder {
         invisible: !shown,
         ..Default::default()
     }
+}
+
+/// Above `choices`.
+fn choice_title(ui: &mut Ui, text: &str) {
+    ui.add_space(14.0);
+    // As high in both themes.
+    let size = vec2(ui.available_width(), 24.0);
+    let place = egui::Layout::left_to_right(Align::Center);
+    ui.allocate_ui_with_layout(size, place, |ui| ui.label(text));
+    ui.add_space(5.0);
 }
 
 /// Between two choices.

@@ -173,11 +173,13 @@ two-factor sign-in, and look at what goes to `release`.
 ### The AppImage after March 2027
 
 The AppImage takes WebKitGTK along from the system it is built on. Ubuntu 22.04 gets no more security fixes after
-that, so `release.yml` then refuses to build. To move it:
+that, so `release.yml` then refuses to build. GitHub also [takes its machines with Ubuntu 22.04 away](https://github.com/actions/runner-images/issues/14254)
+on 17 April 2027, and lets what runs on them fail on 23 and 30 March and on 6 and 13 April. So move it before 23 March:
 
 1. In `release.yml`, build it in the oldest system that still gets fixes. Debian 12 gets them until the middle of 2028
    and keeps everything working except Ubuntu 22.04; a newer Ubuntu would leave out Debian 12 too. The `.deb`, the
-   `.rpm` and the `.tar.gz` use the WebKitGTK of the user's system, so they can stay on an older one.
+   `.rpm` and the `.tar.gz` use the WebKitGTK of the user's system, so they can stay on an older one. Both need
+   `container:` on a newer machine of GitHub, which has no `sudo`, `rustup` or `pwsh` in it.
 2. In `packaging/linux/appimage.sh`, change the name and the address of the system, and compare its list of system libraries with
    [the one of AppImage](https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist).
 3. Programs don't start on systems with an older glibc than they were built with. Take those systems out of the

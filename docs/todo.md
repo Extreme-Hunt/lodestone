@@ -164,6 +164,9 @@
      its shortcuts, "Newest version" after a look that failed, where RuneScape's data is on Windows), all fixed
    - [x] Round 10: seven reviewers, nothing critical, 2 important points (two RuneLites that get their files at once,
      shortcuts on a Mac without Rosetta) and 4 small ones, all fixed
+   - [x] Round 11: seven reviewers. Four of them found the same important point, in the fix of round 10: after a download
+     the second RuneLite didn't wait. And two small ones for the maker: a tool for pictures, and GitHub's machines with
+     Ubuntu 22.04, which go in April 2027. All fixed; the release itself still has to move before 23 March 2027
    - Known and left, from the AppImage's own way of unpacking: two shortcuts that are clicked within a second or so on a
      system where the AppImage unpacks itself can get in each other's way, so that one doesn't start. Clicking again works
    - [ ] Further rounds, until one finds nothing real

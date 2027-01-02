@@ -126,8 +126,11 @@ impl Launcher for ManagedLauncher {
     ) -> Result<Running, LaunchError> {
         // The client itself gets no files.
         let has_launcher = which.jar.is_none_or(is_launcher);
-        let turn = has_launcher.then(|| self.turns.next(which.home, tell));
+        if has_launcher {
+            self.turns.wait(tell);
+        }
         let cmd = self.prepare(which.jar, which.home, Some(id), which.way.wrapper, tell)?;
+        let turn = has_launcher.then(|| self.turns.begin(which.home));
         which.way.start_then(cmd, move || drop(turn))
     }
 

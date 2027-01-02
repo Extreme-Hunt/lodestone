@@ -4234,7 +4234,7 @@ fn pictures_of_the_play_button() {
     w.click("Play");
     w.tell([Event::Progress(0.62)]);
     shoot(&mut w, "play-download");
-    open_settings(&mut w, "General");
+    open_settings(&mut w, "Makeover Mage");
     shoot(&mut w, "play-settings");
     w.harness.set_size(vec2(720.0, 560.0));
     shoot(&mut w, "play-settings-small");

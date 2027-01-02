@@ -85,6 +85,9 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | P72 | Flatpak with NVIDIA: remove the package `org.freedesktop.Platform.GL.nvidia-…`, open Settings, Graphics, and run the command that it shows | the page warns, and after the command and a restart it says that the driver fits | n/a | |
 | P73 | Windows with the screen at 150%: start RuneLite | its text is sharp | | n/a |
 | P74 | Quick launch: make a group of three characters of two accounts, each with another client; start it, close one game, start it again, and stop all of them; restart Lodestone | they start one after the other, the second time only the one that was closed; Lodestone asks once and all three stop; the group is still there | | |
+| P75 | Settings, Characters: make a shortcut for RuneLite; use it with Lodestone closed, with Lodestone open, twice quickly, and while the game runs | Lodestone opens and the game starts, once; an open Lodestone starts it without a second window; a running game comes to the front (not on Linux) | | |
+| P76 | Use that shortcut after removing that account from Lodestone; and, with the account there, without internet while Lodestone is in the tray | the window opens and says what is wrong | | |
+| P77 | Windows: switch on "Keep it in the system tray", close the window, right-click the icon and start a character and a group; then quit there | the games start, the window stays closed, and a name that has changed is right. With the menu open while an account changes, nobody else starts | | n/a |
 
 ## macOS: setup checks
 
@@ -133,4 +136,6 @@ Needs real accounts and, on Linux, a real desktop (WSL is not enough).
 | D10 | Update Lodestone while RuneScape is open | the game goes on | |
 | D11 | Close RuneScape and start the same character again at once | it starts within some seconds, with its own icon after `killall Dock` | |
 | D12 | P62 to P67 on a Mac | the same. After Stop, RuneScape is gone as in D8, and other RuneLites go on | |
+| D13 | Right-click Lodestone in the Dock with its window open, minimised and closed to another space; start a character and a group; rename a group and look again | the menu has your groups and characters above the lines of macOS itself, the games start, and the new name is there | |
+| D14 | P75 and P76 on a Mac | the same. macOS may ask once whether Lodestone may use the desktop folder; the shortcut opens without a warning | |
 | 18 | First RS3 install: with no installed RS3, launch RS3 | status "Downloading RuneScape (first time, ~15 MB)…" with a progress bar; later launches say "Checking for RuneScape updates…" | |

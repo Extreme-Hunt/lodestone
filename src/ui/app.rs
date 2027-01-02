@@ -22,6 +22,7 @@ use super::banner::Unrolling;
 use super::graphics::Checked;
 use super::groups::{self, GroupDraft};
 use super::makeover::Part;
+use super::outside::{MakeShortcut, Outside};
 use super::running::{AskedToStop, Turned};
 use super::settings::{self, Page};
 use super::status::Light;
@@ -45,6 +46,7 @@ use crate::gods::GodWall;
 use crate::platform;
 use crate::preferences::{Background, Chosen, Lost, Preferences, Saver, Start, Theme};
 use crate::settings::AccountEntry;
+use crate::shortcut::Wish;
 use crate::startup::Startup;
 use crate::tray::{Asked, Tray};
 use crate::update::{Update, Updater};
@@ -113,6 +115,10 @@ pub struct Parts {
     pub has_graphics: bool,
     pub startup: Box<dyn Startup>,
     pub tray: Option<Box<dyn Tray>>,
+    /// What this Lodestone was started for.
+    pub wish: Option<Wish>,
+    /// `None` where no shortcut can be made.
+    pub shortcuts: Option<Arc<MakeShortcut>>,
     /// `None` when this Lodestone can't replace itself.
     pub updater: Option<Arc<dyn Updater>>,
     /// Then Lodestone doesn't look for newer versions itself.
@@ -253,6 +259,8 @@ impl Download {
     }
 }
 
+pub(super) const STOPPED: &str = "Something stopped working — restart Lodestone";
+
 pub struct LodestoneApp {
     commands: Sender<Command>,
     events: Receiver<Event>,
@@ -268,7 +276,8 @@ pub struct LodestoneApp {
     pub(super) wearing: Wearing,
     pub(super) unrolling: Unrolling,
     startup: Box<dyn Startup>,
-    tray: Option<Box<dyn Tray>>,
+    pub(super) tray: Option<Box<dyn Tray>>,
+    pub(super) outside: Outside,
     pub(super) updater: Option<Arc<dyn Updater>>,
     pub(super) updated_by_system: bool,
     pub(super) updating: Option<Updating>,
@@ -277,7 +286,7 @@ pub struct LodestoneApp {
     /// The next close is for real.
     pub(super) quitting: bool,
     /// The window is hidden, so nothing has to be drawn or loaded.
-    in_tray: bool,
+    pub(super) in_tray: bool,
     /// The newest Lodestone, also when it is this one.
     newest: Option<Version>,
     newest_asked_at: Option<f64>,
@@ -292,7 +301,7 @@ pub struct LodestoneApp {
     may_save: bool,
 
     pub(super) accounts: Vec<AccountEntry>,
-    has_accounts_list: bool,
+    pub(super) has_accounts_list: bool,
     pub(super) runelite_app: Option<PathBuf>,
     pub(super) runelite_found: Option<PathBuf>,
     pub(super) runelite_version: Option<String>,
@@ -394,6 +403,7 @@ impl LodestoneApp {
             },
             startup: parts.startup,
             tray: parts.tray,
+            outside: Outside::new(parts.wish, parts.shortcuts),
             updater: parts.updater,
             updated_by_system: parts.updated_by_system,
             updating: None,
@@ -473,6 +483,7 @@ impl LodestoneApp {
             app.take_lost(lost);
         }
         app.update_tray();
+        app.offer();
         app.ask_wall();
         // Also shown at news without a picture.
         app.loader.ask(Want::Preview(Background::Castle));
@@ -516,10 +527,12 @@ impl LodestoneApp {
 
     fn stop_without_worker(&mut self) {
         self.task = None;
+        self.show_if_from_outside();
         self.starts.clear();
+        self.outside.started.clear();
         if !self.worker_gone {
             self.worker_gone = true;
-            self.error("Something stopped working — restart Lodestone");
+            self.error(STOPPED);
         }
     }
 
@@ -543,8 +556,12 @@ impl LodestoneApp {
         });
     }
 
+    pub(super) fn has_error(&self) -> bool {
+        self.message.as_ref().is_some_and(|m| m.is_error)
+    }
+
     /// Below an error that is there already.
-    fn add_error(&mut self, text: &str) {
+    pub(super) fn add_error(&mut self, text: &str) {
         match &mut self.message {
             Some(earlier) if earlier.is_error => {
                 if !earlier.text.contains(text) {
@@ -571,12 +588,14 @@ impl LodestoneApp {
             return;
         }
         let Some(tray) = &mut self.tray else { return };
-        if self.quitting || !self.prefs.close_to_tray {
+        if self.quitting || !self.prefs.close_to_tray || !tray.has_icon() {
             return;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         if tray.show() {
             self.in_tray = true;
+            // Who closes the window has seen it. A new one opens it again.
+            self.message = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         } else {
             // Without an icon it could not be opened again.
@@ -594,7 +613,7 @@ impl LodestoneApp {
         }
     }
 
-    fn open_again(&mut self, ctx: &egui::Context) {
+    pub(super) fn open_again(&mut self, ctx: &egui::Context) {
         self.in_tray = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -618,6 +637,7 @@ impl LodestoneApp {
                 let before = std::mem::replace(&mut self.accounts, accounts);
                 self.forget_removed(&before);
                 self.sort_accounts();
+                self.offer();
             }
             Event::SettingsChanged {
                 runelite_app,
@@ -644,7 +664,7 @@ impl LodestoneApp {
             }
             // With several starts in a row, what went wrong with one stays
             // readable while the next one succeeds. A click clears it.
-            Event::Info(_) if self.message.as_ref().is_some_and(|m| m.is_error) => {}
+            Event::Info(_) if self.has_error() => {}
             Event::Info(text) => {
                 self.say(text);
                 // From now, also when a game covers or minimises the window.
@@ -652,7 +672,12 @@ impl LodestoneApp {
                     Self::message_seconds(ctx, message);
                 }
             }
-            Event::Error(text) => self.add_error(&text),
+            Event::Error(text) => {
+                self.add_error(&text);
+                if let Some(Task::Launch(_)) = self.task {
+                    self.show_if_from_outside();
+                }
+            }
             Event::GameStarted {
                 character_id,
                 id,
@@ -687,7 +712,9 @@ impl LodestoneApp {
                 // Quick launch is for starting the next one. A window in the
                 // tray would come back to the taskbar.
                 let is_home = !self.prefs.simple_view && !self.in_tray;
-                if self.prefs.minimise_on_launch && is_home {
+                // The one before it may have failed.
+                let is_fine = !self.has_error();
+                if self.prefs.minimise_on_launch && is_home && is_fine {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
             }
@@ -697,6 +724,7 @@ impl LodestoneApp {
                 self.forget_to_stop(id);
                 if let Some(game) = closed.filter(|_| end.ending == Ending::ByItself) {
                     self.crashes.push(Crash { game, end });
+                    self.outside.must_show |= self.in_tray;
                 }
                 self.history.is_old = true;
             }
@@ -705,8 +733,9 @@ impl LodestoneApp {
     }
 
     fn finish_task(&mut self) {
+        self.outside.may_wait = false;
         if let Some(Task::Launch(_)) = self.task.take() {
-            self.starts.pop_front();
+            self.forget_start();
         }
         self.download = None;
         self.busy_text.clear();
@@ -950,6 +979,7 @@ impl LodestoneApp {
         if self.may_save {
             self.saver.save(self.prefs.clone());
         }
+        self.offer();
     }
 
     /// Which picture is behind the window. `None` for the plain background.
@@ -1269,7 +1299,13 @@ impl LodestoneApp {
         if !self.can_start() {
             return;
         }
+        // Who clicks has seen it.
         self.message = None;
+        self.queue(starts);
+    }
+
+    /// As `start_all`, for who may not have seen the window.
+    pub(super) fn queue(&mut self, starts: impl IntoIterator<Item = Start>) {
         for start in starts {
             if !self.starts.contains(&start) {
                 self.starts.push_back(start);
@@ -1278,6 +1314,13 @@ impl LodestoneApp {
         if self.task.is_none() {
             self.start_next();
         }
+    }
+
+    /// The first one started, or can't.
+    fn forget_start(&mut self) {
+        let gone = self.starts.pop_front();
+        let started = &mut self.outside.started;
+        started.retain(|start| Some(start) != gone.as_ref());
     }
 
     /// Leaves the message alone: it may say why the one before it failed.
@@ -1291,8 +1334,11 @@ impl LodestoneApp {
         let wrapper = match Wrapper::parse_for(client, self.launch_command(client)) {
             Ok(wrapper) => wrapper.on(self.prefs.graphics(client)),
             Err(e) => {
-                self.starts.pop_front();
-                self.error(format!("The launch command in Settings can’t be used: {e}"));
+                self.show_if_from_outside();
+                self.forget_start();
+                self.add_error(&format!(
+                    "The launch command in Settings can’t be used: {e}"
+                ));
                 return self.start_next();
             }
         };
@@ -1669,7 +1715,15 @@ impl eframe::App for LodestoneApp {
             match asked {
                 Asked::Open => self.open_again(ctx),
                 Asked::Quit => self.quit(ctx),
+                Asked::Start(wishes) => self.outside.wishes.push_back(wishes),
             }
+        }
+        self.fulfil_wishes(ctx);
+        self.take_made();
+        // Nobody would see it there.
+        let is_unseen = self.in_tray && self.has_error();
+        if std::mem::take(&mut self.outside.must_show) || is_unseen {
+            self.open_again(ctx);
         }
         self.continue_update(ctx);
     }
@@ -1738,14 +1792,17 @@ pub(super) fn utc_clock() -> (String, Duration) {
 }
 
 /// Shown instead of the launcher when it is already running.
-pub struct AlreadyOpen;
+pub struct AlreadyOpen {
+    /// It was a shortcut that couldn't be passed on.
+    is_shortcut: bool,
+}
 
 impl AlreadyOpen {
     pub const SIZE: [f32; 2] = [340.0, 160.0];
 
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, is_shortcut: bool) -> Self {
         theme::apply(&cc.egui_ctx, &Preferences::default());
-        Self
+        Self { is_shortcut }
     }
 }
 
@@ -1755,9 +1812,14 @@ impl eframe::App for AlreadyOpen {
             .frame(egui::Frame::new().fill(theme::now().card).inner_margin(18))
             .show(ui, |ui| {
                 ui.label(egui::RichText::new("Lodestone is already open").font(theme::bold(18.0)));
-                ui.label(
-                    "Switch to its window. If you just closed it, try again in a few seconds.",
-                );
+                ui.label(match self.is_shortcut {
+                    true => {
+                        "It didn’t hear your shortcut. Switch to its window, and press Play there."
+                    }
+                    false => {
+                        "Switch to its window. If you just closed it, try again in a few seconds."
+                    }
+                });
                 ui.add_space(8.0);
                 let close = widgets::button(ui, "Close", "Close");
                 if close.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {

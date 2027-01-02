@@ -112,6 +112,14 @@
    - [x] Review: one reviewer, 4 important and 9 small points, all fixed
    - [x] Second round: nothing important, 4 small points fixed
    - [ ] Tried by hand (smoke test P74)
+15. **Shortcuts and menus**: [design](plans/2027-01-01-shortcuts-design.md)
+   - [x] Pictures looked at, and approved
+   - [x] Shortcuts on Windows, macOS and Linux, and the menus in the tray and the Dock
+   - [x] README, CHANGELOG and smoke test
+   - [x] Review: one reviewer, 2 important and 16 small points, all fixed but one that only the user's own programs could cause
+   - [x] Second round: 1 important and 7 small points, all fixed
+   - [x] Third check, one reviewer: nothing important, 6 small points fixed; an error stays until it is closed, on purpose
+   - [ ] Tried by hand (smoke test P75 to P77, D13 and D14)
 18. **50 more banners**: [design](plans/2027-01-02-more-banners-design.md)
    - [x] The pictures, their colours and the four groups in the list
    - [x] README and its picture, CHANGELOG and smoke test
